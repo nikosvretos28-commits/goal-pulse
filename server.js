@@ -4082,7 +4082,7 @@ const server = http.createServer(async (req, res) => {
       // Fetch them together so the scanner does not wait for one endpoint before
       // starting the other; keep the existing timeouts and all downstream logic.
       const [scoreboardResponse, metricsResponse] = await Promise.all([
-        fetch(base + "/api/scoreboard?date=" + date, { signal: AbortSignal.timeout(25000) }),
+        fetch(base + "/api/scoreboard?date=" + date, { signal: AbortSignal.timeout(90_000) }),
         fetch(base + "/api/live-metrics?date=" + date, { signal: AbortSignal.timeout(90_000) })
       ]);
       if (!scoreboardResponse.ok) throw new Error("Scoreboard unavailable: " + scoreboardResponse.status);
@@ -6893,7 +6893,7 @@ const server = http.createServer(async (req, res) => {
         try {
           const primeResponse = await fetch("http://127.0.0.1:" + PORT + "/api/scoreboard?date=" + date, {
             headers: { "Accept": "application/json" },
-            signal: AbortSignal.timeout(20000)
+            signal: AbortSignal.timeout(90_000)
           });
           if (primeResponse.ok) scoreboard = scoreboardCache.get(date);
         } catch (error) {
