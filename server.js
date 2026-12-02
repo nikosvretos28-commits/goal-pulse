@@ -5544,15 +5544,15 @@ const server = http.createServer(async (req, res) => {
                 market: autonomousOverLine ? "Over " + autonomousOverLine : "Power Ranking signal",
                 alertType: "power_ranking_autonomous_signal",
                 odds: null, oddsVerifiedAt: null, periodAtSignal: autonomousPeriod,
-                reason: "Αυτόνομο Power Ranking " + autonomousPowerRanking.score + "/100 · όριο 65+",
+                reason: "Αυτόνομο Power Ranking " + autonomousPowerRanking.score + "/100 · όριο 70+",
                 outcome: "εκκρεμεί", betOutcome: "pending",
                 evaluationRule: autonomousMatchScoreAvailable ? "end_of_relevant_half" : "signal_only_no_score_at_signal",
                 startScore: autonomousMatchScoreAvailable ? autonomousHomeScore + autonomousAwayScore : null,
                 startHomeScore: autonomousHomeScore, startAwayScore: autonomousAwayScore,
-                triggerIds: ["power_ranking_autonomous_65"], supportSignalIds: [],
+                triggerIds: ["power_ranking_autonomous_70"], supportSignalIds: [],
                 statsAtSignal: {
                   powerRankingScore: autonomousPowerRanking.score,
-                  powerRankingThreshold: 65,
+                  powerRankingThreshold: 70,
                   powerRankingComponents: autonomousPowerRanking.components,
                   powerRankingMode: "autonomous",
                   autonomousRearmed: false,
@@ -5578,7 +5578,7 @@ const server = http.createServer(async (req, res) => {
               if (autonomousWasInserted) {
                 powerRankingAlerts++;
                 candidates++;
-                console.info("Autonomous Power Ranking 65+ alert saved:", JSON.stringify({
+                console.info("Autonomous Power Ranking 70+ alert saved:", JSON.stringify({
                   eventId: id, minute: powerRankingMinute, period: autonomousPeriod,
                   score: autonomousPowerRanking.score, matchScoreAvailable: autonomousMatchScoreAvailable,
                   sotQualified: autonomousPowerRanking.qualified,
@@ -5646,7 +5646,7 @@ const server = http.createServer(async (req, res) => {
                 }
               }
             } else {
-              console.error("Autonomous Power Ranking 65+ alert skipped: persistent history unavailable", id);
+              console.error("Autonomous Power Ranking 70+ alert skipped: persistent history unavailable", id);
             }
           } catch (autonomousPowerRankingError) {
             if (autonomousPowerRankingError.code !== "AUTONOMOUS_SKIP") console.error("Autonomous Power Ranking alert failed:", autonomousPowerRankingError.message);
