@@ -8166,15 +8166,7 @@ const server = http.createServer(async (req, res) => {
       } catch (cycleAuditError) {
         console.warn("[GoalMatrix SportScore detail request-cycle audit unavailable]", String(cycleAuditError?.message || cycleAuditError).slice(0, 120));
       }
-      // Resume at the first fixture that could not be fetched. This avoids
-      // skipping fixtures after a mid-batch 429 or exhausted local request budget.
-      if (work.length) {
-        if (rotationBlockedIndex !== null) {
-          sportScoreDetailRotationCursor = (rotationStart + rotationBlockedIndex) % work.length;
-        } else if (detailBudgetAvailable > 0) {
-          sportScoreDetailRotationCursor = (rotationStart + Math.min(detailBudgetAvailable, work.length)) % work.length;
-        }
-      }
+      // No cursor rotation: each scan recomputes SOT priority and oldest-request age.
       console.log("[PitchAPI SportScore fallback audit]", JSON.stringify(pitchSportScoreFallbackDiagnostics));
       console.log("[SportScore PitchAPI reverse fallback audit]", JSON.stringify(pitchApiSportScoreFallbackDiagnostics));
       // SportAPI canary: supplement only missing cumulative match statistics.
