@@ -1405,11 +1405,19 @@ body{background:radial-gradient(ellipse at 52% -24%,#12352f 0,transparent 44%),v
 .match:hover{border-color:#327a68;box-shadow:0 8px 25px #00000038,0 0 14px #35c98f12}
 #gpGoalPopup{position:fixed;z-index:1005;top:14px;left:50%;width:min(560px,calc(100vw - 24px));pointer-events:none;opacity:0;transform:translate(-50%,-18px) scale(.985);transition:opacity .18s ease,transform .18s ease}
 #gpGoalPopup.is-visible{opacity:1;transform:translate(-50%,0) scale(1)}
-.gp-goal-popup-card{display:grid;gap:7px;padding:13px 17px;border:1px solid #35c98f99;border-radius:14px;background:linear-gradient(120deg,#071a16f5,#0c2528f7);box-shadow:0 12px 42px #000b,0 0 24px #35c98f25;text-align:center;backdrop-filter:blur(12px)}
-.gp-goal-kicker{font-size:12px;font-weight:1000;letter-spacing:2.4px;color:#58e6a9;text-shadow:0 0 12px #35c98f66}
-.gp-goal-teams{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;color:#f1f8f5;font-size:15px;font-weight:850}
-.gp-goal-teams b{color:#63e6ad;font-size:20px;white-space:nowrap}
-.gp-goal-meta{font-size:10px;letter-spacing:.6px;color:#a9c3be;text-transform:uppercase}
+.gp-goal-popup-card{display:grid;gap:11px;padding:16px 18px;border:1px solid #55efb6;border-radius:18px;background:radial-gradient(ellipse at 50% 0%,#174d3df2,#071a20f7 72%);box-shadow:0 14px 48px #000d,0 0 30px #35c98f55;text-align:center;backdrop-filter:blur(14px);overflow:hidden}
+.gp-goal-kicker{display:flex;align-items:center;justify-content:center;gap:8px;font-size:15px;font-weight:1000;letter-spacing:3px;color:#72ffc2;text-shadow:0 0 16px #35c98f99;animation:gpGoalKicker .8s ease-in-out infinite alternate}
+.gp-goal-kicker:before,.gp-goal-kicker:after{content:"";height:1px;width:42px;background:linear-gradient(90deg,transparent,#72ffc2)}
+.gp-goal-kicker:after{transform:rotate(180deg)}
+.gp-goal-scoreline{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px}
+.gp-goal-team{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;color:#f4fff9;font-size:13px;font-weight:850;line-height:1.2;overflow-wrap:anywhere}
+.gp-goal-team .team-logo{display:grid;place-items:center;width:38px;height:38px;font-size:27px}
+.gp-goal-team .team-logo img{width:38px;height:38px;object-fit:contain;filter:drop-shadow(0 2px 6px #0008)}
+.gp-goal-score{color:#75ffc4;font-size:clamp(25px,6vw,34px);font-weight:1000;letter-spacing:1px;white-space:nowrap;text-shadow:0 0 18px #35c98f77}
+.gp-goal-meta{font-size:10px;letter-spacing:.8px;color:#b5d5cc;text-transform:uppercase;line-height:1.5}
+@keyframes gpGoalKicker{from{transform:scale(1);text-shadow:0 0 8px #35c98f66}to{transform:scale(1.035);text-shadow:0 0 20px #35c98fdd}}
+@media(max-width:420px){.gp-goal-popup-card{padding:14px 12px}.gp-goal-scoreline{gap:7px}.gp-goal-team{font-size:11px}.gp-goal-team .team-logo,.gp-goal-team .team-logo img{width:32px;height:32px}}
+@media(prefers-reduced-motion:reduce){#gpGoalPopup{transition:none}.gp-goal-kicker{animation:none}}
 @media(prefers-reduced-motion:reduce){#gpGoalPopup{transition:none}}
 
 </style>
@@ -3516,6 +3524,41 @@ function cardFor(m){
  return '<article class="match" data-event-id="'+esc(m.id)+'" data-favorite="'+(favoriteMatchIds.has(String(m.id))?'yes':'no')+'" data-status="'+(state==='in'?'live':state==='pre'?'upcoming':'finished')+'" data-match-date="'+esc(m.dateISO||'')+'" data-league-code="'+esc(m.leagueCode||'')+'" data-home="'+esc(home.name)+'" data-away="'+esc(away.name)+'" data-signal="no" data-search="'+esc((c+' '+home.name+' '+away.name).toLowerCase())+'"><div class="match-meta"><span>'+esc((matchTime?matchTime+' · ':'')+(m.country||'Διεθνής')+' · '+c.toUpperCase())+'</span><span class="'+(state==='in'?'match-live':'')+'">'+esc(label)+'</span></div><div class="teams"><div class="team">'+minuteBadge+'<span class="team-logo">'+teamBadge(home)+'</span>'+esc(home.name)+'</div><div class="match-score">'+esc(scoreHome)+' – '+esc(scoreAway)+'<small>'+(state==='in'?'LIVE':state==='post'?'FT':'PRE-MATCH')+'</small></div><div class="team away">'+esc(away.name)+'<span class="team-logo">'+teamBadge(away)+'</span></div></div><div class="match-bottom"><span class="subtle">'+esc((m.competitionType||'ΔΙΟΡΓΑΝΩΣΗ')+' · '+(m.date||''))+'</span><div style="display:flex;gap:5px"><button class="mini-btn favorite-toggle" type="button" data-favorite-id="'+esc(m.id)+'" aria-label="'+(favoriteMatchIds.has(String(m.id))?'Αφαίρεση από αγαπημένα':'Προσθήκη στα αγαπημένα')+'">'+(favoriteMatchIds.has(String(m.id))?'★':'☆')+'</button><button class="mini-btn" type="button" onclick="showDetails(this)">Ανάλυση αγώνα ↗</button></div></div></article>';
 }
 let goalPopupQueue=[],goalPopupActive=false;
+let gpGoalAudioContext=null,gpGoalAudioUnlocked=false;
+function unlockGoalPopupAudio(){
+ if(gpGoalAudioUnlocked)return;
+ const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+ if(!AudioContextClass)return;
+ try{
+  if(!gpGoalAudioContext)gpGoalAudioContext=new AudioContextClass();
+  gpGoalAudioContext.resume().then(()=>{gpGoalAudioUnlocked=gpGoalAudioContext.state==='running';}).catch(()=>{});
+ }catch(error){}
+}
+['pointerdown','touchstart','keydown'].forEach(type=>document.addEventListener(type,unlockGoalPopupAudio,{passive:true}));
+function playGoalPopupSound(){
+ const ctx=gpGoalAudioContext;
+ if(!gpGoalAudioUnlocked||!ctx||ctx.state!=='running')return;
+ try{
+  const now=ctx.currentTime,duration=3.2;
+  const buffer=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*duration),ctx.sampleRate);
+  const samples=buffer.getChannelData(0);
+  for(let i=0;i<samples.length;i++)samples[i]=(Math.random()*2-1)*0.65;
+  const crowd=ctx.createBufferSource(),band=ctx.createBiquadFilter(),low=ctx.createBiquadFilter(),crowdGain=ctx.createGain();
+  crowd.buffer=buffer;band.type='bandpass';band.frequency.value=720;band.Q.value=0.55;
+  low.type='lowpass';low.frequency.value=1900;
+  crowdGain.gain.setValueAtTime(0.001,now);crowdGain.gain.linearRampToValueAtTime(0.13,now+0.35);
+  crowdGain.gain.setValueAtTime(0.11,now+1.9);crowdGain.gain.exponentialRampToValueAtTime(0.001,now+duration);
+  crowd.connect(band);band.connect(low);low.connect(crowdGain);crowdGain.connect(ctx.destination);crowd.start(now);crowd.stop(now+duration);
+  [440,554.37].forEach((frequency,index)=>{
+   const horn=ctx.createOscillator(),gain=ctx.createGain(),filter=ctx.createBiquadFilter();
+   horn.type='triangle';horn.frequency.setValueAtTime(frequency,now+index*0.08);
+   filter.type='lowpass';filter.frequency.value=1150;
+   gain.gain.setValueAtTime(0.001,now+index*0.08);gain.gain.linearRampToValueAtTime(0.055,now+0.22+index*0.08);
+   gain.gain.setValueAtTime(0.045,now+0.72);gain.gain.exponentialRampToValueAtTime(0.001,now+1.35);
+   horn.connect(filter);filter.connect(gain);gain.connect(ctx.destination);horn.start(now+index*0.08);horn.stop(now+1.4);
+  });
+ }catch(error){console.warn('[GoalMatrix goal sound] Audio unavailable:',error?.message||error);}
+}
 function showGoalPopup(id){
  const match=allMatches.find(item=>String(item.id)===String(id));
  if(!match)return;
@@ -3531,9 +3574,10 @@ function showGoalPopup(id){
   const homeScore=item.home?.score??'–',awayScore=item.away?.score??'–';
   const minute=String(item.clock||'LIVE');
   const competition=[item.country,item.league].filter(Boolean).join(' · ')||'LIVE MATCH';
-  popup.innerHTML='<div class="gp-goal-popup-card"><span class="gp-goal-kicker">⚡ GOAL!</span><strong class="gp-goal-teams">'+esc(homeName)+' <b>'+esc(homeScore)+' – '+esc(awayScore)+'</b> '+esc(awayName)+'</strong><span class="gp-goal-meta">'+esc(competition)+' · '+esc(minute)+'</span></div>';
+  popup.innerHTML='<div class="gp-goal-popup-card"><span class="gp-goal-kicker">⚽ GOAL! · ΓΚΟΛ! ⚽</span><div class="gp-goal-scoreline"><span class="gp-goal-team"><span class="team-logo">'+teamBadge(item.home)+'</span><span>'+esc(homeName)+'</span></span><strong class="gp-goal-score">'+esc(homeScore)+' – '+esc(awayScore)+'</strong><span class="gp-goal-team"><span class="team-logo">'+teamBadge(item.away)+'</span><span>'+esc(awayName)+'</span></span></div><span class="gp-goal-meta">'+esc(competition)+' · '+esc(minute)+' · LIVE SCORE</span></div>';
   popup.classList.remove('is-visible');void popup.offsetWidth;popup.classList.add('is-visible');
-  setTimeout(()=>{popup.classList.remove('is-visible');setTimeout(showNext,180);},3000);
+  playGoalPopupSound();
+  setTimeout(()=>{popup.classList.remove('is-visible');setTimeout(showNext,220);},4200);
  };
  showNext();
 }
@@ -7236,7 +7280,7 @@ header nav a{letter-spacing:.045em;transition:color .22s var(--gmx-ease)}
   const oldTimer=flashTimers.get(id);
   if(oldTimer)window.clearTimeout(oldTimer);
   applyVisual(row,goalCount);
-  playGoalCrowdSound();
+  // The main GOAL popup owns the single goal sound to avoid duplicate playback.
   flashTimers.set(id,window.setTimeout(()=>{
    activeFlashes.delete(id);
    flashTimers.delete(id);
