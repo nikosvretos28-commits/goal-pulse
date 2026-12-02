@@ -106,7 +106,7 @@ function createCloudAlertScanner({
       const date = athensDateKey(startedAt);
       const response = await fetchImpl(baseUrl.replace(/\/$/, "") + "/api/live-metrics?date=" + date + "&scope=cloud-alert", {
         headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(25_000)
+        signal: AbortSignal.timeout(90_000)
       });
       if (!response.ok) throw new Error("live metrics returned HTTP " + response.status);
       const body = await response.json();
@@ -115,7 +115,7 @@ function createCloudAlertScanner({
         try {
           const scoreboardResponse = await fetchImpl(baseUrl.replace(/\/$/, "") + "/api/scoreboard?date=" + date, {
             headers: { Accept: "application/json" },
-            signal: AbortSignal.timeout(25_000)
+            signal: AbortSignal.timeout(90_000)
           });
           if (scoreboardResponse.ok) {
             settlementSummary = await settlement.reconcileScoreboard(await scoreboardResponse.json(), now);
