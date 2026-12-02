@@ -6,12 +6,26 @@ function normalizePitchApiTeamName(value) {
     .replace(/[^a-z0-9]+/g, " ").trim();
 }
 
+function parsePitchApiKickoff(value) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    if (value >= 1e12) return value;
+    if (value >= 1e9) return value * 1000;
+    return NaN;
+  }
+  const raw = String(value || "").trim();
+  if (/^[0-9]{10,13}$/.test(raw)) {
+    const numeric = Number(raw);
+    return raw.length <= 10 ? numeric * 1000 : numeric;
+  }
+  return Date.parse(raw);
+}
+
 function findPitchApiFixtureCandidates(fixtures, {
   homeName, awayName, kickoff, maxKickoffDeltaMs = 8 * 60 * 60 * 1000
 } = {}) {
   const home = normalizePitchApiTeamName(homeName);
   const away = normalizePitchApiTeamName(awayName);
-  const expectedKickoff = typeof kickoff === "number" ? kickoff : Date.parse(kickoff || "");
+  const expectedKickoff = parsePitchApiKickoff(kickoff);
   if (!home || !away || !Number.isFinite(expectedKickoff) || !Array.isArray(fixtures)) return [];
   return fixtures.filter(match => {
     const pitchHome = normalizePitchApiTeamName(match?.home_team?.name || match?.home_team || match?.home);
@@ -19,11 +33,14 @@ function findPitchApiFixtureCandidates(fixtures, {
     const sameOrientation = pitchHome === home && pitchAway === away;
     const reverseOrientation = pitchHome === away && pitchAway === home;
     if (!sameOrientation && !reverseOrientation) return false;
-    const pitchKickoff = Date.parse(match?.start_time || match?.startTime || match?.date ||
-      match?.kickoff || match?.time || "");
-    return Number.isFinite(pitchKickoff) &&
-      Math.abs(pitchKickoff - expectedKickoff) <= maxKickoffDeltaMs;
+    const rawPitchKickoff = match?.start_time || match?.startTime || match?.date ||
+      match?.kickoff || match?.time || "";
+    const pitchKickoff = parsePitchApiKickoff(rawPitchKickoff);
+    // Some PitchAPI catalogue rows omit kickoff entirely. Keep an exact, unique
+    // team-pair candidate; the fixture-specific /live endpoint is the final gate.
+    if (!Number.isFinite(pitchKickoff)) return true;
+    return Math.abs(pitchKickoff - expectedKickoff) <= maxKickoffDeltaMs;
   });
 }
 
-module.exports = { normalizePitchApiTeamName, findPitchApiFixtureCandidates };
+module.exports = { normalizePitchApiTeamName, parsePitchApiKickoff, findPitchApiFixtureCandidates };
