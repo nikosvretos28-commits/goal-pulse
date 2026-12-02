@@ -1,0 +1,104 @@
+"use strict";
+
+const EXACT_SOT_LABELS = new Set([
+  "shots_on_target", "shots_on_goal", "shots_on_target_total", "sot", "on_target"
+]);
+const HOME_VALUE_KEYS = ["home", "home_value", "homeValue", "home_team", "homeTeam", "value_home", "home_score"];
+const AWAY_VALUE_KEYS = ["away", "away_value", "awayValue", "away_team", "awayTeam", "value_away", "away_score"];
+
+function normalizeSportScoreTeam(value) {
+  return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/\b(fc|cf|sc|afc|club|football|soccer)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+}
+function normalizeSportScoreLabel(value) {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+}
+function finiteSot(value) {
+  if (value == null || typeof value === "object") return null;
+  const parsed = Number.parseFloat(String(value).replace("%", "").replace(",", "."));
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+function firstScalar(object, keys) {
+  for (const key of keys) {
+    if (object?.[key] != null && typeof object[key] !== "object") return object[key];
+  }
+  return null;
+}
+function teamName(value) {
+  if (typeof value === "string") return value;
+  return value?.name || value?.display_name || value?.displayName || value?.team?.name ||
+    value?.team?.displayName || value?.team?.display_name || "";
+}
+function parseSportScoreSot(payload, expectedHomeName, expectedAwayName) {
+  const expectedHome = normalizeSportScoreTeam(expectedHomeName);
+  const expectedAway = normalizeSportScoreTeam(expectedAwayName);
+  if (!expectedHome || !expectedAway || expectedHome === expectedAway) {
+    return { home: null, away: null, available: false, orientation: "unknown" };
+  }
+  const root = payload?.match || payload?.data?.match || payload?.data?.fixture || payload?.fixture || payload?.data || payload;
+  const actualHome = normalizeSportScoreTeam(teamName(root?.home || root?.home_team || root?.homeTeam || root?.home_name));
+  const actualAway = normalizeSportScoreTeam(teamName(root?.away || root?.away_team || root?.awayTeam || root?.away_name));
+  let orientation = "unknown";
+  if (actualHome === expectedHome && actualAway === expectedAway) orientation = "same";
+  else if (actualHome === expectedAway && actualAway === expectedHome) orientation = "reversed";
+  if (orientation === "unknown") {
+    return { home: null, away: null, available: false, orientation };
+  }
+
+  const rows = [];
+  const visited = new Set();
+  const walk = (node, depth = 0) => {
+    if (!node || typeof node !== "object" || depth > 10 || visited.has(node)) return;
+    visited.add(node);
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, depth + 1);
+      return;
+    }
+    const label = normalizeSportScoreLabel(
+      node.name || node.key || node.title || node.label || node.stat || node.type ||
+      node.stat_name || node.statName || node.short_name || node.shortName ||
+      node.abbreviation || node.abbr || node.display_name || node.displayName || node.description
+    );
+    if (EXACT_SOT_LABELS.has(label)) {
+      const home = finiteSot(firstScalar(node, HOME_VALUE_KEYS));
+      const away = finiteSot(firstScalar(node, AWAY_VALUE_KEYS));
+      if (home != null || away != null) rows.push({ home, away });
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (!HOME_VALUE_KEYS.includes(key) && !AWAY_VALUE_KEYS.includes(key)) walk(value, depth + 1);
+    }
+  };
+  walk(root);
+  const row = rows.find(candidate => candidate.home != null && candidate.away != null) ||
+    rows.find(candidate => candidate.home != null || candidate.away != null);
+  if (!row) return { home: null, away: null, available: false, orientation };
+  const home = orientation === "same" ? row.home : row.away;
+  const away = orientation === "same" ? row.away : row.home;
+  return { home, away, available: home != null && away != null, orientation };
+}
+
+// Lower numbers are serviced first. A known positive SOT signal outranks
+// incomplete data; a complete 0-0 SOT reading is deliberately last.
+function getSportScoreSotPriority(parsed) {
+  const home = parsed?.home;
+  const away = parsed?.away;
+  if (home != null && away != null && home > 0 && away > 0) return 0;
+  if ((home != null && home > 0) || (away != null && away > 0)) return 1;
+  if (home === 0 && away === 0) return 3;
+  return 2;
+}
+function getSportScoreSotRefreshIntervalMs(parsed) {
+  return (parsed?.home > 0 || parsed?.away > 0) ? 75_000 : 180_000;
+}
+function shouldRefreshSportScoreDetail({ lastRequestAt = 0, now = Date.now(), parsed, cacheFresh = false } = {}) {
+  if (cacheFresh) return true;
+  return !lastRequestAt || Number(now) - Number(lastRequestAt) >= getSportScoreSotRefreshIntervalMs(parsed);
+}
+module.exports = {
+  parseSportScoreSot,
+  getSportScoreSotPriority,
+  getSportScoreSotRefreshIntervalMs,
+  shouldRefreshSportScoreDetail,
+  normalizeSportScoreTeam
+};
