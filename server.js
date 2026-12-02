@@ -7156,6 +7156,7 @@ const server = http.createServer(async (req, res) => {
                 }
               } else {
                 sportScoreDetailDiagnostics.noSlug = (sportScoreDetailDiagnostics.noSlug || 0) + 1;
+                sportScoreCycleFixtureAudits.push({ eventId, slug: null, home: homeName, away: awayName, audit: { newRequests: 0, cacheHits: 0, inflightHits: 0 } });
               }
               // Never drop a live fixture because a statistics provider is throttling
               // or cannot resolve its detail slug. Keep both teams in the API response
