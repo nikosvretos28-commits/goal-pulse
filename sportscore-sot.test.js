@@ -5,7 +5,8 @@ const {
   parseSportScoreSot,
   getSportScoreSotPriority,
   getSportScoreSotRefreshIntervalMs,
-  shouldRefreshSportScoreDetail
+  shouldRefreshSportScoreDetail,
+  getSportScore429CooldownMs
 } = require("./sportscore-sot");
 
 const home = "Kozani FC";
@@ -83,4 +84,17 @@ test("refresh gate waits 75 seconds for positive SOT and 180 seconds for no posi
 });
 test("a fresh cached detail remains reusable without an outbound refresh", () => {
   assert.equal(shouldRefreshSportScoreDetail({ lastRequestAt: 1000, now: 2000, parsed: { home: 0, away: 0 }, cacheFresh: true }), true);
+});
+
+
+test("uses bounded 75s/150s/180s exponential cooldown after SportScore 429", () => {
+  assert.equal(getSportScore429CooldownMs(1), 75_000);
+  assert.equal(getSportScore429CooldownMs(2), 150_000);
+  assert.equal(getSportScore429CooldownMs(3), 180_000);
+  assert.equal(getSportScore429CooldownMs(8), 180_000);
+});
+
+test("honors a valid provider Retry-After value over the fallback cooldown", () => {
+  assert.equal(getSportScore429CooldownMs(1, 240_000), 240_000);
+  assert.equal(getSportScore429CooldownMs(2, null), 150_000);
 });
