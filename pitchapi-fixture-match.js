@@ -13,7 +13,7 @@ function parsePitchApiKickoff(value) {
     return NaN;
   }
   const raw = String(value || "").trim();
-  if (/^\\d{10,13}$/.test(raw)) {
+  if (/^[0-9]{10,13}$/.test(raw)) {
     const numeric = Number(raw);
     return raw.length <= 10 ? numeric * 1000 : numeric;
   }
