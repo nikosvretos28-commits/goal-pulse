@@ -7410,7 +7410,9 @@ const server = http.createServer(async (req, res) => {
                               id: row?.id == null ? null : String(row.id),
                               home: String(row?.home_team?.name || "").slice(0, 60),
                               away: String(row?.away_team?.name || "").slice(0, 60),
-                              league: String(row?.league?.name || row?.competition?.name || "").slice(0, 60)
+                              league: String(row?.league?.name || row?.competition?.name || "").slice(0, 60),
+                              kickoff: row?.start_time ?? row?.startTime ?? row?.date ?? row?.kickoff ?? row?.time ?? null,
+                              status: row?.status?.name || row?.status?.state || row?.status || row?.status_text || null
                             };
                           }).sort((a, b) => b.score - a.score).slice(0, 3);
                           sample.nearestPitchCandidates = nearest;
