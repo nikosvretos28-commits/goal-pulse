@@ -8719,7 +8719,7 @@ if (PUSH_SCAN_TOKEN && process.env.PUSH_SCAN_INTERVAL_ENABLED !== "false") {
       const response = await fetch("http://127.0.0.1:" + PORT + "/api/push/scan", {
         method: "POST",
         headers: { Authorization: "Bearer " + PUSH_SCAN_TOKEN },
-        signal: AbortSignal.timeout(55000)
+        signal: AbortSignal.timeout(90_000)
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) console.error("Startup push scan returned HTTP " + response.status + ": " + (result.detail || result.error || "unknown error"));
@@ -8738,7 +8738,7 @@ if (PUSH_SCAN_TOKEN && process.env.PUSH_SCAN_INTERVAL_ENABLED !== "false") {
       const response = await fetch("http://127.0.0.1:" + PORT + "/api/push/scan", {
         method: "POST",
         headers: { Authorization: "Bearer " + PUSH_SCAN_TOKEN },
-        signal: AbortSignal.timeout(55000)
+        signal: AbortSignal.timeout(90_000)
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
