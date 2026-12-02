@@ -11,7 +11,7 @@ function findPitchApiFixtureCandidates(fixtures, {
 } = {}) {
   const home = normalizePitchApiTeamName(homeName);
   const away = normalizePitchApiTeamName(awayName);
-  const expectedKickoff = Date.parse(kickoff || "");
+  const expectedKickoff = typeof kickoff === "number" ? kickoff : Date.parse(kickoff || "");
   if (!home || !away || !Number.isFinite(expectedKickoff) || !Array.isArray(fixtures)) return [];
   return fixtures.filter(match => {
     const pitchHome = normalizePitchApiTeamName(match?.home_team?.name || match?.home_team || match?.home);
