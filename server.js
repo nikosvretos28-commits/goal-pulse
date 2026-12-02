@@ -12,6 +12,7 @@ const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = req
 const { normalizeLiveMinute } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
+const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, normalizeSportScoreTeam } = require("./sportscore-sot");
 const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirstHalfEightSotMinute } = require("./ai-minute-window");
 const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth } = require("./competition-history");
 const { createCompetitionHistoryStore } = require("./competition-history-store");
@@ -1148,6 +1149,8 @@ const scoreboardCache = new Map();
 const scoreboardInflight = new Map();
 const sportScoreWidgetSlugCache = { at: 0, map: new Map() };
 const sportScoreMatchDetailCache = new Map();
+// Timestamp of the last actual outbound detail request per fixture slug.
+const sportScoreFixtureRequestState = new Map();
 // SportScore's widget edge cache is ~60 seconds; reuse detail payloads for that window.
 const SPORT_SCORE_DETAIL_CACHE_MS = 60 * 1000;
 // SportScore rate-limits detail widgets across both live-metrics scopes.
@@ -1271,6 +1274,7 @@ async function fetchSportScoreMatchDetail(slug, cycleAudit = null) {
             return { blocked: true, rateLimited: true };
           }
           if (cycleAudit) cycleAudit.newRequests++;
+          sportScoreFixtureRequestState.set(key, requestAt);
           return fetch(url, {
             headers: { "Accept": "application/json" },
             signal: AbortSignal.timeout(10000)
@@ -7069,7 +7073,32 @@ const server = http.createServer(async (req, res) => {
       }
       // Rotate across the complete live scoreboard. A fixed first-60 slice
       // permanently excluded fixtures beyond that position from detail refreshes.
-      const liveWork = liveEvents;
+      const scheduleNow = Date.now();
+      const liveWork = liveEvents.map((item, index) => {
+        const sides = item.event.competitions?.[0]?.competitors || [];
+        const homeName = (sides.find(side => side.homeAway === "home") || sides[0])?.team?.displayName || "";
+        const awayName = (sides.find(side => side.homeAway === "away") || sides[1])?.team?.displayName || "";
+        const homeKey = normalizeSportScoreTeam(homeName);
+        const awayKey = normalizeSportScoreTeam(awayName);
+        const pair = homeKey + "|" + awayKey;
+        const reversePair = awayKey + "|" + homeKey;
+        const direct = sportScoreLiveStatsByPair.get(pair) || sportScoreLiveStatsByPair.get(reversePair);
+        let parsed = direct ? parseSportScoreSot(direct, homeName, awayName) : null;
+        const suffix = String(item.event.id || "").replace(/^sportscore(?:-widget)?:/, "");
+        const slug = sportScoreWidgetSlugCache.map.get(pair) || sportScoreWidgetSlugCache.map.get(reversePair) ||
+          (/^\\d+$/.test(suffix) || suffix.includes(":") ? "" : suffix);
+        if ((!parsed || (!parsed.available && parsed.home == null && parsed.away == null)) && slug) {
+          const cached = sportScoreMatchDetailCache.get(slug);
+          if (cached) parsed = parseSportScoreSot(cached.payload, homeName, awayName);
+        }
+        const lastRequestAt = slug ? (sportScoreFixtureRequestState.get(slug) || 0) : 0;
+        return {
+          item, index,
+          priority: getSportScoreSotPriority(parsed),
+          age: lastRequestAt ? scheduleNow - lastRequestAt : Number.POSITIVE_INFINITY
+        };
+      }).sort((a, b) => a.priority - b.priority || b.age - a.age || a.index - b.index)
+        .map(entry => entry.item);
       const rotationStart = liveWork.length ? sportScoreDetailRotationCursor % liveWork.length : 0;
       const work = rotationStart
         ? liveWork.slice(rotationStart).concat(liveWork.slice(0, rotationStart))
@@ -7114,12 +7143,37 @@ const server = http.createServer(async (req, res) => {
               let staleDetailForDisplay = null;
               let staleDetailObservedAt = null;
               const directLiveMatch = sportScoreLiveStatsByPair.get(pair) || sportScoreLiveStatsByPair.get(reversePair);
-              if (directLiveMatch && Array.isArray(directLiveMatch.stats) && directLiveMatch.stats.length) {
+              const directSot = parseSportScoreSot(directLiveMatch, homeName, awayName);
+              if (directLiveMatch && directSot.available) {
                 detail = directLiveMatch;
                 sportScoreDetailDiagnostics.ok++;
               } else if (slug) {
                 if (sportScoreDetailDiagnostics.slugSamples.length < 5) sportScoreDetailDiagnostics.slugSamples.push({ home: homeName, away: awayName, slug });
-                const fixtureCycleAudit = { newRequests: 0, cacheHits: 0, inflightHits: 0 };
+                const cachedForSchedule = sportScoreMatchDetailCache.get(slug);
+                const cachedSotForSchedule = cachedForSchedule
+                  ? parseSportScoreSot(cachedForSchedule.payload, homeName, awayName)
+                  : null;
+                const lastDetailRequestAt = sportScoreFixtureRequestState.get(slug) || 0;
+                const refreshIntervalMs = getSportScoreSotRefreshIntervalMs(
+                  cachedSotForSchedule && (cachedSotForSchedule.home != null || cachedSotForSchedule.away != null)
+                    ? cachedSotForSchedule
+                    : directSot
+                );
+                const cacheStillFresh = cachedForSchedule && Date.now() - cachedForSchedule.at < SPORT_SCORE_DETAIL_CACHE_MS;
+                const refreshDue = !lastDetailRequestAt || Date.now() - lastDetailRequestAt >= refreshIntervalMs;
+                if (!refreshDue && !cacheStillFresh) {
+                  if (cachedForSchedule) {
+                    staleDetailForDisplay = cachedForSchedule.payload;
+                    staleDetailObservedAt = cachedForSchedule.at;
+                  }
+                  sportScoreDetailDiagnostics.refreshIntervalSkipped =
+                    (sportScoreDetailDiagnostics.refreshIntervalSkipped || 0) + 1;
+                  sportScoreCycleFixtureAudits.push({
+                    eventId, slug, home: homeName, away: awayName,
+                    audit: { newRequests: 0, cacheHits: 0, inflightHits: 0, refreshSkipped: true }
+                  });
+                } else {
+                  const fixtureCycleAudit = { newRequests: 0, cacheHits: 0, inflightHits: 0 };
                 sportScoreCycleFixtureAudits.push({ eventId, slug, home: homeName, away: awayName, audit: fixtureCycleAudit });
                 let detailResult = await fetchSportScoreMatchDetail(slug, fixtureCycleAudit);
                 if (detailResult.cooldown || detailResult.rateLimited || detailResult.provider429) markRotationBlocked(itemIndex);
@@ -7154,6 +7208,7 @@ const server = http.createServer(async (req, res) => {
                   sportScoreDetailDiagnostics.ok++;
                   if (detailResult.cached) sportScoreDetailDiagnostics.cachedDetailHits++;
                 }
+                }
               } else {
                 sportScoreDetailDiagnostics.noSlug = (sportScoreDetailDiagnostics.noSlug || 0) + 1;
                 sportScoreCycleFixtureAudits.push({ eventId, slug: null, home: homeName, away: awayName, audit: { newRequests: 0, cacheHits: 0, inflightHits: 0 } });
@@ -7170,6 +7225,7 @@ const server = http.createServer(async (req, res) => {
                 };
               }
               const root = detail.match || detail.data || detail.fixture || detail;
+              const sportScoreSot = parseSportScoreSot(detail, homeName, awayName);
               if (sportScoreDetailDiagnostics.minuteSamples.length < 8) sportScoreDetailDiagnostics.minuteSamples.push({ home: root.home || homeName, away: root.away || awayName, live_minute: root.live_minute ?? null, minute: root.minute ?? null, elapsed: root.elapsed ?? null, status_text: root.status_text ?? null, time: root.time ?? null, trackerKeys: root.tracker && typeof root.tracker === "object" ? Object.keys(root.tracker).slice(0, 10) : [], statsCount: Array.isArray(root.stats) ? root.stats.length : null, statsSample: Array.isArray(root.stats) ? root.stats.length : null });
               if (!sportScoreDetailDiagnostics.sample) {
                 const paths = [];
@@ -7266,8 +7322,8 @@ const server = http.createServer(async (req, res) => {
               const hasIncidentTimeline = Array.isArray(root.incidents);
               let statsSource = "SportScore";
               const values = [
-                { team: homeName, homeAway: "home", shotsOnTarget: readStat("home", ["shots_on_target","shots_on_goal","shots_on_target_total","sot","on_target"], true), shotsInBox: readStat("home", ["shots_in_box","shots_inside_box","shots_in_penalty_area","shots_inside_penalty_area","total_shots_inside_box","total_shots_in_box"]), totalShots: readStat("home", ["total_shots","shots_total","shots","shot_attempts","total_shots_for"]), shotsOffTarget: readStat("home", ["shots_off_target","off_target_shots","shots_off_goal","shots_off_target_total"]), shotsOnTargetInsideBox: readStat("home", ["shots_on_target_inside_box","shots_on_target_in_box","shots_on_target_inside_penalty_area","shots_on_target_in_penalty_area","shots_on_target_from_inside_box","on_target_inside_box"]), psxg: readStat("home", ["psxg","post_shot_xg","post_shot_expected_goals","expected_goals_on_target","xgot"]), boxEntries: readStat("home", ["box_entries","penalty_area_entries","entries_into_box","touches_in_opposition_box"]), keyPasses: readStat("home", ["key_passes","key_pass","keypasses"]), progressivePasses: readStat("home", ["progressive_passes","progressive_pass","progressivepasses"]), bigChances: readStat("home", ["big_chances","big_chance","big_chances_created","big_chance_created"]), corners: readStat("home", ["corners","corner","corner_kicks","corner_kick","cornerkicks","cornerkick","won_corners","corners_won","corner_kicks_won","corner_kicks_total","total_corners","corners_total","total_corner_kicks","total_corner_kicks_won"]), attacks: readStat("home", ["attacks","total_attacks","attacks_for","total_attacks_for"]), dangerousAttacks: readStat("home", ["dangerous_attacks","dangerous_attacks_for","dangerous_attacks_created"]), redCards: readStat("home", ["red_cards","red_card","red_cards_total","red_card_total"]) ?? (hasIncidentTimeline ? incidentRedCardCounts[0] : null), possession: readStat("home", ["possession","ball_possession","possession_percentage","possession_pct","ball_possession_percentage"]), xG: readStat("home", ["expected_goals","xg","x_goals","x_goal","xgoals","expected_goals_xg","expected_goals_for","expected_goals_total","expected_goals_scored"]) },
-                { team: awayName, homeAway: "away", shotsOnTarget: readStat("away", ["shots_on_target","shots_on_goal","shots_on_target_total","sot","on_target"], true), shotsInBox: readStat("away", ["shots_in_box","shots_inside_box","shots_in_penalty_area","shots_inside_penalty_area","total_shots_inside_box","total_shots_in_box"]), totalShots: readStat("away", ["total_shots","shots_total","shots","shot_attempts","total_shots_for"]), shotsOffTarget: readStat("away", ["shots_off_target","off_target_shots","shots_off_goal","shots_off_target_total"]), shotsOnTargetInsideBox: readStat("away", ["shots_on_target_inside_box","shots_on_target_in_box","shots_on_target_inside_penalty_area","shots_on_target_in_penalty_area","shots_on_target_from_inside_box","on_target_inside_box"]), psxg: readStat("away", ["psxg","post_shot_xg","post_shot_expected_goals","expected_goals_on_target","xgot"]), boxEntries: readStat("away", ["box_entries","penalty_area_entries","entries_into_box","touches_in_opposition_box"]), keyPasses: readStat("away", ["key_passes","key_pass","keypasses"]), progressivePasses: readStat("away", ["progressive_passes","progressive_pass","progressivepasses"]), bigChances: readStat("away", ["big_chances","big_chance","big_chances_created","big_chance_created"]), corners: readStat("away", ["corners","corner","corner_kicks","corner_kick","cornerkicks","cornerkick","won_corners","corners_won","corner_kicks_won","corner_kicks_total","total_corners","corners_total","total_corner_kicks","total_corner_kicks_won"]), attacks: readStat("away", ["attacks","total_attacks","attacks_for","total_attacks_for"]), dangerousAttacks: readStat("away", ["dangerous_attacks","dangerous_attacks_for","dangerous_attacks_created"]), redCards: readStat("away", ["red_cards","red_card","red_cards_total","red_card_total"]) ?? (hasIncidentTimeline ? incidentRedCardCounts[1] : null), possession: readStat("away", ["possession","ball_possession","possession_percentage","possession_pct","ball_possession_percentage"]), xG: readStat("away", ["expected_goals","xg","x_goals","x_goal","xgoals","expected_goals_xg","expected_goals_for","expected_goals_total","expected_goals_scored"]) }
+                { team: homeName, homeAway: "home", shotsOnTarget: sportScoreSot.home, shotsInBox: readStat("home", ["shots_in_box","shots_inside_box","shots_in_penalty_area","shots_inside_penalty_area","total_shots_inside_box","total_shots_in_box"]), totalShots: readStat("home", ["total_shots","shots_total","shots","shot_attempts","total_shots_for"]), shotsOffTarget: readStat("home", ["shots_off_target","off_target_shots","shots_off_goal","shots_off_target_total"]), shotsOnTargetInsideBox: readStat("home", ["shots_on_target_inside_box","shots_on_target_in_box","shots_on_target_inside_penalty_area","shots_on_target_in_penalty_area","shots_on_target_from_inside_box","on_target_inside_box"]), psxg: readStat("home", ["psxg","post_shot_xg","post_shot_expected_goals","expected_goals_on_target","xgot"]), boxEntries: readStat("home", ["box_entries","penalty_area_entries","entries_into_box","touches_in_opposition_box"]), keyPasses: readStat("home", ["key_passes","key_pass","keypasses"]), progressivePasses: readStat("home", ["progressive_passes","progressive_pass","progressivepasses"]), bigChances: readStat("home", ["big_chances","big_chance","big_chances_created","big_chance_created"]), corners: readStat("home", ["corners","corner","corner_kicks","corner_kick","cornerkicks","cornerkick","won_corners","corners_won","corner_kicks_won","corner_kicks_total","total_corners","corners_total","total_corner_kicks","total_corner_kicks_won"]), attacks: readStat("home", ["attacks","total_attacks","attacks_for","total_attacks_for"]), dangerousAttacks: readStat("home", ["dangerous_attacks","dangerous_attacks_for","dangerous_attacks_created"]), redCards: readStat("home", ["red_cards","red_card","red_cards_total","red_card_total"]) ?? (hasIncidentTimeline ? incidentRedCardCounts[0] : null), possession: readStat("home", ["possession","ball_possession","possession_percentage","possession_pct","ball_possession_percentage"]), xG: readStat("home", ["expected_goals","xg","x_goals","x_goal","xgoals","expected_goals_xg","expected_goals_for","expected_goals_total","expected_goals_scored"]) },
+                { team: awayName, homeAway: "away", shotsOnTarget: sportScoreSot.away, shotsInBox: readStat("away", ["shots_in_box","shots_inside_box","shots_in_penalty_area","shots_inside_penalty_area","total_shots_inside_box","total_shots_in_box"]), totalShots: readStat("away", ["total_shots","shots_total","shots","shot_attempts","total_shots_for"]), shotsOffTarget: readStat("away", ["shots_off_target","off_target_shots","shots_off_goal","shots_off_target_total"]), shotsOnTargetInsideBox: readStat("away", ["shots_on_target_inside_box","shots_on_target_in_box","shots_on_target_inside_penalty_area","shots_on_target_in_penalty_area","shots_on_target_from_inside_box","on_target_inside_box"]), psxg: readStat("away", ["psxg","post_shot_xg","post_shot_expected_goals","expected_goals_on_target","xgot"]), boxEntries: readStat("away", ["box_entries","penalty_area_entries","entries_into_box","touches_in_opposition_box"]), keyPasses: readStat("away", ["key_passes","key_pass","keypasses"]), progressivePasses: readStat("away", ["progressive_passes","progressive_pass","progressivepasses"]), bigChances: readStat("away", ["big_chances","big_chance","big_chances_created","big_chance_created"]), corners: readStat("away", ["corners","corner","corner_kicks","corner_kick","cornerkicks","cornerkick","won_corners","corners_won","corner_kicks_won","corner_kicks_total","total_corners","corners_total","total_corner_kicks","total_corner_kicks_won"]), attacks: readStat("away", ["attacks","total_attacks","attacks_for","total_attacks_for"]), dangerousAttacks: readStat("away", ["dangerous_attacks","dangerous_attacks_for","dangerous_attacks_created"]), redCards: readStat("away", ["red_cards","red_card","red_cards_total","red_card_total"]) ?? (hasIncidentTimeline ? incidentRedCardCounts[1] : null), possession: readStat("away", ["possession","ball_possession","possession_percentage","possession_pct","ball_possession_percentage"]), xG: readStat("away", ["expected_goals","xg","x_goals","x_goal","xgoals","expected_goals_xg","expected_goals_for","expected_goals_total","expected_goals_scored"]) }
               ];
               // Diagnostics only: which teams had SOT straight from SportScore, before any fallback.
               const funnelSs = values.slice(0, 2).map(team => team.shotsOnTarget != null);
