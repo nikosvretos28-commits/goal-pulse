@@ -36,7 +36,7 @@ function parseSportScoreSot(payload, expectedHomeName, expectedAwayName) {
   if (!expectedHome || !expectedAway || expectedHome === expectedAway) {
     return { home: null, away: null, available: false, orientation: "unknown" };
   }
-  const root = payload?.match || payload?.data?.match || payload?.data || payload?.fixture || payload;
+  const root = payload?.match || payload?.data?.match || payload?.data?.fixture || payload?.fixture || payload?.data || payload;
   const actualHome = normalizeSportScoreTeam(teamName(root?.home || root?.home_team || root?.homeTeam || root?.home_name));
   const actualAway = normalizeSportScoreTeam(teamName(root?.away || root?.away_team || root?.awayTeam || root?.away_name));
   let orientation = "unknown";
