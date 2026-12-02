@@ -1165,8 +1165,17 @@ function reserveSportScoreDetailRequest(now = Date.now()) {
 }
 // A 429 pauses all detail requests briefly instead of retrying every match independently.
 const SPORT_SCORE_DETAIL_429_FALLBACK_MS = 60 * 1000;
-const SPORT_SCORE_DETAIL_429_MAX_MS = 2 * 60 * 1000;
+const SPORT_SCORE_DETAIL_429_MAX_FALLBACK_MS = 5 * 60 * 1000;
+let sportScoreDetail429Streak = 0;
 let sportScoreDetailCooldownUntil = 0;
+function getSportScoreRetryAfterMs(response, now = Date.now()) {
+  const value = String(response?.headers?.get("retry-after") || "").trim();
+  if (!value) return null;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds > 0) return seconds * 1000;
+  const retryAt = Date.parse(value);
+  return Number.isFinite(retryAt) && retryAt > now ? retryAt - now : null;
+}
 const sportScoreMatchDetailInflight = new Map();
 let sportScoreDetailActiveRequests = 0;
 const sportScoreDetailWaiters = [];
@@ -1277,6 +1286,7 @@ async function fetchSportScoreMatchDetail(slug) {
       }
       lastStatus = response.status;
       if (response.ok) {
+        sportScoreDetail429Streak = 0;
         const payload = await response.json();
         sportScoreMatchDetailCache.set(key, { at: Date.now(), payload });
         if (sportScoreMatchDetailCache.size > 240) {
@@ -1286,12 +1296,17 @@ async function fetchSportScoreMatchDetail(slug) {
         return { ok: true, status: response.status, payload, cached: false };
       }
       if (response.status === 429) {
-        const retryAfter = Number(response.headers.get("retry-after"));
-        const cooldownMs = Number.isFinite(retryAfter) && retryAfter > 0
-          ? Math.min(SPORT_SCORE_DETAIL_429_MAX_MS, retryAfter * 1000)
-          : SPORT_SCORE_DETAIL_429_FALLBACK_MS;
+        sportScoreDetail429Streak = Math.min(8, sportScoreDetail429Streak + 1);
+        const retryAfterMs = getSportScoreRetryAfterMs(response);
+        const fallbackMs = Math.min(
+          SPORT_SCORE_DETAIL_429_MAX_FALLBACK_MS,
+          SPORT_SCORE_DETAIL_429_FALLBACK_MS * (2 ** (sportScoreDetail429Streak - 1))
+        );
+        // Honor the provider's Retry-After value exactly (seconds or HTTP date).
+        // If absent/invalid, use exponential backoff: 60s, 120s, 240s, then 300s.
+        const cooldownMs = retryAfterMs ?? fallbackMs;
         sportScoreDetailCooldownUntil = Math.max(sportScoreDetailCooldownUntil, Date.now() + cooldownMs);
-        return { ok: false, status: 429, payload: null, cached: false, cooldown: true, provider429: true, retryAt: sportScoreDetailCooldownUntil, ...staleCache };
+        return { ok: false, status: 429, payload: null, cached: false, cooldown: true, provider429: true, retryAfterMs: cooldownMs, retryAt: sportScoreDetailCooldownUntil, ...staleCache };
       }
       if (![500, 502, 503, 504].includes(response.status) || attempt === 2) {
         return { ok: false, status: response.status, payload: null, cached: false, ...staleCache };
