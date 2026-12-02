@@ -1157,6 +1157,8 @@ const SPORT_SCORE_DETAIL_RATE_WINDOW_MS = 60 * 1000;
 const SPORT_SCORE_DETAIL_MAX_REQUESTS_PER_WINDOW = 12;
 let sportScoreDetailRequestTimes = [];
 let sportScoreDetailRotationCursor = 0;
+// Observability only: consecutive live-scan cycles since each fixture last received a fresh detail request.
+const sportScoreDetailCycleWaits = new Map();
 function reserveSportScoreDetailRequest(now = Date.now()) {
   sportScoreDetailRequestTimes = sportScoreDetailRequestTimes.filter(at => now - at < SPORT_SCORE_DETAIL_RATE_WINDOW_MS);
   if (sportScoreDetailRequestTimes.length >= SPORT_SCORE_DETAIL_MAX_REQUESTS_PER_WINDOW) return false;
@@ -1232,16 +1234,22 @@ async function fetchEspnSoccerSummary(leagueCode, eventId) {
   }
 }
 
-async function fetchSportScoreMatchDetail(slug) {
+async function fetchSportScoreMatchDetail(slug, cycleAudit = null) {
   const key = String(slug || "");
   const now = Date.now();
   const cached = sportScoreMatchDetailCache.get(key);
-  if (cached && now - cached.at < SPORT_SCORE_DETAIL_CACHE_MS) return { ok: true, status: 200, payload: cached.payload, cached: true };
+  if (cached && now - cached.at < SPORT_SCORE_DETAIL_CACHE_MS) {
+    if (cycleAudit) cycleAudit.cacheHits++;
+    return { ok: true, status: 200, payload: cached.payload, cached: true };
+  }
   const staleCache = cached ? { stalePayload: cached.payload, staleAt: cached.at } : {};
   if (now < sportScoreDetailCooldownUntil) {
     return { ok: false, status: 429, payload: null, cached: false, cooldown: true, retryAt: sportScoreDetailCooldownUntil, ...staleCache };
   }
-  if (sportScoreMatchDetailInflight.has(key)) return sportScoreMatchDetailInflight.get(key);
+  if (sportScoreMatchDetailInflight.has(key)) {
+    if (cycleAudit) cycleAudit.inflightHits++;
+    return sportScoreMatchDetailInflight.get(key);
+  }
   // Cooldown and request budget are checked again inside the request slot.
   // A caller may wait in the queue while another request receives HTTP 429.
   // Reserving here (before the queue) would let those waiters leak through
@@ -1262,6 +1270,7 @@ async function fetchSportScoreMatchDetail(slug) {
           if (!reserveSportScoreDetailRequest(requestAt)) {
             return { blocked: true, rateLimited: true };
           }
+          if (cycleAudit) cycleAudit.newRequests++;
           return fetch(url, {
             headers: { "Accept": "application/json" },
             signal: AbortSignal.timeout(10000)
@@ -7077,7 +7086,8 @@ const server = http.createServer(async (req, res) => {
       const matches = [];
       let espnProviderDiagnosticSample = null;
       const scannerScope = cloudAlertOnly ? "cloud-alert" : highActivityOnly ? "high-activity" : "default";
-      const sportScoreDetailDiagnostics = { ok: 0, notFound: 0, otherErrors: 0, localBudgetLimited: 0, provider429: 0, providerCooldownSkipped: 0, cachedDetailHits: 0, statuses: {}, slugSamples: [], minuteSamples: [], sample: null, unmatchedLabels: [] };
+      const sportScoreDetailDiagnostics = { ok: 0, notFound: 0, otherErrors: 0, localBudgetLimited: 0, provider429: 0, providerCooldownSkipped: 0, cachedDetailHits: 0, newRequests: 0, cacheHits: 0, inflightHits: 0, statuses: {}, slugSamples: [], minuteSamples: [], sample: null, unmatchedLabels: [] };
+      const sportScoreCycleFixtureAudits = [];
       const espnSummaryDiagnostics = { attempted: 0, httpOk: 0, httpErrors: {}, timeoutErrors: 0, missingBoxscoreTeams: 0, teamsFound: 0, teamsWithShotStats: 0, unmatchedSportScoreLabels: [] };
       const pitchSportScoreFallbackDiagnostics = { attempted: 0, fixtureMatched: 0, detailFetched: 0, supplied: 0, noMatch: 0 };
       const pitchApiSportScoreFallbackDiagnostics = { keyConfigured: Boolean(process.env.PITCH_API_KEY), attempted: 0, fixtureMatched: 0, liveFetched: 0, supplied: 0, skippedRateLimit: 0, errors: 0, noCandidate: 0, ambiguousCandidates: 0, badIdFormat: 0, unmatchedSamples: [] };
@@ -7109,13 +7119,15 @@ const server = http.createServer(async (req, res) => {
                 sportScoreDetailDiagnostics.ok++;
               } else if (slug) {
                 if (sportScoreDetailDiagnostics.slugSamples.length < 5) sportScoreDetailDiagnostics.slugSamples.push({ home: homeName, away: awayName, slug });
-                let detailResult = await fetchSportScoreMatchDetail(slug);
+                const fixtureCycleAudit = { newRequests: 0, cacheHits: 0, inflightHits: 0 };
+                sportScoreCycleFixtureAudits.push({ eventId, slug, home: homeName, away: awayName, audit: fixtureCycleAudit });
+                let detailResult = await fetchSportScoreMatchDetail(slug, fixtureCycleAudit);
                 if (detailResult.cooldown || detailResult.rateLimited || detailResult.provider429) markRotationBlocked(itemIndex);
                 if (detailResult.status === 404 && slug.includes("-vs-")) {
                   const parts = slug.split("-vs-");
                   if (parts.length === 2) {
                     const reverseSlug = parts[1] + "-vs-" + parts[0];
-                    const reverseResult = await fetchSportScoreMatchDetail(reverseSlug);
+                    const reverseResult = await fetchSportScoreMatchDetail(reverseSlug, fixtureCycleAudit);
                     if (reverseResult.cooldown || reverseResult.rateLimited || reverseResult.provider429) markRotationBlocked(itemIndex);
                     if (reverseResult.ok) { slug = reverseSlug; detailResult = reverseResult; }
                     else {
@@ -7144,6 +7156,7 @@ const server = http.createServer(async (req, res) => {
                 }
               } else {
                 sportScoreDetailDiagnostics.noSlug = (sportScoreDetailDiagnostics.noSlug || 0) + 1;
+                sportScoreCycleFixtureAudits.push({ eventId, slug: null, home: homeName, away: awayName, audit: { newRequests: 0, cacheHits: 0, inflightHits: 0 } });
               }
               // Never drop a live fixture because a statistics provider is throttling
               // or cannot resolve its detail slug. Keep both teams in the API response
@@ -8061,6 +8074,41 @@ const server = http.createServer(async (req, res) => {
         }));
       } catch (funnelError) {
         console.warn("[GoalMatrix SOT source funnel unavailable]", String(funnelError?.message || funnelError).slice(0, 120));
+      }
+      // Observability only: count actual outbound detail requests and consecutive cycles
+      // each eligible fixture has gone without one. This does not affect scheduling.
+      try {
+        let fixturesWithNewRequest = 0;
+        let fixturesWithoutNewRequest = 0;
+        for (const fixture of sportScoreCycleFixtureAudits) {
+          const previous = sportScoreDetailCycleWaits.get(fixture.eventId) || { cycles: 0, slug: fixture.slug, home: fixture.home, away: fixture.away };
+          if (fixture.audit.newRequests > 0) {
+            fixturesWithNewRequest++;
+            sportScoreDetailCycleWaits.set(fixture.eventId, { cycles: 0, slug: fixture.slug, home: fixture.home, away: fixture.away, lastFreshRequestAt: Date.now() });
+          } else {
+            fixturesWithoutNewRequest++;
+            sportScoreDetailCycleWaits.set(fixture.eventId, { ...previous, slug: fixture.slug, home: fixture.home, away: fixture.away, cycles: previous.cycles + 1 });
+          }
+        }
+        const activeFixtureIds = new Set(sportScoreCycleFixtureAudits.map(fixture => fixture.eventId));
+        for (const id of sportScoreDetailCycleWaits.keys()) if (!activeFixtureIds.has(id) && sportScoreDetailCycleWaits.size > 5000) sportScoreDetailCycleWaits.delete(id);
+        const waitingMatches = [...sportScoreDetailCycleWaits.entries()]
+          .filter(([id, state]) => activeFixtureIds.has(id) && state.cycles > 0)
+          .sort((a, b) => b[1].cycles - a[1].cycles)
+          .slice(0, 40)
+          .map(([eventId, state]) => ({ eventId, home: state.home, away: state.away, cyclesWaiting: state.cycles, slug: state.slug }));
+        const waitingOver2Cycles = [...sportScoreDetailCycleWaits.entries()]
+          .filter(([id, state]) => activeFixtureIds.has(id) && state.cycles > 2).length;
+        console.log("[GoalMatrix SportScore detail request-cycle audit]", JSON.stringify({
+          scope: scannerScope, liveSportScoreFixtures: sportScoreCycleFixtureAudits.length,
+          newRequests: sportScoreCycleFixtureAudits.reduce((sum, fixture) => sum + fixture.audit.newRequests, 0),
+          fixturesWithNewRequest, fixturesWithoutNewRequest,
+          cacheHits: sportScoreCycleFixtureAudits.reduce((sum, fixture) => sum + fixture.audit.cacheHits, 0),
+          inflightHits: sportScoreCycleFixtureAudits.reduce((sum, fixture) => sum + fixture.audit.inflightHits, 0),
+          waitingOver2Cycles, waitingMatchesShown: waitingMatches.length, waitingMatches
+        }));
+      } catch (cycleAuditError) {
+        console.warn("[GoalMatrix SportScore detail request-cycle audit unavailable]", String(cycleAuditError?.message || cycleAuditError).slice(0, 120));
       }
       // Resume at the first fixture that could not be fetched. This avoids
       // skipping fixtures after a mid-batch 429 or exhausted local request budget.
