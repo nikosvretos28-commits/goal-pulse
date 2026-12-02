@@ -7099,10 +7099,10 @@ const server = http.createServer(async (req, res) => {
         };
       }).sort((a, b) => a.priority - b.priority || b.age - a.age || a.index - b.index)
         .map(entry => entry.item);
-      const rotationStart = liveWork.length ? sportScoreDetailRotationCursor % liveWork.length : 0;
-      const work = rotationStart
-        ? liveWork.slice(rotationStart).concat(liveWork.slice(0, rotationStart))
-        : liveWork;
+      // SOT priority and oldest actual outbound request determine service order.
+      // The per-fixture request timestamps provide fairness without rotating away
+      // from higher-priority fixtures on each scan.
+      const work = liveWork;
       // Reserve the current rotation position until we know which fixture was
       // actually blocked. A provider 429 can arrive part-way through a batch.
       const detailBudgetUsed = sportScoreDetailRequestTimes.filter(at => Date.now() - at < SPORT_SCORE_DETAIL_RATE_WINDOW_MS).length;
