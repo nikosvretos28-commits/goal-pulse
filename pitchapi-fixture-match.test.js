@@ -37,3 +37,11 @@ test("rejects different teams, missing kickoff, and kickoff outside the safety w
     homeName: "Maccabi Haifa", awayName: "Beitar Jerusalem", kickoff
   }), []);
 });
+
+test("accepts an already-parsed numeric kickoff timestamp from the live collector", () => {
+  const rows = [{ id: "m_123456", home_team: { name: "Maccabi Haifa" },
+    away_team: { name: "Beitar Jerusalem" }, start_time: kickoff }];
+  assert.deepEqual(findPitchApiFixtureCandidates(rows, {
+    homeName: "Maccabi Haifa", awayName: "Beitar Jerusalem", kickoff: Date.parse(kickoff)
+  }), [rows[0]]);
+});
