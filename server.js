@@ -12,7 +12,8 @@ const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = req
 const { normalizeLiveMinute } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
-const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, shouldRefreshSportScoreDetail, normalizeSportScoreTeam } = require("./sportscore-sot");
+const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
+const { findPitchApiFixtureCandidates } = require("./pitchapi-fixture-match");
 const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirstHalfEightSotMinute } = require("./ai-minute-window");
 const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth } = require("./competition-history");
 const { createCompetitionHistoryStore } = require("./competition-history-store");
@@ -1169,8 +1170,8 @@ function reserveSportScoreDetailRequest(now = Date.now()) {
   return true;
 }
 // A 429 pauses all detail requests briefly instead of retrying every match independently.
-const SPORT_SCORE_DETAIL_429_FALLBACK_MS = 60 * 1000;
-const SPORT_SCORE_DETAIL_429_MAX_FALLBACK_MS = 5 * 60 * 1000;
+const SPORT_SCORE_DETAIL_MIN_GAP_MS = 2000;
+let sportScoreDetailLastOutboundAt = 0;
 let sportScoreDetail429Streak = 0;
 let sportScoreDetailCooldownUntil = 0;
 function getSportScoreRetryAfterMs(response, now = Date.now()) {
@@ -1185,10 +1186,20 @@ const sportScoreMatchDetailInflight = new Map();
 let sportScoreDetailActiveRequests = 0;
 const sportScoreDetailWaiters = [];
 async function withSportScoreDetailSlot(task) {
-  if (sportScoreDetailActiveRequests >= 2) await new Promise(resolve => sportScoreDetailWaiters.push(resolve));
+  // Serialize detail requests and spread them out to avoid provider burst throttling.
+  if (sportScoreDetailActiveRequests >= 1) await new Promise(resolve => sportScoreDetailWaiters.push(resolve));
   sportScoreDetailActiveRequests++;
-  try { return await task(); }
-  finally {
+  try {
+    const now = Date.now();
+    const requestsInWindow = sportScoreDetailRequestTimes.filter(at => now - at < SPORT_SCORE_DETAIL_RATE_WINDOW_MS).length;
+    // Do not make already-blocked work wait through the pacing delay during a 429 cooldown
+    // or after the 12-per-60-second budget is exhausted.
+    if (now >= sportScoreDetailCooldownUntil && requestsInWindow < SPORT_SCORE_DETAIL_MAX_REQUESTS_PER_WINDOW) {
+      const waitMs = Math.max(0, SPORT_SCORE_DETAIL_MIN_GAP_MS - (now - sportScoreDetailLastOutboundAt));
+      if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
+    }
+    return await task();
+  } finally {
     sportScoreDetailActiveRequests--;
     const next = sportScoreDetailWaiters.shift();
     if (next) next();
@@ -1275,6 +1286,7 @@ async function fetchSportScoreMatchDetail(slug, cycleAudit = null) {
           }
           if (cycleAudit) cycleAudit.newRequests++;
           sportScoreFixtureRequestState.set(key, requestAt);
+          sportScoreDetailLastOutboundAt = requestAt;
           return fetch(url, {
             headers: { "Accept": "application/json" },
             signal: AbortSignal.timeout(10000)
@@ -1311,13 +1323,8 @@ async function fetchSportScoreMatchDetail(slug, cycleAudit = null) {
       if (response.status === 429) {
         sportScoreDetail429Streak = Math.min(8, sportScoreDetail429Streak + 1);
         const retryAfterMs = getSportScoreRetryAfterMs(response);
-        const fallbackMs = Math.min(
-          SPORT_SCORE_DETAIL_429_MAX_FALLBACK_MS,
-          SPORT_SCORE_DETAIL_429_FALLBACK_MS * (2 ** (sportScoreDetail429Streak - 1))
-        );
-        // Honor the provider's Retry-After value exactly (seconds or HTTP date).
-        // If absent/invalid, use exponential backoff: 60s, 120s, 240s, then 300s.
-        const cooldownMs = retryAfterMs ?? fallbackMs;
+        // Honor Retry-After exactly; otherwise back off 75s, 150s, then cap at 180s.
+        const cooldownMs = getSportScore429CooldownMs(sportScoreDetail429Streak, retryAfterMs);
         sportScoreDetailCooldownUntil = Math.max(sportScoreDetailCooldownUntil, Date.now() + cooldownMs);
         return { ok: false, status: 429, payload: null, cached: false, cooldown: true, provider429: true, retryAfterMs: cooldownMs, retryAt: sportScoreDetailCooldownUntil, ...staleCache };
       }
@@ -7119,7 +7126,7 @@ const server = http.createServer(async (req, res) => {
       const sportScoreCycleFixtureAudits = [];
       const espnSummaryDiagnostics = { attempted: 0, httpOk: 0, httpErrors: {}, timeoutErrors: 0, missingBoxscoreTeams: 0, teamsFound: 0, teamsWithShotStats: 0, unmatchedSportScoreLabels: [] };
       const pitchSportScoreFallbackDiagnostics = { attempted: 0, fixtureMatched: 0, detailFetched: 0, supplied: 0, noMatch: 0 };
-      const pitchApiSportScoreFallbackDiagnostics = { keyConfigured: Boolean(process.env.PITCH_API_KEY), attempted: 0, fixtureMatched: 0, liveFetched: 0, supplied: 0, skippedRateLimit: 0, errors: 0, noCandidate: 0, ambiguousCandidates: 0, badIdFormat: 0, unmatchedSamples: [] };
+      const pitchApiSportScoreFallbackDiagnostics = { keyConfigured: Boolean(process.env.PITCH_API_KEY), attempted: 0, fixtureMatched: 0, liveFetched: 0, liveNotConfirmed: 0, supplied: 0, skippedRateLimit: 0, errors: 0, noCandidate: 0, ambiguousCandidates: 0, badIdFormat: 0, unmatchedSamples: [] };
       // Diagnostics only: one compact record per SportScore-path fixture, read at the end of the cycle.
       const sotFunnelRecords = [];
       const workers = Array.from({ length: Math.min(8, work.length) }, async () => {
@@ -7349,21 +7356,12 @@ const server = http.createServer(async (req, res) => {
                   const awayKey = normalizePitchFallbackTeam(awayName);
                   const sportKickoff = Date.parse(event.date || "");
                   const sportLeagueName = event.leagueName || event.competitions?.[0]?.name || "";
-                  const candidates = pitchRows.filter(match => {
-                    const pitchHome = normalizePitchFallbackTeam(match?.home_team?.name);
-                    const pitchAway = normalizePitchFallbackTeam(match?.away_team?.name);
-                    const statusValue = match?.status?.name || match?.status?.state || match?.status ||
-                      match?.status_text || match?.state || "";
-                    const statusText = String(statusValue).toLowerCase();
-                    const isCurrentlyLive = /live|in.?play|in.?progress|playing|first.?half|second.?half|half.?time|halftime|extra.?time|penalt/.test(statusText);
-                    const pitchKickoff = Date.parse(match?.start_time || match?.startTime || match?.date ||
-                      match?.kickoff || match?.time || "");
-                    const pitchLeagueName = match?.league?.name || match?.competition?.name || match?.league_name || "";
-                    const sameTeams = pitchHome === homeKey && pitchAway === awayKey;
-                    const closeKickoff = Number.isFinite(sportKickoff) && Number.isFinite(pitchKickoff) &&
-                      Math.abs(pitchKickoff - sportKickoff) <= 8 * 60 * 60 * 1000;
-                    const sameCompetition = compatibleCompetitions(sportLeagueName, pitchLeagueName);
-                    return sameTeams && isCurrentlyLive && closeKickoff && sameCompetition;
+                  // Exact team identity + kickoff is the cross-provider match key here.
+                  // League labels and status vocabularies differ across providers; the
+                  // subsequent PitchAPI /live response must independently confirm live=true
+                  // and freshness <=60s before any statistic is accepted.
+                  const candidates = findPitchApiFixtureCandidates(pitchRows, {
+                    homeName, awayName, kickoff: sportKickoff, maxKickoffDeltaMs: 8 * 60 * 60 * 1000
                   });
                   // Diagnostics only: why a fixture did not reach the PitchAPI live fetch.
                   {
@@ -7494,6 +7492,8 @@ const server = http.createServer(async (req, res) => {
                             }))
                           }));
                         }
+                      } else {
+                        pitchApiSportScoreFallbackDiagnostics.liveNotConfirmed++;
                       }
                     } else {
                       pitchApiSportScoreFallbackDiagnostics.skippedRateLimit++;

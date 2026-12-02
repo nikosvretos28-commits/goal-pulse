@@ -95,10 +95,16 @@ function shouldRefreshSportScoreDetail({ lastRequestAt = 0, now = Date.now(), pa
   if (cacheFresh) return true;
   return !lastRequestAt || Number(now) - Number(lastRequestAt) >= getSportScoreSotRefreshIntervalMs(parsed);
 }
+function getSportScore429CooldownMs(streak = 1, retryAfterMs = null) {
+  if (Number.isFinite(Number(retryAfterMs)) && Number(retryAfterMs) > 0) return Number(retryAfterMs);
+  const safeStreak = Math.max(1, Math.floor(Number(streak) || 1));
+  return Math.min(180_000, 75_000 * (2 ** (safeStreak - 1)));
+}
 module.exports = {
   parseSportScoreSot,
   getSportScoreSotPriority,
   getSportScoreSotRefreshIntervalMs,
   shouldRefreshSportScoreDetail,
+  getSportScore429CooldownMs,
   normalizeSportScoreTeam
 };
