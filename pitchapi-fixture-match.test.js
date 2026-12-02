@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { findPitchApiFixtureCandidates } = require("./pitchapi-fixture-match");
+const { findPitchApiFixtureCandidates, parsePitchApiKickoff } = require("./pitchapi-fixture-match");
 
 const kickoff = "2026-12-02T17:00:00Z";
 
@@ -44,4 +44,18 @@ test("accepts an already-parsed numeric kickoff timestamp from the live collecto
   assert.deepEqual(findPitchApiFixtureCandidates(rows, {
     homeName: "Maccabi Haifa", awayName: "Beitar Jerusalem", kickoff: Date.parse(kickoff)
   }), [rows[0]]);
+});
+
+test("accepts exact team pair when PitchAPI omits kickoff, leaving live validation to /live", () => {
+  const rows = [{ id: "m_123456", home_team: { name: "Maccabi Haifa" },
+    away_team: { name: "Beitar Jerusalem" }, status: "unknown" }];
+  assert.deepEqual(findPitchApiFixtureCandidates(rows, {
+    homeName: "Maccabi Haifa", awayName: "Beitar Jerusalem", kickoff
+  }), [rows[0]]);
+});
+
+test("parses PitchAPI numeric kickoff values in seconds or milliseconds", () => {
+  assert.equal(parsePitchApiKickoff(1796230800), 1796230800000);
+  assert.equal(parsePitchApiKickoff(1796230800000), 1796230800000);
+  assert.equal(parsePitchApiKickoff("1796230800"), 1796230800000);
 });
