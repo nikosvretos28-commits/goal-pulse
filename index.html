@@ -2855,6 +2855,24 @@ header {
 <style id="gm-cloud-alert-quick-test-2026-11-20">
 .cloud-alert-quick-test{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:-8px 0 18px;padding:13px 16px;border:1px solid rgba(75,229,170,.38);border-radius:14px;background:linear-gradient(105deg,rgba(18,63,58,.72),rgba(10,31,47,.96));box-shadow:0 8px 24px rgba(0,0,0,.2)}\n.cloud-alert-quick-test>div{display:grid;gap:3px;min-width:0}.cloud-alert-quick-test strong{color:#76efc1;font-size:12px;letter-spacing:.08em}.cloud-alert-quick-test span{color:#b6cbd6;font-size:11px}.cloud-alert-quick-test-button{flex:0 0 auto;min-height:40px;padding:10px 16px;border:1px solid rgba(75,229,170,.62);border-radius:10px;background:linear-gradient(100deg,#43d9a0,#78e9b5);color:#06251f;font-size:11px;font-weight:900;letter-spacing:.035em;box-shadow:0 4px 16px rgba(67,224,162,.16)}\n.cloud-alert-quick-test-button:disabled{opacity:.58;cursor:wait}.cloud-alert-quick-test-button:focus-visible{outline:2px solid #55c7e8;outline-offset:3px}\n@media(max-width:600px){.cloud-alert-quick-test{align-items:stretch;flex-direction:column;gap:10px;padding:13px}.cloud-alert-quick-test-button{width:100%;min-height:44px;font-size:12px}}
 </style>
+
+<style id="gm-matrix-fireworks-goal-popup">
+#gpGoalPopup{width:min(680px,calc(100vw - 20px));top:12px}
+.gp-goal-popup-card{position:relative;isolation:isolate;overflow:hidden;min-height:260px;padding:22px 18px 18px;border:1px solid #8a5cff;border-radius:20px;background:radial-gradient(ellipse at 50% 45%,#17103b 0%,#080916 48%,#02040b 100%);box-shadow:0 0 0 1px #32eaff55,0 0 28px #8a35ff99,0 18px 65px #000f;text-align:center}
+.gp-goal-fireworks{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;opacity:.98}
+.gp-goal-popup-content{position:relative;z-index:2;display:grid;gap:10px}
+.gp-goal-kicker{font-size:clamp(48px,12vw,88px);font-weight:1000;line-height:.92;letter-spacing:3px;color:#f8fdff;text-shadow:0 0 5px #fff,0 0 12px #5df6ff,0 0 28px #12dfff,0 0 52px #a44dff;animation:gmGoalPulse .72s ease-in-out infinite alternate}
+.gp-goal-kicker:before,.gp-goal-kicker:after{display:none}
+.gp-goal-subtitle{font-size:clamp(17px,4.8vw,27px);font-weight:1000;letter-spacing:5px;color:#c9a6ff;text-shadow:0 0 9px #a54dff,0 0 22px #5d42ff}
+.gp-goal-scoreline{margin-top:5px}
+.gp-goal-score{color:#72f7ff;text-shadow:0 0 10px #15eaff,0 0 24px #7a50ff}
+.gp-goal-meta{color:#d4c9ff;text-shadow:0 0 8px #8b54ff}
+.gp-goal-team{color:#fff;text-shadow:0 0 10px #16dfff88}
+@keyframes gmGoalPulse{from{transform:scale(.985);filter:brightness(1)}to{transform:scale(1.035);filter:brightness(1.45)}}
+@media(max-width:420px){.gp-goal-popup-card{min-height:230px;padding:18px 10px 14px}.gp-goal-kicker{letter-spacing:1px}}
+@media(prefers-reduced-motion:reduce){.gp-goal-kicker{animation:none}}
+</style>
+
 </head>
 <body>
 <div class="wrap">
@@ -3559,6 +3577,23 @@ function playGoalPopupSound(){
   });
  }catch(error){console.warn('[GoalMatrix goal sound] Audio unavailable:',error?.message||error);}
 }
+
+function gmStartMatrixFireworks(canvas){
+ const ctx=canvas.getContext('2d');if(!ctx)return ()=>{};
+ let width=0,height=0,raf=0,alive=true,lastBurst=0;
+ const particles=[],glyphs=[];
+ const resize=()=>{const rect=canvas.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2);width=Math.max(1,rect.width);height=Math.max(1,rect.height);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);glyphs.length=0;for(let x=0;x<width;x+=17)glyphs.push({x,y:Math.random()*height,speed:1+Math.random()*2,char:String.fromCharCode(0x30A0+Math.floor(Math.random()* katakanaRange))});};
+ const katakanaRange=96;
+ const burst=(x,y)=>{const count=48+Math.floor(Math.random()*35),hue=Math.random()<.5?185:275;for(let i=0;i<count;i++){const a=Math.PI*2*i/count+(Math.random()-.5)*.12,v=1.2+Math.random()*4.2;particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:55+Math.random()*35,max:90,hue:hue+(Math.random()*35-17),size:1.2+Math.random()*2.5});}};
+ const frame=now=>{if(!alive)return;ctx.clearRect(0,0,width,height);ctx.fillStyle='rgba(2,4,12,.18)';ctx.fillRect(0,0,width,height);
+  ctx.font='12px monospace';glyphs.forEach(g=>{ctx.fillStyle='rgba(75,235,210,.34)';ctx.fillText(String.fromCharCode(0x30A0+Math.floor(Math.random()*katakanaRange)),g.x,g.y);g.y+=g.speed;if(g.y>height+10)g.y=-10;});
+  if(now-lastBurst>650){burst(width*(.12+Math.random()*.76),height*(.12+Math.random()*.52));lastBurst=now;}
+  for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.x+=p.vx;p.y+=p.vy;p.vy+=.035;p.vx*=.992;p.vy*=.992;p.life--;ctx.beginPath();ctx.fillStyle='hsla('+p.hue+',100%,70%,'+Math.max(0,p.life/p.max)+')';ctx.shadowBlur=12;ctx.shadowColor='hsl('+p.hue+',100%,65%)';ctx.arc(p.x,p.y,p.size,0,Math.PI*2);ctx.fill();if(p.life<=0)particles.splice(i,1);}
+  ctx.shadowBlur=0;raf=requestAnimationFrame(frame);
+ };
+ const observer=new ResizeObserver(resize);observer.observe(canvas);resize();raf=requestAnimationFrame(frame);
+ return ()=>{alive=false;cancelAnimationFrame(raf);observer.disconnect();ctx.clearRect(0,0,width,height);};
+}
 function showGoalPopup(id){
  const match=allMatches.find(item=>String(item.id)===String(id));
  if(!match)return;
@@ -3574,10 +3609,11 @@ function showGoalPopup(id){
   const homeScore=item.home?.score??'–',awayScore=item.away?.score??'–';
   const minute=String(item.clock||'LIVE');
   const competition=[item.country,item.league].filter(Boolean).join(' · ')||'LIVE MATCH';
-  popup.innerHTML='<div class="gp-goal-popup-card"><span class="gp-goal-kicker">⚽ GOAL! · ΓΚΟΛ! ⚽</span><div class="gp-goal-scoreline"><span class="gp-goal-team"><span class="team-logo">'+teamBadge(item.home)+'</span><span>'+esc(homeName)+'</span></span><strong class="gp-goal-score">'+esc(homeScore)+' – '+esc(awayScore)+'</strong><span class="gp-goal-team"><span class="team-logo">'+teamBadge(item.away)+'</span><span>'+esc(awayName)+'</span></span></div><span class="gp-goal-meta">'+esc(competition)+' · '+esc(minute)+' · LIVE SCORE</span></div>';
+  popup.innerHTML='<div class="gp-goal-popup-card"><canvas class="gp-goal-fireworks" aria-hidden="true"></canvas><div class="gp-goal-popup-content"><span class="gp-goal-kicker">ΓΚΟΛ</span><span class="gp-goal-subtitle">GOAL MATRIX · LIVE CELEBRATION</span><div class="gp-goal-scoreline"><span class="gp-goal-team"><span class="team-logo">'+teamBadge(item.home)+'</span><span>'+esc(homeName)+'</span></span><strong class="gp-goal-score">'+esc(homeScore)+' – '+esc(awayScore)+'</strong><span class="gp-goal-team"><span class="team-logo">'+teamBadge(item.away)+'</span><span>'+esc(awayName)+'</span></span></div><span class="gp-goal-meta">'+esc(competition)+' · '+esc(minute)+' · LIVE SCORE</span></div></div>';
+  const stopFireworks=gmStartMatrixFireworks(popup.querySelector('.gp-goal-fireworks'));
   popup.classList.remove('is-visible');void popup.offsetWidth;popup.classList.add('is-visible');
   playGoalPopupSound();
-  setTimeout(()=>{popup.classList.remove('is-visible');setTimeout(showNext,220);},4200);
+  setTimeout(()=>{popup.classList.remove('is-visible');stopFireworks();setTimeout(showNext,220);},4200);
  };
  showNext();
 }
