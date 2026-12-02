@@ -9,7 +9,7 @@ async function run() {
     method: "POST",
     headers: { Authorization: "Bearer " + TOKEN, "Content-Type": "application/json" },
     body: "{}",
-    signal: AbortSignal.timeout(55000)
+    signal: AbortSignal.timeout(90_000)
   });
   const body = await response.text();
   if (!response.ok) throw new Error("Scan request failed (" + response.status + "): " + body.slice(0, 300));
