@@ -7,8 +7,8 @@ const HOME_VALUE_KEYS = ["home", "home_value", "homeValue", "home_team", "homeTe
 const AWAY_VALUE_KEYS = ["away", "away_value", "awayValue", "away_team", "awayTeam", "value_away", "away_score"];
 
 function normalizeSportScoreTeam(value) {
-  return String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
-    .toLowerCase().replace(/\\b(fc|cf|sc|afc|club|football|soccer)\\b/g, " ")
+  return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/\b(fc|cf|sc|afc|club|football|soccer)\b/g, " ")
     .replace(/[^a-z0-9]+/g, " ").trim();
 }
 function normalizeSportScoreLabel(value) {
