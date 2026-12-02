@@ -87,7 +87,7 @@ async function fetchSportScoreLiveFixtureCatalog(isoDate) {
   const now = Date.now();
   const cached = sportScoreLiveFixtureCatalogCache.result;
   if (cached && sportScoreLiveFixtureCatalogCache.date === cacheKey &&
-      now - sportScoreLiveFixtureCatalogCache.at < 45000) return cached;
+      now - sportScoreLiveFixtureCatalogCache.at < 60000) return cached;
   if (sportScoreLiveFixtureCatalogInflight.has(cacheKey)) {
     return sportScoreLiveFixtureCatalogInflight.get(cacheKey);
   }
@@ -6874,6 +6874,67 @@ const server = http.createServer(async (req, res) => {
       const liveEvents = scoreboard.body.feeds.flatMap(feed => (feed.events || [])
         .filter(event => isLiveEvent(event))
         .map(event => ({ event, leagueCode: feed.code })));
+      // Conservative SportScore -> ESPN live-event linking. Require exact normalized
+      // home/away teams, a close kickoff timestamp, compatible competition names,
+      // and one unique ESPN candidate. No fuzzy team-only links are accepted.
+      const normalizeCrossFeedName = value => String(value || "").normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "").toLowerCase()
+        .replace(/\b(fc|cf|sc|afc|club|football|soccer|the)\b/g, " ")
+        .replace(/[^a-z0-9]+/g, " ").trim();
+      const leagueTokens = value => normalizeCrossFeedName(value).split(" ")
+        .filter(token => token && !["league","cup","championship","division","premier","national"].includes(token));
+      const compatibleCompetitions = (left, right) => {
+        const a = leagueTokens(left), b = leagueTokens(right);
+        if (!a.length || !b.length) return false;
+        const overlap = a.filter(token => b.includes(token)).length;
+        return overlap / Math.min(a.length, b.length) >= 0.6;
+      };
+      const espnLiveCandidates = [];
+      for (const feed of scoreboard.body.feeds) {
+        if (!SCOREBOARD_LEAGUES.includes(String(feed.code || ""))) continue;
+        for (const candidate of (feed.events || [])) {
+          if (!isLiveEvent(candidate) || !candidate.id) continue;
+          const sides = candidate.competitions?.[0]?.competitors || [];
+          const home = sides.find(side => side.homeAway === "home") || sides[0] || {};
+          const away = sides.find(side => side.homeAway === "away") || sides[1] || {};
+          const league = candidate.competitions?.[0]?.name || candidate.league?.name || candidate.leagueName || "";
+          espnLiveCandidates.push({ feedCode: String(feed.code), event: candidate,
+            home: normalizeCrossFeedName(home.team?.displayName || home.team?.name),
+            away: normalizeCrossFeedName(away.team?.displayName || away.team?.name),
+            league, kickoff: Date.parse(candidate.date || "") });
+        }
+      }
+      const usedEspnEvents = new Set(liveEvents.map(item =>
+        item.event.espnEventId && item.event.espnLeagueCode
+          ? String(item.event.espnLeagueCode) + ":" + String(item.event.espnEventId) : ""
+      ).filter(Boolean));
+      const espnLinkAudit = { attempted: 0, linked: 0, noCandidate: 0, ambiguous: 0 };
+      for (const item of liveEvents) {
+        const event = item.event;
+        if (!/^sportscore(?::|-widget:)/.test(String(event.id || "")) ||
+            (event.espnEventId && event.espnLeagueCode)) continue;
+        espnLinkAudit.attempted++;
+        const sides = event.competitions?.[0]?.competitors || [];
+        const home = normalizeCrossFeedName((sides.find(side => side.homeAway === "home") || sides[0])?.team?.displayName || "");
+        const away = normalizeCrossFeedName((sides.find(side => side.homeAway === "away") || sides[1])?.team?.displayName || "");
+        const sportLeague = event.leagueName || event.competitions?.[0]?.name || event.league?.name || "";
+        const kickoff = Date.parse(event.date || "");
+        if (!home || !away || !Number.isFinite(kickoff) || !sportLeague) { espnLinkAudit.noCandidate++; continue; }
+        const candidates = espnLiveCandidates.filter(candidate =>
+          candidate.home === home && candidate.away === away &&
+          Number.isFinite(candidate.kickoff) && Math.abs(candidate.kickoff - kickoff) <= 8 * 60 * 60 * 1000 &&
+          compatibleCompetitions(sportLeague, candidate.league) &&
+          !usedEspnEvents.has(candidate.feedCode + ":" + String(candidate.event.id))
+        );
+        if (candidates.length === 1) {
+          event.espnEventId = String(candidates[0].event.id);
+          event.espnLeagueCode = candidates[0].feedCode;
+          usedEspnEvents.add(candidates[0].feedCode + ":" + String(candidates[0].event.id));
+          espnLinkAudit.linked++;
+        } else if (candidates.length > 1) espnLinkAudit.ambiguous++;
+        else espnLinkAudit.noCandidate++;
+      }
+      console.log("[GoalMatrix SportScore-ESPN fixture link]", JSON.stringify(espnLinkAudit));
       const sportScoreLiveExists = liveEvents.some(item => String(item.event.id).startsWith("sportscore:"));
       const sportScoreLiveStatsByPair = new Map();
       // Reuse one live-fixture response for both direct stats and the detail-slug map.
@@ -7004,7 +7065,7 @@ const server = http.createServer(async (req, res) => {
       const sportScoreDetailDiagnostics = { ok: 0, notFound: 0, otherErrors: 0, localBudgetLimited: 0, provider429: 0, providerCooldownSkipped: 0, cachedDetailHits: 0, statuses: {}, slugSamples: [], minuteSamples: [], sample: null, unmatchedLabels: [] };
       const espnSummaryDiagnostics = { attempted: 0, httpOk: 0, httpErrors: {}, timeoutErrors: 0, missingBoxscoreTeams: 0, teamsFound: 0, teamsWithShotStats: 0, unmatchedSportScoreLabels: [] };
       const pitchSportScoreFallbackDiagnostics = { attempted: 0, fixtureMatched: 0, detailFetched: 0, supplied: 0, noMatch: 0 };
-      const pitchApiSportScoreFallbackDiagnostics = { attempted: 0, fixtureMatched: 0, liveFetched: 0, supplied: 0, skippedRateLimit: 0, errors: 0, noCandidate: 0, ambiguousCandidates: 0, badIdFormat: 0, unmatchedSamples: [] };
+      const pitchApiSportScoreFallbackDiagnostics = { keyConfigured: Boolean(process.env.PITCH_API_KEY), attempted: 0, fixtureMatched: 0, liveFetched: 0, supplied: 0, skippedRateLimit: 0, errors: 0, noCandidate: 0, ambiguousCandidates: 0, badIdFormat: 0, unmatchedSamples: [] };
       // Diagnostics only: one compact record per SportScore-path fixture, read at the end of the cycle.
       const sotFunnelRecords = [];
       const workers = Array.from({ length: Math.min(8, work.length) }, async () => {
@@ -7194,7 +7255,7 @@ const server = http.createServer(async (req, res) => {
                   const isoDate = /^\d{8}$/.test(String(date || ""))
                     ? String(date).slice(0,4) + "-" + String(date).slice(4,6) + "-" + String(date).slice(6,8)
                     : new Date().toISOString().slice(0,10);
-                  const pitchDay = await pitchGet("/v1/date/" + isoDate + "?status=all", 45000);
+                  const pitchDay = await pitchGet("/v1/date/" + isoDate + "?status=all", 60000);
                   const pitchRows = Array.isArray(pitchDay?.data?.matches) ? pitchDay.data.matches : [];
                   const normalizePitchFallbackTeam = value => String(value || "").normalize("NFD")
                     .replace(/[\u0300-\u036f]/g, "").toLowerCase()
@@ -7202,11 +7263,23 @@ const server = http.createServer(async (req, res) => {
                     .replace(/[^a-z0-9]+/g, " ").trim();
                   const homeKey = normalizePitchFallbackTeam(homeName);
                   const awayKey = normalizePitchFallbackTeam(awayName);
+                  const sportKickoff = Date.parse(event.date || "");
+                  const sportLeagueName = event.leagueName || event.competitions?.[0]?.name || "";
                   const candidates = pitchRows.filter(match => {
                     const pitchHome = normalizePitchFallbackTeam(match?.home_team?.name);
                     const pitchAway = normalizePitchFallbackTeam(match?.away_team?.name);
-                    return (pitchHome === homeKey && pitchAway === awayKey) ||
-                      (pitchHome === awayKey && pitchAway === homeKey);
+                    const statusValue = match?.status?.name || match?.status?.state || match?.status ||
+                      match?.status_text || match?.state || "";
+                    const statusText = String(statusValue).toLowerCase();
+                    const isCurrentlyLive = /live|in.?play|in.?progress|playing|first.?half|second.?half|half.?time|halftime|extra.?time|penalt/.test(statusText);
+                    const pitchKickoff = Date.parse(match?.start_time || match?.startTime || match?.date ||
+                      match?.kickoff || match?.time || "");
+                    const pitchLeagueName = match?.league?.name || match?.competition?.name || match?.league_name || "";
+                    const sameTeams = pitchHome === homeKey && pitchAway === awayKey;
+                    const closeKickoff = Number.isFinite(sportKickoff) && Number.isFinite(pitchKickoff) &&
+                      Math.abs(pitchKickoff - sportKickoff) <= 8 * 60 * 60 * 1000;
+                    const sameCompetition = compatibleCompetitions(sportLeagueName, pitchLeagueName);
+                    return sameTeams && isCurrentlyLive && closeKickoff && sameCompetition;
                   });
                   // Diagnostics only: why a fixture did not reach the PitchAPI live fetch.
                   {
@@ -8524,7 +8597,7 @@ const databaseUrlShape = {
   hasBaseHost: /(?:@|:\/\/)base(?=[:/?#]|$)/i.test(rawDatabaseUrl),
   prefix: (rawDatabaseUrl.match(/^[a-z][a-z0-9+.-]*:\/\//i) || [rawDatabaseUrl.slice(0, Math.min(8, rawDatabaseUrl.length))])[0]
 };
-console.log("Push scanner configuration:", JSON.stringify({ enabled: Boolean(PUSH_SCAN_TOKEN && process.env.PUSH_SCAN_INTERVAL_ENABLED !== "false"), pushConfigured: Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY), databaseConfigured: Boolean(analyticsPool), databaseTlsVerification: isLocalDatabase ? "not_applicable_local" : aivenCaCertificate ? "aiven_ca_verified" : "encrypted_unverified_fallback", databaseHost: analyticsDatabaseHost, databaseUrlShape, databaseCredentialEnvKeys: Object.keys(process.env).filter(key => /^(DATABASE|POSTGRES|PGHOST|PGUSER|PGDATABASE|PGPASSWORD)/i.test(key)) }));
+console.log("Push scanner configuration:", JSON.stringify({ enabled: Boolean(PUSH_SCAN_TOKEN && process.env.PUSH_SCAN_INTERVAL_ENABLED !== "false"), pitchApiKeyConfigured: Boolean(process.env.PITCH_API_KEY), pushConfigured: Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY), databaseConfigured: Boolean(analyticsPool), databaseTlsVerification: isLocalDatabase ? "not_applicable_local" : aivenCaCertificate ? "aiven_ca_verified" : "encrypted_unverified_fallback", databaseHost: analyticsDatabaseHost, databaseUrlShape, databaseCredentialEnvKeys: Object.keys(process.env).filter(key => /^(DATABASE|POSTGRES|PGHOST|PGUSER|PGDATABASE|PGPASSWORD)/i.test(key)) }));
 if (PUSH_SCAN_TOKEN && process.env.PUSH_SCAN_INTERVAL_ENABLED !== "false") {
   console.log("Background push scanner scheduled every 60 seconds.");
   // Run once shortly after startup so the live pipeline is tested immediately after every deploy.
