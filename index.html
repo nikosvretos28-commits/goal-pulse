@@ -43,7 +43,7 @@
 }
 </script>
 <style>
-:root{--bg:#071522;--panel:#0d2232;--panel2:#112b3d;--line:#234457;--text:#f2f7fa;--muted:#a5b8c6;--green:#43e0a2;--cyan:#55c7e8;--red:#ff6b7a;--gold:#f2c879}
+:root{--bg:#050e13;--panel:#0a1a20;--panel2:#0e252b;--line:#1d3c42;--text:#edf5f5;--muted:#9db2b8;--green:#35c98f;--cyan:#49b5c5;--red:#ff6b7a;--gold:#e8c477}
 *{box-sizing:border-box}html{width:100%;max-width:100%;overflow-x:clip}body{width:100%;max-width:100%;margin:0;overflow-x:clip;background:radial-gradient(ellipse at 55% -20%,#19435e 0,transparent 45%),var(--bg);color:var(--text);font:14px/1.45 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
 button,input{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}.wrap{width:min(100%,1400px);max-width:1400px;margin-inline:auto;padding:0 24px}
 header{height:84px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #214257;gap:20px}
@@ -1396,6 +1396,21 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline-color:var(--gre
   .pulse-alerts #testNotifications{flex:1 1 100%;min-height:44px}
 }
 
+
+
+/* GoalMatrix premium finish + independent three-second goal banner */
+body{background:radial-gradient(ellipse at 52% -24%,#12352f 0,transparent 44%),var(--bg)}
+.brand img{filter:drop-shadow(0 0 9px #35c98f35)}
+.match{border-color:#1b3b40;background:linear-gradient(145deg,#0a1b21,#08151b);box-shadow:0 6px 22px #00000020}
+.match:hover{border-color:#327a68;box-shadow:0 8px 25px #00000038,0 0 14px #35c98f12}
+#gpGoalPopup{position:fixed;z-index:1005;top:14px;left:50%;width:min(560px,calc(100vw - 24px));pointer-events:none;opacity:0;transform:translate(-50%,-18px) scale(.985);transition:opacity .18s ease,transform .18s ease}
+#gpGoalPopup.is-visible{opacity:1;transform:translate(-50%,0) scale(1)}
+.gp-goal-popup-card{display:grid;gap:7px;padding:13px 17px;border:1px solid #35c98f99;border-radius:14px;background:linear-gradient(120deg,#071a16f5,#0c2528f7);box-shadow:0 12px 42px #000b,0 0 24px #35c98f25;text-align:center;backdrop-filter:blur(12px)}
+.gp-goal-kicker{font-size:12px;font-weight:1000;letter-spacing:2.4px;color:#58e6a9;text-shadow:0 0 12px #35c98f66}
+.gp-goal-teams{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;color:#f1f8f5;font-size:15px;font-weight:850}
+.gp-goal-teams b{color:#63e6ad;font-size:20px;white-space:nowrap}
+.gp-goal-meta{font-size:10px;letter-spacing:.6px;color:#a9c3be;text-transform:uppercase}
+@media(prefers-reduced-motion:reduce){#gpGoalPopup{transition:none}}
 
 </style>
 
@@ -3500,6 +3515,28 @@ function cardFor(m){
  const minuteBadge=state==='in'&&/^\d{1,3}(?:\+\d{1,2})?′?$/.test(String(m.clock||''))?'<span class="minute">'+esc(String(m.clock).replace(/′?$/,'')+'′')+'</span>':'';
  return '<article class="match" data-event-id="'+esc(m.id)+'" data-favorite="'+(favoriteMatchIds.has(String(m.id))?'yes':'no')+'" data-status="'+(state==='in'?'live':state==='pre'?'upcoming':'finished')+'" data-match-date="'+esc(m.dateISO||'')+'" data-league-code="'+esc(m.leagueCode||'')+'" data-home="'+esc(home.name)+'" data-away="'+esc(away.name)+'" data-signal="no" data-search="'+esc((c+' '+home.name+' '+away.name).toLowerCase())+'"><div class="match-meta"><span>'+esc((matchTime?matchTime+' · ':'')+(m.country||'Διεθνής')+' · '+c.toUpperCase())+'</span><span class="'+(state==='in'?'match-live':'')+'">'+esc(label)+'</span></div><div class="teams"><div class="team">'+minuteBadge+'<span class="team-logo">'+teamBadge(home)+'</span>'+esc(home.name)+'</div><div class="match-score">'+esc(scoreHome)+' – '+esc(scoreAway)+'<small>'+(state==='in'?'LIVE':state==='post'?'FT':'PRE-MATCH')+'</small></div><div class="team away">'+esc(away.name)+'<span class="team-logo">'+teamBadge(away)+'</span></div></div><div class="match-bottom"><span class="subtle">'+esc((m.competitionType||'ΔΙΟΡΓΑΝΩΣΗ')+' · '+(m.date||''))+'</span><div style="display:flex;gap:5px"><button class="mini-btn favorite-toggle" type="button" data-favorite-id="'+esc(m.id)+'" aria-label="'+(favoriteMatchIds.has(String(m.id))?'Αφαίρεση από αγαπημένα':'Προσθήκη στα αγαπημένα')+'">'+(favoriteMatchIds.has(String(m.id))?'★':'☆')+'</button><button class="mini-btn" type="button" onclick="showDetails(this)">Ανάλυση αγώνα ↗</button></div></div></article>';
 }
+let goalPopupQueue=[],goalPopupActive=false;
+function showGoalPopup(id){
+ const match=allMatches.find(item=>String(item.id)===String(id));
+ if(!match)return;
+ goalPopupQueue.push(match);
+ if(goalPopupActive)return;
+ goalPopupActive=true;
+ const showNext=()=>{
+  const item=goalPopupQueue.shift();
+  if(!item){goalPopupActive=false;return;}
+  let popup=document.getElementById('gpGoalPopup');
+  if(!popup){popup=document.createElement('div');popup.id='gpGoalPopup';popup.setAttribute('role','status');popup.setAttribute('aria-live','assertive');document.body.appendChild(popup);}
+  const homeName=item.home?.name||'Γηπεδούχος',awayName=item.away?.name||'Φιλοξενούμενος';
+  const homeScore=item.home?.score??'–',awayScore=item.away?.score??'–';
+  const minute=String(item.clock||'LIVE');
+  const competition=[item.country,item.league].filter(Boolean).join(' · ')||'LIVE MATCH';
+  popup.innerHTML='<div class="gp-goal-popup-card"><span class="gp-goal-kicker">⚡ GOAL!</span><strong class="gp-goal-teams">'+esc(homeName)+' <b>'+esc(homeScore)+' – '+esc(awayScore)+'</b> '+esc(awayName)+'</strong><span class="gp-goal-meta">'+esc(competition)+' · '+esc(minute)+'</span></div>';
+  popup.classList.remove('is-visible');void popup.offsetWidth;popup.classList.add('is-visible');
+  setTimeout(()=>{popup.classList.remove('is-visible');setTimeout(showNext,180);},3000);
+ };
+ showNext();
+}
 function updateInsightSummary(){const count=id=>{const el=document.getElementById(id);if(el)el.textContent=String(allMatches.filter(m=>m.state===({insightLive:'in',insightUpcoming:'pre',insightFinished:'post'}[id])).length)};const total=document.getElementById('insightTotal');if(total)total.textContent=String(allMatches.length);count('insightLive');count('insightUpcoming');count('insightFinished');const stats=document.getElementById('insightStats');if(stats)stats.textContent=String(allMatches.filter(m=>m.state==='in'&&liveMetricsCache.get(String(m.id))?.statsAvailable).length);const fav=document.getElementById('insightFavorites');if(fav)fav.textContent=String(favoriteMatchIds.size)}
 function render(){
  const q=document.getElementById('matchSearch').value.trim().toLowerCase();
@@ -3702,7 +3739,7 @@ async function loadScores(){
   lastSuccessfulScoreUpdate=new Date();
  }
  render();
- goalFlashMatchIds.forEach(id=>{const card=[...document.querySelectorAll('.match')].find(el=>el.dataset.eventId===id);if(card){card.classList.remove('goal-flash');void card.offsetWidth;card.classList.add('goal-flash');setTimeout(()=>card.classList.remove('goal-flash'),6500);}});
+ goalFlashMatchIds.forEach(id=>{const card=[...document.querySelectorAll('.match')].find(el=>el.dataset.eventId===id);if(card){card.classList.remove('goal-flash');void card.offsetWidth;card.classList.add('goal-flash');setTimeout(()=>card.classList.remove('goal-flash'),3000);}showGoalPopup(id);});
  runSignalCheck();
  renderLiveRows();
 
