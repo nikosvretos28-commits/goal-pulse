@@ -4083,7 +4083,7 @@ const server = http.createServer(async (req, res) => {
       // starting the other; keep the existing timeouts and all downstream logic.
       const [scoreboardResponse, metricsResponse] = await Promise.all([
         fetch(base + "/api/scoreboard?date=" + date, { signal: AbortSignal.timeout(25000) }),
-        fetch(base + "/api/live-metrics?date=" + date, { signal: AbortSignal.timeout(45000) })
+        fetch(base + "/api/live-metrics?date=" + date, { signal: AbortSignal.timeout(90_000) })
       ]);
       if (!scoreboardResponse.ok) throw new Error("Scoreboard unavailable: " + scoreboardResponse.status);
       if (!metricsResponse.ok) throw new Error("Live metrics unavailable: " + metricsResponse.status);
