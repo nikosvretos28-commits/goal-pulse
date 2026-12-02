@@ -1190,8 +1190,14 @@ async function withSportScoreDetailSlot(task) {
   if (sportScoreDetailActiveRequests >= 1) await new Promise(resolve => sportScoreDetailWaiters.push(resolve));
   sportScoreDetailActiveRequests++;
   try {
-    const waitMs = Math.max(0, SPORT_SCORE_DETAIL_MIN_GAP_MS - (Date.now() - sportScoreDetailLastOutboundAt));
-    if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
+    const now = Date.now();
+    const requestsInWindow = sportScoreDetailRequestTimes.filter(at => now - at < SPORT_SCORE_DETAIL_RATE_WINDOW_MS).length;
+    // Do not make already-blocked work wait through the pacing delay during a 429 cooldown
+    // or after the 12-per-60-second budget is exhausted.
+    if (now >= sportScoreDetailCooldownUntil && requestsInWindow < SPORT_SCORE_DETAIL_MAX_REQUESTS_PER_WINDOW) {
+      const waitMs = Math.max(0, SPORT_SCORE_DETAIL_MIN_GAP_MS - (now - sportScoreDetailLastOutboundAt));
+      if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
+    }
     return await task();
   } finally {
     sportScoreDetailActiveRequests--;
