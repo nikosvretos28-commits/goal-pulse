@@ -12,7 +12,7 @@ const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = req
 const { normalizeLiveMinute } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
-const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, normalizeSportScoreTeam } = require("./sportscore-sot");
+const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, shouldRefreshSportScoreDetail, normalizeSportScoreTeam } = require("./sportscore-sot");
 const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirstHalfEightSotMinute } = require("./ai-minute-window");
 const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth } = require("./competition-history");
 const { createCompetitionHistoryStore } = require("./competition-history-store");
@@ -7160,7 +7160,7 @@ const server = http.createServer(async (req, res) => {
                     : directSot
                 );
                 const cacheStillFresh = cachedForSchedule && Date.now() - cachedForSchedule.at < SPORT_SCORE_DETAIL_CACHE_MS;
-                const refreshDue = !lastDetailRequestAt || Date.now() - lastDetailRequestAt >= refreshIntervalMs;
+                const refreshDue = shouldRefreshSportScoreDetail({ lastRequestAt: lastDetailRequestAt, now: Date.now(), parsed: cachedSotForSchedule && (cachedSotForSchedule.home != null || cachedSotForSchedule.away != null) ? cachedSotForSchedule : directSot, cacheFresh: Boolean(cacheStillFresh) });
                 if (!refreshDue && !cacheStillFresh) {
                   if (cachedForSchedule) {
                     staleDetailForDisplay = cachedForSchedule.payload;
