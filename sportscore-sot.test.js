@@ -4,7 +4,8 @@ const assert = require("node:assert/strict");
 const {
   parseSportScoreSot,
   getSportScoreSotPriority,
-  getSportScoreSotRefreshIntervalMs
+  getSportScoreSotRefreshIntervalMs,
+  shouldRefreshSportScoreDetail
 } = require("./sportscore-sot");
 
 const home = "Kozani FC";
@@ -72,4 +73,14 @@ test("uses 75 seconds when positive SOT exists and 180 seconds otherwise", () =>
   assert.equal(getSportScoreSotRefreshIntervalMs({ home: 1, away: null }), 75_000);
   assert.equal(getSportScoreSotRefreshIntervalMs({ home: 0, away: 0 }), 180_000);
   assert.equal(getSportScoreSotRefreshIntervalMs({ home: null, away: null }), 180_000);
+});
+
+test("refresh gate waits 75 seconds for positive SOT and 180 seconds for no positive SOT", () => {
+  assert.equal(shouldRefreshSportScoreDetail({ lastRequestAt: 1000, now: 75999, parsed: { home: 2, away: 1 } }), false);
+  assert.equal(shouldRefreshSportScoreDetail({ lastRequestAt: 1000, now: 76000, parsed: { home: 2, away: 1 } }), true);
+  assert.equal(shouldRefreshSportScoreDetail({ lastRequestAt: 1000, now: 180999, parsed: { home: 0, away: 0 } }), false);
+  assert.equal(shouldRefreshSportScoreDetail({ lastRequestAt: 1000, now: 181000, parsed: { home: null, away: null } }), true);
+});
+test("a fresh cached detail remains reusable without an outbound refresh", () => {
+  assert.equal(shouldRefreshSportScoreDetail({ lastRequestAt: 1000, now: 2000, parsed: { home: 0, away: 0 }, cacheFresh: true }), true);
 });
