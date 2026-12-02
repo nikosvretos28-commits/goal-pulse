@@ -6988,10 +6988,10 @@ const server = http.createServer(async (req, res) => {
               const away = fixture.away?.name || fixture.away_team?.name || fixture.away_name || (typeof fixture.away === "string" ? fixture.away : "");
               const h = normalizeDirectTeam(home), a = normalizeDirectTeam(away);
               if (!h || !a) continue;
-              if (Array.isArray(fixture.stats) && fixture.stats.length) {
-                sportScoreLiveStatsByPair.set(h + "|" + a, fixture);
-                sportScoreLiveStatsByPair.set(a + "|" + h, fixture);
-              }
+              // Index the full fixture payload: SOT may be nested outside fixture.stats.
+              // The shared parser decides whether it contains a complete, verified SOT pair.
+              sportScoreLiveStatsByPair.set(h + "|" + a, fixture);
+              sportScoreLiveStatsByPair.set(a + "|" + h, fixture);
               let slug = fixture.slug || fixture.match_slug || fixture.matchSlug || "";
               if (!slug && fixture.url) {
                 try {
@@ -7015,7 +7015,7 @@ const server = http.createServer(async (req, res) => {
             console.log("SportScore direct live stats feed:", JSON.stringify({
               httpStatus: liveResponse.status,
               fixtures: liveFixtures.length,
-              fixturesWithStats: sportScoreLiveStatsByPair.size / 2,
+              fixturesIndexedForSot: sportScoreLiveStatsByPair.size / 2,
               detailSlugs: refreshedSlugMap.size / 2,
               duplicateFixtureFetchAvoided: true
             }));
