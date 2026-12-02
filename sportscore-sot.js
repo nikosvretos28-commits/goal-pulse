@@ -91,9 +91,14 @@ function getSportScoreSotPriority(parsed) {
 function getSportScoreSotRefreshIntervalMs(parsed) {
   return (parsed?.home > 0 || parsed?.away > 0) ? 75_000 : 180_000;
 }
+function shouldRefreshSportScoreDetail({ lastRequestAt = 0, now = Date.now(), parsed, cacheFresh = false } = {}) {
+  if (cacheFresh) return true;
+  return !lastRequestAt || Number(now) - Number(lastRequestAt) >= getSportScoreSotRefreshIntervalMs(parsed);
+}
 module.exports = {
   parseSportScoreSot,
   getSportScoreSotPriority,
   getSportScoreSotRefreshIntervalMs,
+  shouldRefreshSportScoreDetail,
   normalizeSportScoreTeam
 };
