@@ -22,6 +22,26 @@ test("parses exact SOT labels from direct feed and nested detail payloads", () =
   });
 });
 
+test("recognizes an exact SOT machine key even when the display name is generic", () => {
+  const payload = {
+    home: { name: home }, away: { name: away },
+    stats: [{ name: "Shots", key: "shots_on_target", home: "6", away: "3" }]
+  };
+  assert.deepEqual(parseSportScoreSot(payload, home, away), {
+    home: 6, away: 3, available: true, orientation: "same"
+  });
+});
+
+test("normalizes camelCase SOT labels without accepting total shots", () => {
+  const payload = {
+    home: { name: home }, away: { name: away },
+    statLabels: [{ displayName: "shotsOnTarget", home: 7, away: 4 }]
+  };
+  assert.deepEqual(parseSportScoreSot(payload, home, away), {
+    home: 7, away: 4, available: true, orientation: "same"
+  });
+});
+
 test("rejects qualified SOT labels and total shots", () => {
   const payload = { home: { name: home }, away: { name: away }, stats: [
     { key: "shots_on_target_inside_box", home: 4, away: 2 },
