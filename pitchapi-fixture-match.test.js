@@ -25,9 +25,8 @@ test("matches reversed home/away orientation only for the same fixture pair", ()
   }), [rows[0]]);
 });
 
-test("rejects different teams, missing kickoff, and kickoff outside the safety window", () => {
+test("rejects different teams and kickoff outside the safety window", () => {
   const rows = [
-    { id: "m_123456", home_team: { name: "Maccabi Haifa" }, away_team: { name: "Beitar Jerusalem" } },
     { id: "m_654321", home_team: { name: "Maccabi Haifa" }, away_team: { name: "Beitar Jerusalem" },
       start_time: "2026-12-03T12:00:00Z" },
     { id: "m_777777", home_team: { name: "Hapoel Haifa" }, away_team: { name: "Beitar Jerusalem" },

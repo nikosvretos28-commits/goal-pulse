@@ -1086,8 +1086,8 @@ async function sendPushToSubscribers(payload) {
   return { sent, failed, configured: true };
 }
 const CLOUD_ALERT_PUSH_ENABLED = process.env.CLOUD_ALERT_PUSH_ENABLED === "true";
-const cloudAlertRuntime = createCloudAlertRuntime({ getPool: () => analyticsPool, sendPush: sendPushToSubscribers, pushEnabled: CLOUD_ALERT_PUSH_ENABLED });
-const cloudAlertSettlement = createCloudAlertSettlement({ getPool: () => analyticsPool, ensureSignalSchema: () => cloudAlertRuntime.ensureSchema() });
+const cloudAlertRuntime = createCloudAlertRuntime({ getPool: () => cloudAlertPool, sendPush: sendPushToSubscribers, pushEnabled: CLOUD_ALERT_PUSH_ENABLED });
+const cloudAlertSettlement = createCloudAlertSettlement({ getPool: () => cloudAlertPool, ensureSignalSchema: () => cloudAlertRuntime.ensureSchema() });
 // Separate Matrix Alert scheduler; it consumes read-only live metrics and sends its own pushes.
 const cloudAlertScanner = createCloudAlertScanner({
   baseUrl: "http://127.0.0.1:" + PORT,
@@ -1432,6 +1432,16 @@ const analyticsPool = poolConnectionString && Pool ? new Pool({
   max: 3,
   idleTimeoutMillis: 10000,
   connectionTimeoutMillis: 5000
+}) : null;
+// Keep Cloud Alert persistence isolated from the shared analytics pool.
+// This prevents unrelated history/analytics queries from starving live alert
+// reconciliation and push-state transactions.
+const cloudAlertPool = poolConnectionString && Pool ? new Pool({
+  connectionString: poolConnectionString,
+  ssl: poolSsl,
+  max: 1,
+  idleTimeoutMillis: 10000,
+  connectionTimeoutMillis: 10000
 }) : null;
 const competitionHistoryStore = createCompetitionHistoryStore({ pool: analyticsPool });
 // Dedicated pool prevents shared analytics traffic from starving HI Activity history.
