@@ -12,7 +12,9 @@ function normalizeSportScoreTeam(value) {
     .replace(/[^a-z0-9]+/g, " ").trim();
 }
 function normalizeSportScoreLabel(value) {
-  return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  // Preserve word boundaries in provider camelCase labels (e.g. shotsOnTarget).
+  return String(value || "").replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 }
 function finiteSot(value) {
   if (value == null || typeof value === "object") return null;
@@ -55,21 +57,26 @@ function parseSportScoreSot(payload, expectedHomeName, expectedAwayName) {
       for (const item of node) walk(item, depth + 1);
       return;
     }
-    const label = normalizeSportScoreLabel(
-      node.name || node.key || node.title || node.label || node.stat || node.type ||
-      node.stat_name || node.statName || node.short_name || node.shortName ||
-      node.abbreviation || node.abbr || node.display_name || node.displayName || node.description
-    );
-    if (EXACT_SOT_LABELS.has(label)) {
+    // Providers sometimes send a generic display name alongside an exact machine key.
+    // Inspect every label field instead of letting the first non-empty field mask the key.
+    const labels = [
+      node.name, node.key, node.title, node.label, node.stat, node.type,
+      node.stat_name, node.statName, node.short_name, node.shortName,
+      node.abbreviation, node.abbr, node.display_name, node.displayName, node.description
+    ].map(normalizeSportScoreLabel);
+    const exactLabel = labels.find(label => EXACT_SOT_LABELS.has(label));
+    if (exactLabel) {
       const home = finiteSot(firstScalar(node, HOME_VALUE_KEYS));
       const away = finiteSot(firstScalar(node, AWAY_VALUE_KEYS));
-      if (home != null || away != null) rows.push({ home, away });
+      if (home != null || away != null) rows.push({ home, away, label: exactLabel });
     }
     for (const [key, value] of Object.entries(node)) {
       if (!HOME_VALUE_KEYS.includes(key) && !AWAY_VALUE_KEYS.includes(key)) walk(value, depth + 1);
     }
   };
   walk(root);
+  // Prefer a complete two-sided row. A one-sided row remains partial/unknown;
+  // never turn a missing side into zero.
   const row = rows.find(candidate => candidate.home != null && candidate.away != null) ||
     rows.find(candidate => candidate.home != null || candidate.away != null);
   if (!row) return { home: null, away: null, available: false, orientation };
