@@ -11,11 +11,12 @@ const {
 
 test("past Athens dates receive the historical cache TTL", () => {
   const now = Date.UTC(2026, 11, 4, 12, 0, 0);
-  assert.equal(getScoreboardCacheTtl("20261203", now), HISTORICAL_SCOREBOARD_CACHE_TTL_MS);
+  assert.equal(getScoreboardCacheTtl("20261202", now), HISTORICAL_SCOREBOARD_CACHE_TTL_MS);
 });
 
 test("today and future dates retain the live cache TTL", () => {
   const now = Date.UTC(2026, 11, 4, 12, 0, 0);
+  assert.equal(getScoreboardCacheTtl("20261203", now), LIVE_SCOREBOARD_CACHE_TTL_MS);
   assert.equal(getScoreboardCacheTtl("20261204", now), LIVE_SCOREBOARD_CACHE_TTL_MS);
   assert.equal(getScoreboardCacheTtl("20261205", now), LIVE_SCOREBOARD_CACHE_TTL_MS);
 });
