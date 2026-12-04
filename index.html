@@ -4786,6 +4786,13 @@ async function loadHighActivityHistory(){
  })();
  return highActivityHistoryLoadPromise;
 }
+const HISTORICAL_SCOREBOARD_CACHE_TTL_MS=6*60*60*1000;
+function scoreboardHistoryCacheTtl(date,now=Date.now()){
+ const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Athens",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(now));
+ const get=key=>parts.find(part=>part.type===key)?.value||"";
+ const today=get("year")+get("month")+get("day");
+ return /^\d{8}$/.test(String(date||""))&&String(date)<today?HISTORICAL_SCOREBOARD_CACHE_TTL_MS:120000;
+}
 const highActivityScoreboardCache=new Map();
 let highActivityHistoricalSettlementPromise=null;
 async function reconcileHistoricalHighActivityObservations(){
@@ -4804,7 +4811,7 @@ async function reconcileHistoricalHighActivityObservations(){
   const now=Date.now(),eventsById=new Map();
   for(const date of dates){
    let cached=highActivityScoreboardCache.get(date);
-   if(!cached||now-cached.at>120000){
+   if(!cached||now-cached.at>scoreboardHistoryCacheTtl(date,now)){
     try{
      const response=await fetch(ANALYTICS_API+'/api/scoreboard?date='+date+'&_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(20000)});
      if(!response.ok)continue;
@@ -5469,7 +5476,7 @@ async function reconcileHistoricalAlertSettlements(){
   const eventsById=new Map(),now=Date.now();
   for(const date of dates){
    let cached=historicalAlertScoreboardCache.get(date);
-   if(!cached||now-cached.at>120000){
+   if(!cached||now-cached.at>scoreboardHistoryCacheTtl(date,now)){
     try{
      const response=await fetch(ANALYTICS_API+'/api/scoreboard?date='+date+'&_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(20000)});
      if(!response.ok)continue;
