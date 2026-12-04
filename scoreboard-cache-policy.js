@@ -17,7 +17,14 @@ function getAthensDateKey(now = Date.now()) {
 function getScoreboardCacheTtl(date, now = Date.now()) {
   const key = String(date || "");
   if (!/^\d{8}$/.test(key)) return LIVE_SCOREBOARD_CACHE_TTL_MS;
-  return key < getAthensDateKey(now)
+  const today = getAthensDateKey(now);
+  const yesterdayDate = new Date(Date.UTC(
+    Number(today.slice(0, 4)),
+    Number(today.slice(4, 6)) - 1,
+    Number(today.slice(6, 8)) - 1
+  ));
+  const yesterday = yesterdayDate.toISOString().slice(0, 10).replace(/-/g, "");
+  return key < yesterday
     ? HISTORICAL_SCOREBOARD_CACHE_TTL_MS
     : LIVE_SCOREBOARD_CACHE_TTL_MS;
 }
