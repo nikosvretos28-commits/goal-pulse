@@ -4791,7 +4791,9 @@ function scoreboardHistoryCacheTtl(date,now=Date.now()){
  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Athens",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(now));
  const get=key=>parts.find(part=>part.type===key)?.value||"";
  const today=get("year")+get("month")+get("day");
- return /^\d{8}$/.test(String(date||""))&&String(date)<today?HISTORICAL_SCOREBOARD_CACHE_TTL_MS:120000;
+  const yesterdayDate=new Date(Date.UTC(Number(today.slice(0,4)),Number(today.slice(4,6))-1,Number(today.slice(6,8))-1));
+ const yesterday=yesterdayDate.toISOString().slice(0,10).replace(/-/g,"");
+ return /^\d{8}$/.test(String(date||""))&&String(date)<yesterday?HISTORICAL_SCOREBOARD_CACHE_TTL_MS:120000;
 }
 const highActivityScoreboardCache=new Map();
 let highActivityHistoricalSettlementPromise=null;
