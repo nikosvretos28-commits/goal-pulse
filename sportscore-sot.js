@@ -91,9 +91,33 @@ function getSportScoreSotPriority(parsed) {
 function getSportScoreSotRefreshIntervalMs(parsed) {
   return (parsed?.home > 0 || parsed?.away > 0) ? 75_000 : 180_000;
 }
-function shouldRefreshSportScoreDetail({ lastRequestAt = 0, now = Date.now(), parsed, cacheFresh = false } = {}) {
+function getSportScoreAdaptiveRefreshScale(parsedFixtures = [], maxRequestsPerWindow = 12, windowMs = 60_000) {
+  const capacity = Number(maxRequestsPerWindow);
+  const window = Number(windowMs);
+  if (!Number.isFinite(capacity) || capacity <= 0 || !Number.isFinite(window) || window <= 0) return 1;
+  const demand = (Array.isArray(parsedFixtures) ? parsedFixtures : [])
+    .reduce((sum, parsed) => sum + window / getSportScoreSotRefreshIntervalMs(parsed), 0);
+  return Math.max(1, demand / capacity);
+}
+function getSportScoreAdaptiveRefreshIntervalMs(parsed, scale = 1) {
+  const factor = Number.isFinite(Number(scale)) && Number(scale) > 0 ? Number(scale) : 1;
+  return Math.ceil(getSportScoreSotRefreshIntervalMs(parsed) * factor);
+}
+function sortSportScoreRefreshCandidates(entries = []) {
+  return [...(Array.isArray(entries) ? entries : [])].sort((a, b) => {
+    if (Boolean(a.requestCandidate) !== Boolean(b.requestCandidate)) return a.requestCandidate ? -1 : 1;
+    if (!a.requestCandidate) return Number(a.index || 0) - Number(b.index || 0);
+    return Number(b.overdueMs || 0) - Number(a.overdueMs || 0) ||
+      Number(a.priority || 0) - Number(b.priority || 0) ||
+      Number(a.index || 0) - Number(b.index || 0);
+  });
+}
+function shouldRefreshSportScoreDetail({ lastRequestAt = 0, now = Date.now(), parsed, cacheFresh = false, refreshIntervalMs = null } = {}) {
   if (cacheFresh) return true;
-  return !lastRequestAt || Number(now) - Number(lastRequestAt) >= getSportScoreSotRefreshIntervalMs(parsed);
+  const interval = Number.isFinite(Number(refreshIntervalMs)) && Number(refreshIntervalMs) > 0
+    ? Number(refreshIntervalMs)
+    : getSportScoreSotRefreshIntervalMs(parsed);
+  return !lastRequestAt || Number(now) - Number(lastRequestAt) >= interval;
 }
 function getSportScore429CooldownMs(streak = 1, retryAfterMs = null) {
   if (Number.isFinite(Number(retryAfterMs)) && Number(retryAfterMs) > 0) return Number(retryAfterMs);
@@ -104,6 +128,9 @@ module.exports = {
   parseSportScoreSot,
   getSportScoreSotPriority,
   getSportScoreSotRefreshIntervalMs,
+  getSportScoreAdaptiveRefreshScale,
+  getSportScoreAdaptiveRefreshIntervalMs,
+  sortSportScoreRefreshCandidates,
   shouldRefreshSportScoreDetail,
   getSportScore429CooldownMs,
   normalizeSportScoreTeam
