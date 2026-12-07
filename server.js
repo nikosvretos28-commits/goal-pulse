@@ -12,7 +12,7 @@ const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = req
 const { normalizeLiveMinute } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
-const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
+const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
 const { findPitchApiFixtureCandidates } = require("./pitchapi-fixture-match");
 const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirstHalfEightSotMinute } = require("./ai-minute-window");
 const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth } = require("./competition-history");
@@ -7107,8 +7107,15 @@ const server = http.createServer(async (req, res) => {
       // Rotate across the complete live scoreboard. A fixed first-60 slice
       // permanently excluded fixtures beyond that position from detail refreshes.
       const scheduleNow = Date.now();
-      const liveWork = liveEvents.map((item, index) => {
-        const sides = item.event.competitions?.[0]?.competitors || [];
+      // Build the adaptive request budget from fixtures that really need SportScore detail.
+      // Direct, verified SOT feeds and fixtures without a resolvable detail slug do not
+      // consume this budget. Missing SOT remains unknown; it is never converted to zero.
+      const sportScoreScheduleEntries = liveEvents.map((item, index) => {
+        const event = item.event;
+        const eventId = String(event.id || "");
+        const isSportScoreFixture = eventId.startsWith("sportscore:") || eventId.startsWith("sportscore-widget:");
+        if (!isSportScoreFixture) return { item, index, requestCandidate: false, priority: 2, overdueMs: -Infinity };
+        const sides = event.competitions?.[0]?.competitors || [];
         const homeName = (sides.find(side => side.homeAway === "home") || sides[0])?.team?.displayName || "";
         const awayName = (sides.find(side => side.homeAway === "away") || sides[1])?.team?.displayName || "";
         const homeKey = normalizeSportScoreTeam(homeName);
@@ -7116,25 +7123,39 @@ const server = http.createServer(async (req, res) => {
         const pair = homeKey + "|" + awayKey;
         const reversePair = awayKey + "|" + homeKey;
         const direct = sportScoreLiveStatsByPair.get(pair) || sportScoreLiveStatsByPair.get(reversePair);
-        let parsed = direct ? parseSportScoreSot(direct, homeName, awayName) : null;
-        const suffix = String(item.event.id || "").replace(/^sportscore(?:-widget)?:/, "");
+        const directSot = direct ? parseSportScoreSot(direct, homeName, awayName) : null;
+        const suffix = eventId.replace(/^sportscore(?:-widget)?:/, "");
         const slug = sportScoreWidgetSlugCache.map.get(pair) || sportScoreWidgetSlugCache.map.get(reversePair) ||
-          (/^\d+$/.test(suffix) || suffix.includes(":") ? "" : suffix);
-        if ((!parsed || (!parsed.available && parsed.home == null && parsed.away == null)) && slug) {
-          const cached = sportScoreMatchDetailCache.get(slug);
-          if (cached) parsed = parseSportScoreSot(cached.payload, homeName, awayName);
-        }
+          (/^\\d+$/.test(suffix) || suffix.includes(":") ? "" : suffix);
+        const cached = slug ? sportScoreMatchDetailCache.get(slug) : null;
+        const cachedSot = cached ? parseSportScoreSot(cached.payload, homeName, awayName) : null;
+        const parsed = cachedSot && (cachedSot.home != null || cachedSot.away != null) ? cachedSot : directSot;
+        const requestCandidate = Boolean(slug) && !(directSot && directSot.available);
         const lastRequestAt = slug ? (sportScoreFixtureRequestState.get(slug) || 0) : 0;
+        const refreshIntervalMs = getSportScoreSotRefreshIntervalMs(parsed);
         return {
-          item, index,
+          item, index, requestCandidate, slug, parsed,
           priority: getSportScoreSotPriority(parsed),
-          age: lastRequestAt ? scheduleNow - lastRequestAt : Number.POSITIVE_INFINITY
+          overdueMs: lastRequestAt ? scheduleNow - (lastRequestAt + refreshIntervalMs) : Number.POSITIVE_INFINITY
         };
-      }).sort((a, b) => a.priority - b.priority || b.age - a.age || a.index - b.index)
+      });
+      const adaptiveCandidates = sportScoreScheduleEntries.filter(entry => entry.requestCandidate);
+      const sportScoreAdaptiveRefreshScale = getSportScoreAdaptiveRefreshScale(
+        adaptiveCandidates.map(entry => entry.parsed),
+        SPORT_SCORE_DETAIL_MAX_REQUESTS_PER_WINDOW,
+        SPORT_SCORE_DETAIL_RATE_WINDOW_MS
+      );
+      const liveWork = sportScoreScheduleEntries
+        .sort((a, b) => {
+          if (a.requestCandidate !== b.requestCandidate) return a.requestCandidate ? -1 : 1;
+          if (!a.requestCandidate) return a.index - b.index;
+          // Oldest overdue eligible fixture first prevents starvation; SOT priority
+          // breaks ties and is reflected in the shorter adaptive interval for positive SOT.
+          return b.overdueMs - a.overdueMs || a.priority - b.priority || a.index - b.index;
+        })
         .map(entry => entry.item);
-      // SOT priority and oldest actual outbound request determine service order.
-      // The per-fixture request timestamps provide fairness without rotating away
-      // from higher-priority fixtures on each scan.
+      // Adaptive intervals keep aggregate planned demand within the unchanged
+      // 12 requests / 60 seconds ceiling. A 429 cooldown still pauses all outbound calls.
       const work = liveWork;
       // Reserve the current rotation position until we know which fixture was
       // actually blocked. A provider 429 can arrive part-way through a batch.
@@ -7187,13 +7208,12 @@ const server = http.createServer(async (req, res) => {
                   ? parseSportScoreSot(cachedForSchedule.payload, homeName, awayName)
                   : null;
                 const lastDetailRequestAt = sportScoreFixtureRequestState.get(slug) || 0;
-                const refreshIntervalMs = getSportScoreSotRefreshIntervalMs(
-                  cachedSotForSchedule && (cachedSotForSchedule.home != null || cachedSotForSchedule.away != null)
-                    ? cachedSotForSchedule
-                    : directSot
-                );
+                const parsedForRefresh = cachedSotForSchedule && (cachedSotForSchedule.home != null || cachedSotForSchedule.away != null)
+                  ? cachedSotForSchedule
+                  : directSot;
+                const refreshIntervalMs = getSportScoreAdaptiveRefreshIntervalMs(parsedForRefresh, sportScoreAdaptiveRefreshScale);
                 const cacheStillFresh = cachedForSchedule && Date.now() - cachedForSchedule.at < SPORT_SCORE_DETAIL_CACHE_MS;
-                const refreshDue = shouldRefreshSportScoreDetail({ lastRequestAt: lastDetailRequestAt, now: Date.now(), parsed: cachedSotForSchedule && (cachedSotForSchedule.home != null || cachedSotForSchedule.away != null) ? cachedSotForSchedule : directSot, cacheFresh: Boolean(cacheStillFresh) });
+                const refreshDue = shouldRefreshSportScoreDetail({ lastRequestAt: lastDetailRequestAt, now: Date.now(), parsed: parsedForRefresh, refreshIntervalMs, cacheFresh: Boolean(cacheStillFresh) });
                 if (!refreshDue && !cacheStillFresh) {
                   if (cachedForSchedule) {
                     staleDetailForDisplay = cachedForSchedule.payload;
@@ -8189,7 +8209,10 @@ const server = http.createServer(async (req, res) => {
           fixturesWithNewRequest, fixturesWithoutNewRequest,
           cacheHits: sportScoreCycleFixtureAudits.reduce((sum, fixture) => sum + fixture.audit.cacheHits, 0),
           inflightHits: sportScoreCycleFixtureAudits.reduce((sum, fixture) => sum + fixture.audit.inflightHits, 0),
-          waitingOver2Cycles, waitingMatchesShown: waitingMatches.length, waitingMatches
+          waitingOver2Cycles, waitingMatchesShown: waitingMatches.length, waitingMatches,
+          adaptiveRefreshScale: Number(sportScoreAdaptiveRefreshScale.toFixed(3)),
+          adaptiveTargetRequestsPerMinute: Number((adaptiveCandidates.reduce((sum, entry) => sum + 60_000 / getSportScoreSotRefreshIntervalMs(entry.parsed), 0) / sportScoreAdaptiveRefreshScale / 60_000 * 60).toFixed(2)),
+          adaptiveCandidateFixtures: adaptiveCandidates.length
         }));
       } catch (cycleAuditError) {
         console.warn("[GoalMatrix SportScore detail request-cycle audit unavailable]", String(cycleAuditError?.message || cycleAuditError).slice(0, 120));
