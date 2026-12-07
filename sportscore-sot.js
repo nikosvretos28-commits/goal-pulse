@@ -103,6 +103,15 @@ function getSportScoreAdaptiveRefreshIntervalMs(parsed, scale = 1) {
   const factor = Number.isFinite(Number(scale)) && Number(scale) > 0 ? Number(scale) : 1;
   return Math.ceil(getSportScoreSotRefreshIntervalMs(parsed) * factor);
 }
+function sortSportScoreRefreshCandidates(entries = []) {
+  return [...(Array.isArray(entries) ? entries : [])].sort((a, b) => {
+    if (Boolean(a.requestCandidate) !== Boolean(b.requestCandidate)) return a.requestCandidate ? -1 : 1;
+    if (!a.requestCandidate) return Number(a.index || 0) - Number(b.index || 0);
+    return Number(b.overdueMs || 0) - Number(a.overdueMs || 0) ||
+      Number(a.priority || 0) - Number(b.priority || 0) ||
+      Number(a.index || 0) - Number(b.index || 0);
+  });
+}
 function shouldRefreshSportScoreDetail({ lastRequestAt = 0, now = Date.now(), parsed, cacheFresh = false, refreshIntervalMs = null } = {}) {
   if (cacheFresh) return true;
   const interval = Number.isFinite(Number(refreshIntervalMs)) && Number(refreshIntervalMs) > 0
@@ -121,6 +130,7 @@ module.exports = {
   getSportScoreSotRefreshIntervalMs,
   getSportScoreAdaptiveRefreshScale,
   getSportScoreAdaptiveRefreshIntervalMs,
+  sortSportScoreRefreshCandidates,
   shouldRefreshSportScoreDetail,
   getSportScore429CooldownMs,
   normalizeSportScoreTeam
