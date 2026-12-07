@@ -12,7 +12,7 @@ const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = req
 const { normalizeLiveMinute } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
-const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
+const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, sortSportScoreRefreshCandidates, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
 const { findPitchApiFixtureCandidates } = require("./pitchapi-fixture-match");
 const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirstHalfEightSotMinute } = require("./ai-minute-window");
 const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth } = require("./competition-history");
@@ -7152,14 +7152,9 @@ const server = http.createServer(async (req, res) => {
           ? scheduleNow - (entry.lastRequestAt + intervalMs)
           : Number.POSITIVE_INFINITY;
       }
-      const liveWork = sportScoreScheduleEntries
-        .sort((a, b) => {
-          if (a.requestCandidate !== b.requestCandidate) return a.requestCandidate ? -1 : 1;
-          if (!a.requestCandidate) return a.index - b.index;
-          // Oldest overdue eligible fixture first prevents starvation; SOT priority
-          // breaks ties and is reflected in the shorter adaptive interval for positive SOT.
-          return b.overdueMs - a.overdueMs || a.priority - b.priority || a.index - b.index;
-        })
+      // Oldest overdue eligible fixture first prevents starvation; SOT priority
+      // breaks ties and is reflected in the shorter adaptive interval for positive SOT.
+      const liveWork = sortSportScoreRefreshCandidates(sportScoreScheduleEntries)
         .map(entry => entry.item);
       // Adaptive intervals keep aggregate planned demand within the unchanged
       // 12 requests / 60 seconds ceiling. A 429 cooldown still pauses all outbound calls.
