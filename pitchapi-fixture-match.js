@@ -2,7 +2,7 @@
 
 function normalizePitchApiTeamName(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/\b(fc|cf|sc|afc|club|football|soccer)\b/g, " ")
+    .toLowerCase().replace(/\b(fc|cf|sc|afc|fk|club|football|soccer)\b/g, " ")
     .replace(/[^a-z0-9]+/g, " ").trim();
 }
 
@@ -33,11 +33,13 @@ function findPitchApiFixtureCandidates(fixtures, {
     const sameOrientation = pitchHome === home && pitchAway === away;
     const reverseOrientation = pitchHome === away && pitchAway === home;
     if (!sameOrientation && !reverseOrientation) return false;
-    const rawPitchKickoff = match?.start_time || match?.startTime || match?.date ||
-      match?.kickoff || match?.time || "";
+    // PitchAPI's documented fixture schema uses time_utc. Keep older aliases
+    // for compatibility with cached/provider variants.
+    const rawPitchKickoff = match?.time_utc || match?.start_time || match?.startTime ||
+      match?.date || match?.kickoff || match?.time || "";
     const pitchKickoff = parsePitchApiKickoff(rawPitchKickoff);
-    // Some PitchAPI catalogue rows omit kickoff entirely. Keep an exact, unique
-    // team-pair candidate; the fixture-specific /live endpoint is the final gate.
+    // Some catalogue rows omit kickoff entirely. Keep an exact, unique
+    // team-pair candidate; the fixture-specific /live endpoint remains the final gate.
     if (!Number.isFinite(pitchKickoff)) return true;
     return Math.abs(pitchKickoff - expectedKickoff) <= maxKickoffDeltaMs;
   });
