@@ -7,6 +7,7 @@ const {
   getSportScoreSotRefreshIntervalMs,
   getSportScoreAdaptiveRefreshScale,
   getSportScoreAdaptiveRefreshIntervalMs,
+  sortSportScoreRefreshCandidates,
   shouldRefreshSportScoreDetail,
   getSportScore429CooldownMs
 } = require("./sportscore-sot");
@@ -138,4 +139,19 @@ test("adaptive scheduling never reduces the configured 75s/180s base intervals",
   for (const parsed of [{ home: 2, away: 1 }, { home: 0, away: 0 }, { home: null, away: null }]) {
     assert.ok(getSportScoreAdaptiveRefreshIntervalMs(parsed, 1) >= getSportScoreSotRefreshIntervalMs(parsed));
   }
+});
+
+
+test("refresh candidate ordering prevents starvation while retaining SOT tie-break priority", () => {
+  const entries = [
+    { item: "not-due", index: 0, requestCandidate: false, overdueMs: -1000, priority: 0 },
+    { item: "recent-positive", index: 1, requestCandidate: true, overdueMs: 1000, priority: 0 },
+    { item: "old-unknown", index: 2, requestCandidate: true, overdueMs: 30_000, priority: 2 },
+    { item: "old-positive", index: 3, requestCandidate: true, overdueMs: 30_000, priority: 0 }
+  ];
+  const sorted = sortSportScoreRefreshCandidates(entries);
+  assert.deepEqual(sorted.map(entry => entry.item), [
+    "old-positive", "old-unknown", "recent-positive", "not-due"
+  ]);
+  assert.equal(entries[0].item, "not-due", "sorting must not mutate the caller's array");
 });
