@@ -7131,15 +7131,16 @@ const server = http.createServer(async (req, res) => {
         const cachedSot = cached ? parseSportScoreSot(cached.payload, homeName, awayName) : null;
         const parsed = cachedSot && (cachedSot.home != null || cachedSot.away != null) ? cachedSot : directSot;
         const cacheStillFresh = cached && Date.now() - cached.at < SPORT_SCORE_DETAIL_CACHE_MS;
-        const requestCandidate = Boolean(slug) && !(directSot && directSot.available) && !cacheStillFresh;
+        const budgetParticipant = Boolean(slug) && !(directSot && directSot.available);
+        const requestCandidate = budgetParticipant && !cacheStillFresh;
         const lastRequestAt = slug ? (sportScoreFixtureRequestState.get(slug) || 0) : 0;
         return {
-          item, index, requestCandidate, slug, parsed, lastRequestAt,
+          item, index, budgetParticipant, requestCandidate, slug, parsed, lastRequestAt,
           priority: getSportScoreSotPriority(parsed),
           overdueMs: Number.NEGATIVE_INFINITY
         };
       });
-      const adaptiveCandidates = sportScoreScheduleEntries.filter(entry => entry.requestCandidate);
+      const adaptiveCandidates = sportScoreScheduleEntries.filter(entry => entry.budgetParticipant);
       const sportScoreAdaptiveRefreshScale = getSportScoreAdaptiveRefreshScale(
         adaptiveCandidates.map(entry => entry.parsed),
         SPORT_SCORE_DETAIL_MAX_REQUESTS_PER_WINDOW,
