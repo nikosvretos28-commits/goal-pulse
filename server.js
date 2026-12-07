@@ -1536,18 +1536,20 @@ async function persistRollingTrends(matches, date, scope = "default") {
         snapshots.push([String(match.eventId), date, String(team.team), team.shotsOnTarget, team.corners, team.attacks, team.dangerousAttacks, String(match.minute || "")]);
       }
     }
-    if (!snapshots.length) return true;
-    const values = [];
-    const tuples = snapshots.map((row, index) => {
-      const n = index * 8;
-      values.push(...row);
-      return `($${n+1}::text, $${n+2}::text, $${n+3}::text, $${n+4}::double precision, $${n+5}::double precision, $${n+6}::double precision, $${n+7}::double precision, $${n+8}::text)`;
-    });
-    // All scanner scopes contribute to one persistent SOT history. Avoid writing
+    // Continue reading persisted baselines even when this cycle has no fresh stats.
+    let insertedRows = 0;
+    if (snapshots.length) {
+      const values = [];
+      const tuples = snapshots.map((row, index) => {
+        const n = index * 8;
+        values.push(...row);
+        return `($${n+1}::text, $${n+2}::text, $${n+3}::text, $${n+4}::double precision, $${n+5}::double precision, $${n+6}::double precision, $${n+7}::double precision, $${n+8}::text)`;
+      });
+      // All scanner scopes contribute to one persistent SOT history. Avoid writing
     // duplicate samples when AI, HI Activity and Cloud Alert inspect the same
     // fixture close together. If an earlier scope had no SOT, a later scope may
     // still contribute the first real SOT sample inside this interval.
-    const snapshotInsert = await analyticsPool.query(
+      const snapshotInsert = await analyticsPool.query(
       `INSERT INTO live_stat_snapshots
        (event_id, match_date, team_name, observed_at, shots_on_target, corners, attacks, dangerous_attacks, minute)
        SELECT incoming.event_id, incoming.match_date, incoming.team_name, NOW(),
@@ -1564,7 +1566,9 @@ async function persistRollingTrends(matches, date, scope = "default") {
            AND recent.observed_at >= NOW() - INTERVAL '45 seconds'
            AND (incoming.shots_on_target IS NULL OR recent.shots_on_target IS NOT NULL)
        )`, values
-    );
+      );
+      insertedRows = snapshotInsert.rowCount;
+    }
     const eventIds = [...new Set(matches.map(match => String(match.eventId)).filter(Boolean))];
     const persistedCheck = await analyticsPool.query(
       `SELECT COUNT(*)::int AS snapshots, COUNT(DISTINCT event_id)::int AS events
@@ -1573,7 +1577,7 @@ async function persistRollingTrends(matches, date, scope = "default") {
       [eventIds, date]
     );
     console.log("Goal Pulse live snapshot persistence verified:", JSON.stringify({
-      date, scope, attemptedRows: snapshots.length, insertedRows: snapshotInsert.rowCount,
+      date, scope, attemptedRows: snapshots.length, insertedRows,
       savedSnapshotsForEvents: persistedCheck.rows[0].snapshots,
       savedEventsForDate: persistedCheck.rows[0].events
     }));
