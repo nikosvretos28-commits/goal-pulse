@@ -1543,7 +1543,7 @@ async function persistRollingTrends(matches, date, scope = "default") {
       const tuples = snapshots.map((row, index) => {
         const n = index * 8;
         values.push(...row);
-        return `(${n+1}::text, ${n+2}::text, ${n+3}::text, ${n+4}::double precision, ${n+5}::double precision, ${n+6}::double precision, ${n+7}::double precision, ${n+8}::text)`;
+        return `($${n+1}::text, ${n+2}::text, ${n+3}::text, ${n+4}::double precision, ${n+5}::double precision, ${n+6}::double precision, ${n+7}::double precision, ${n+8}::text)`;
       });
       // All scanner scopes contribute to one persistent SOT history. Avoid writing
     // duplicate samples when AI, HI Activity and Cloud Alert inspect the same
@@ -1566,7 +1566,9 @@ async function persistRollingTrends(matches, date, scope = "default") {
            AND recent.observed_at >= NOW() - INTERVAL '45 seconds'
            AND (incoming.shots_on_target IS NULL OR recent.shots_on_target IS NOT NULL)
        )`, values
-    );
+      );
+      insertedRows = snapshotInsert.rowCount;
+    }
     const eventIds = [...new Set(matches.map(match => String(match.eventId)).filter(Boolean))];
     const persistedCheck = await analyticsPool.query(
       `SELECT COUNT(*)::int AS snapshots, COUNT(DISTINCT event_id)::int AS events
