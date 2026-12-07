@@ -13,7 +13,7 @@ const { normalizeLiveMinute } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
 const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, sortSportScoreRefreshCandidates, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
-const { findPitchApiFixtureCandidates } = require("./pitchapi-fixture-match");
+const { findPitchApiFixtureCandidates, normalizePitchApiTeamName, getPitchApiFixtureOrientation } = require("./pitchapi-fixture-match");
 const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirstHalfEightSotMinute } = require("./ai-minute-window");
 const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth } = require("./competition-history");
 const { createCompetitionHistoryStore } = require("./competition-history-store");
@@ -7395,12 +7395,8 @@ const server = http.createServer(async (req, res) => {
                     : new Date().toISOString().slice(0,10);
                   const pitchDay = await pitchGet("/v1/date/" + isoDate + "?status=all", 60000);
                   const pitchRows = Array.isArray(pitchDay?.data?.matches) ? pitchDay.data.matches : [];
-                  const normalizePitchFallbackTeam = value => String(value || "").normalize("NFD")
-                    .replace(/[\u0300-\u036f]/g, "").toLowerCase()
-                    .replace(/\b(fc|cf|sc|afc|club|football|soccer)\b/g, " ")
-                    .replace(/[^a-z0-9]+/g, " ").trim();
-                  const homeKey = normalizePitchFallbackTeam(homeName);
-                  const awayKey = normalizePitchFallbackTeam(awayName);
+                  const homeKey = normalizePitchApiTeamName(homeName);
+                  const awayKey = normalizePitchApiTeamName(awayName);
                   const sportKickoff = Date.parse(event.date || "");
                   const sportLeagueName = event.leagueName || event.competitions?.[0]?.name || "";
                   // Exact team identity + kickoff is the cross-provider match key here.
@@ -7447,8 +7443,8 @@ const server = http.createServer(async (req, res) => {
                             return 1 - editDistance(left, right) / Math.max(left.length, right.length);
                           };
                           const nearest = pitchRows.map(row => {
-                            const pitchHome = normalizePitchFallbackTeam(row?.home_team?.name);
-                            const pitchAway = normalizePitchFallbackTeam(row?.away_team?.name);
+                            const pitchHome = normalizePitchApiTeamName(row?.home_team?.name);
+                            const pitchAway = normalizePitchApiTeamName(row?.away_team?.name);
                             const direct = (similarity(homeKey, pitchHome) + similarity(awayKey, pitchAway)) / 2;
                             const reverse = (similarity(homeKey, pitchAway) + similarity(awayKey, pitchHome)) / 2;
                             return {
@@ -7489,8 +7485,12 @@ const server = http.createServer(async (req, res) => {
                       if (liveData.live === true && liveRows.length &&
                           (!Number.isFinite(Number(liveData.age_seconds)) || Number(liveData.age_seconds) <= 60)) {
                         pitchApiSportScoreFallbackDiagnostics.liveFetched++;
-                        const sameOrientation =
-                          normalizePitchFallbackTeam(pitchFixture?.home_team?.name) === homeKey;
+                        const sameOrientation = getPitchApiFixtureOrientation(
+                          pitchFixture?.home_team?.name,
+                          pitchFixture?.away_team?.name,
+                          homeName,
+                          awayName
+                        ) === "same";
                         const readPitchLiveStat = (side, aliases, exactOnly = false) => {
                           for (const alias of aliases) {
                             const found = liveRows.find(stat =>

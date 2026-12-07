@@ -20,6 +20,17 @@ function parsePitchApiKickoff(value) {
   return Date.parse(raw);
 }
 
+function getPitchApiFixtureOrientation(pitchHomeName, pitchAwayName, expectedHomeName, expectedAwayName) {
+  const pitchHome = normalizePitchApiTeamName(pitchHomeName);
+  const pitchAway = normalizePitchApiTeamName(pitchAwayName);
+  const expectedHome = normalizePitchApiTeamName(expectedHomeName);
+  const expectedAway = normalizePitchApiTeamName(expectedAwayName);
+  if (!pitchHome || !pitchAway || !expectedHome || !expectedAway) return null;
+  if (pitchHome === expectedHome && pitchAway === expectedAway) return "same";
+  if (pitchHome === expectedAway && pitchAway === expectedHome) return "reversed";
+  return null;
+}
+
 function findPitchApiFixtureCandidates(fixtures, {
   homeName, awayName, kickoff, maxKickoffDeltaMs = 8 * 60 * 60 * 1000
 } = {}) {
@@ -28,11 +39,12 @@ function findPitchApiFixtureCandidates(fixtures, {
   const expectedKickoff = parsePitchApiKickoff(kickoff);
   if (!home || !away || !Number.isFinite(expectedKickoff) || !Array.isArray(fixtures)) return [];
   return fixtures.filter(match => {
-    const pitchHome = normalizePitchApiTeamName(match?.home_team?.name || match?.home_team || match?.home);
-    const pitchAway = normalizePitchApiTeamName(match?.away_team?.name || match?.away_team || match?.away);
-    const sameOrientation = pitchHome === home && pitchAway === away;
-    const reverseOrientation = pitchHome === away && pitchAway === home;
-    if (!sameOrientation && !reverseOrientation) return false;
+    const orientation = getPitchApiFixtureOrientation(
+      match?.home_team?.name || match?.home_team || match?.home,
+      match?.away_team?.name || match?.away_team || match?.away,
+      home, away
+    );
+    if (!orientation) return false;
     // PitchAPI's documented fixture schema uses time_utc. Keep older aliases
     // for compatibility with cached/provider variants.
     const rawPitchKickoff = match?.time_utc || match?.start_time || match?.startTime ||
@@ -45,4 +57,9 @@ function findPitchApiFixtureCandidates(fixtures, {
   });
 }
 
-module.exports = { normalizePitchApiTeamName, parsePitchApiKickoff, findPitchApiFixtureCandidates };
+module.exports = {
+  normalizePitchApiTeamName,
+  parsePitchApiKickoff,
+  getPitchApiFixtureOrientation,
+  findPitchApiFixtureCandidates
+};
