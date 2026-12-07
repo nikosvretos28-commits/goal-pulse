@@ -98,6 +98,7 @@ async function fetchSportScoreLiveFixtureCatalog(isoDate) {
   const request = (async () => {
   let primaryResult = { ok: false, status: 0, payload: null, source: "fixtures", count: 0 };
   let primaryRows = [];
+  const primaryStartedAt = Date.now();
   try {
     const response = await fetch("https://sportscore.com/api/v1/fixtures/?sport=football&date=" +
       encodeURIComponent(isoDate) + "&status=live&limit=200&src=goalmatrix", {
@@ -106,16 +107,18 @@ async function fetchSportScoreLiveFixtureCatalog(isoDate) {
     if (response.ok) {
       const payload = await response.json();
       primaryRows = extractFixtureArray(payload);
-      primaryResult = { ok: true, status: response.status, payload, source: "fixtures", count: primaryRows.length };
+      primaryResult = { ok: true, status: response.status, payload, source: "fixtures", count: primaryRows.length, durationMs: Date.now() - primaryStartedAt };
     } else {
-      primaryResult = { ok: false, status: response.status, payload: null, source: "fixtures", count: 0 };
+      primaryResult = { ok: false, status: response.status, payload: null, source: "fixtures", count: 0, durationMs: Date.now() - primaryStartedAt };
     }
   } catch (error) {
-    primaryResult = { ok: false, status: 0, payload: null, source: "fixtures", count: 0, error: error.message || "request failed" };
+    const message = error.message || "request failed";
+    primaryResult = { ok: false, status: 0, payload: null, source: "fixtures", count: 0, durationMs: Date.now() - primaryStartedAt, error: message, errorName: error.name || "Error", timedOut: error.name === "TimeoutError" || /timeout|abort/i.test(message) };
   }
 
   let fallbackResult = { ok: false, status: 0, payload: null, source: "widget-matches", count: 0 };
   let fallbackRows = [];
+  const fallbackStartedAt = Date.now();
   try {
     // Query the secondary feed even when the primary feed is non-empty:
     // either endpoint may return only a partial live catalogue.
@@ -125,12 +128,13 @@ async function fetchSportScoreLiveFixtureCatalog(isoDate) {
     if (response.ok) {
       const payload = await response.json();
       fallbackRows = extractFixtureArray(payload);
-      fallbackResult = { ok: true, status: response.status, payload, source: "widget-matches", count: fallbackRows.length };
+      fallbackResult = { ok: true, status: response.status, payload, source: "widget-matches", count: fallbackRows.length, durationMs: Date.now() - fallbackStartedAt };
     } else {
-      fallbackResult = { ok: false, status: response.status, payload: null, source: "widget-matches", count: 0 };
+      fallbackResult = { ok: false, status: response.status, payload: null, source: "widget-matches", count: 0, durationMs: Date.now() - fallbackStartedAt };
     }
   } catch (error) {
-    fallbackResult = { ok: false, status: 0, payload: null, source: "widget-matches", count: 0, error: error.message || "request failed" };
+    const message = error.message || "request failed";
+    fallbackResult = { ok: false, status: 0, payload: null, source: "widget-matches", count: 0, durationMs: Date.now() - fallbackStartedAt, error: message, errorName: error.name || "Error", timedOut: error.name === "TimeoutError" || /timeout|abort/i.test(message) };
   }
 
   const normalizeTeam = value => String(value || "").normalize("NFD").replace(/\p{M}/gu, "")
@@ -162,8 +166,8 @@ async function fetchSportScoreLiveFixtureCatalog(isoDate) {
     source: "fixtures+widget-matches",
     count: mergedRows.length,
     sources: {
-      fixtures: { ok: primaryResult.ok, status: primaryResult.status, count: primaryRows.length },
-      widgetMatches: { ok: fallbackResult.ok, status: fallbackResult.status, count: fallbackRows.length }
+      fixtures: { ok: primaryResult.ok, status: primaryResult.status, count: primaryRows.length, durationMs: primaryResult.durationMs, ...(primaryResult.error ? { error: primaryResult.error, errorName: primaryResult.errorName, timedOut: primaryResult.timedOut } : {}) },
+      widgetMatches: { ok: fallbackResult.ok, status: fallbackResult.status, count: fallbackRows.length, durationMs: fallbackResult.durationMs, ...(fallbackResult.error ? { error: fallbackResult.error, errorName: fallbackResult.errorName, timedOut: fallbackResult.timedOut } : {}) }
     }
   };
   sportScoreLiveFixtureCatalogCache.at = Date.now();
@@ -171,11 +175,12 @@ async function fetchSportScoreLiveFixtureCatalog(isoDate) {
   sportScoreLiveFixtureCatalogCache.result = result;
   console.log("SportScore combined live fixture catalog:", JSON.stringify({
     fixtures: primaryRows.length, widgetMatches: fallbackRows.length,
-    merged: mergedRows.length, ok: result.ok
+    merged: mergedRows.length, ok: result.ok,
+    sources: result.sources
   }));
   if (!result.ok) console.warn("SportScore live fixture sources both failed:", JSON.stringify({
-    primary: primaryResult.error || primaryResult.status,
-    fallback: fallbackResult.error || fallbackResult.status
+    primary: result.sources.fixtures,
+    fallback: result.sources.widgetMatches
   }));
   return result;
   })();
