@@ -7130,13 +7130,13 @@ const server = http.createServer(async (req, res) => {
         const cached = slug ? sportScoreMatchDetailCache.get(slug) : null;
         const cachedSot = cached ? parseSportScoreSot(cached.payload, homeName, awayName) : null;
         const parsed = cachedSot && (cachedSot.home != null || cachedSot.away != null) ? cachedSot : directSot;
-        const requestCandidate = Boolean(slug) && !(directSot && directSot.available);
+        const cacheStillFresh = cached && Date.now() - cached.at < SPORT_SCORE_DETAIL_CACHE_MS;
+        const requestCandidate = Boolean(slug) && !(directSot && directSot.available) && !cacheStillFresh;
         const lastRequestAt = slug ? (sportScoreFixtureRequestState.get(slug) || 0) : 0;
-        const refreshIntervalMs = getSportScoreSotRefreshIntervalMs(parsed);
         return {
-          item, index, requestCandidate, slug, parsed,
+          item, index, requestCandidate, slug, parsed, lastRequestAt,
           priority: getSportScoreSotPriority(parsed),
-          overdueMs: lastRequestAt ? scheduleNow - (lastRequestAt + refreshIntervalMs) : Number.POSITIVE_INFINITY
+          overdueMs: Number.NEGATIVE_INFINITY
         };
       });
       const adaptiveCandidates = sportScoreScheduleEntries.filter(entry => entry.requestCandidate);
@@ -7145,6 +7145,12 @@ const server = http.createServer(async (req, res) => {
         SPORT_SCORE_DETAIL_MAX_REQUESTS_PER_WINDOW,
         SPORT_SCORE_DETAIL_RATE_WINDOW_MS
       );
+      for (const entry of adaptiveCandidates) {
+        const intervalMs = getSportScoreAdaptiveRefreshIntervalMs(entry.parsed, sportScoreAdaptiveRefreshScale);
+        entry.overdueMs = entry.lastRequestAt
+          ? scheduleNow - (entry.lastRequestAt + intervalMs)
+          : Number.POSITIVE_INFINITY;
+      }
       const liveWork = sportScoreScheduleEntries
         .sort((a, b) => {
           if (a.requestCandidate !== b.requestCandidate) return a.requestCandidate ? -1 : 1;
@@ -8211,7 +8217,7 @@ const server = http.createServer(async (req, res) => {
           inflightHits: sportScoreCycleFixtureAudits.reduce((sum, fixture) => sum + fixture.audit.inflightHits, 0),
           waitingOver2Cycles, waitingMatchesShown: waitingMatches.length, waitingMatches,
           adaptiveRefreshScale: Number(sportScoreAdaptiveRefreshScale.toFixed(3)),
-          adaptiveTargetRequestsPerMinute: Number((adaptiveCandidates.reduce((sum, entry) => sum + 60_000 / getSportScoreSotRefreshIntervalMs(entry.parsed), 0) / sportScoreAdaptiveRefreshScale / 60_000 * 60).toFixed(2)),
+          adaptiveTargetRequestsPerMinute: Number((adaptiveCandidates.reduce((sum, entry) => sum + 60_000 / getSportScoreSotRefreshIntervalMs(entry.parsed), 0) / sportScoreAdaptiveRefreshScale).toFixed(2)),
           adaptiveCandidateFixtures: adaptiveCandidates.length
         }));
       } catch (cycleAuditError) {
