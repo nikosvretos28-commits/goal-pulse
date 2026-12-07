@@ -5,6 +5,8 @@ const {
   parseSportScoreSot,
   getSportScoreSotPriority,
   getSportScoreSotRefreshIntervalMs,
+  getSportScoreAdaptiveRefreshScale,
+  getSportScoreAdaptiveRefreshIntervalMs,
   shouldRefreshSportScoreDetail,
   getSportScore429CooldownMs
 } = require("./sportscore-sot");
@@ -97,4 +99,43 @@ test("uses bounded 75s/150s/180s exponential cooldown after SportScore 429", () 
 test("honors a valid provider Retry-After value over the fallback cooldown", () => {
   assert.equal(getSportScore429CooldownMs(1, 240_000), 240_000);
   assert.equal(getSportScore429CooldownMs(2, null), 150_000);
+});
+
+
+test("adaptive refresh scale fits mixed fixture demand inside the 12-per-minute budget", () => {
+  const fixtures = [
+    ...Array.from({ length: 17 }, () => ({ home: 2, away: 1 })),
+    ...Array.from({ length: 6 }, () => ({ home: null, away: null }))
+  ];
+  const scale = getSportScoreAdaptiveRefreshScale(fixtures, 12, 60_000);
+  assert.ok(scale > 1);
+  const plannedRequestsPerMinute = fixtures.reduce(
+    (sum, parsed) => sum + 60_000 / getSportScoreAdaptiveRefreshIntervalMs(parsed, scale),
+    0
+  );
+  assert.ok(plannedRequestsPerMinute <= 12);
+  assert.ok(plannedRequestsPerMinute > 11.9);
+});
+
+test("adaptive refresh keeps positive SOT faster than unknown or zero SOT", () => {
+  const scale = getSportScoreAdaptiveRefreshScale([
+    { home: 3, away: 1 }, { home: 0, away: 0 }, { home: null, away: null }
+  ], 12, 60_000);
+  assert.ok(getSportScoreAdaptiveRefreshIntervalMs({ home: 3, away: 1 }, scale) <
+    getSportScoreAdaptiveRefreshIntervalMs({ home: 0, away: 0 }, scale));
+  assert.equal(getSportScoreAdaptiveRefreshIntervalMs({ home: null, away: null }, scale),
+    getSportScoreAdaptiveRefreshIntervalMs({ home: 0, away: 0 }, scale));
+});
+
+test("adaptive interval is honored by the refresh gate", () => {
+  const parsed = { home: 2, away: 1 };
+  const interval = getSportScoreAdaptiveRefreshIntervalMs(parsed, 2);
+  assert.equal(shouldRefreshSportScoreDetail({ lastRequestAt: 1000, now: 1000 + interval - 1, parsed, refreshIntervalMs: interval }), false);
+  assert.equal(shouldRefreshSportScoreDetail({ lastRequestAt: 1000, now: 1000 + interval, parsed, refreshIntervalMs: interval }), true);
+});
+
+test("adaptive scheduling never reduces the configured 75s/180s base intervals", () => {
+  for (const parsed of [{ home: 2, away: 1 }, { home: 0, away: 0 }, { home: null, away: null }]) {
+    assert.ok(getSportScoreAdaptiveRefreshIntervalMs(parsed, 1) >= getSportScoreSotRefreshIntervalMs(parsed));
+  }
 });
