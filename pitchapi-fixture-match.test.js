@@ -1,7 +1,11 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { findPitchApiFixtureCandidates, parsePitchApiKickoff } = require("./pitchapi-fixture-match");
+const {
+  findPitchApiFixtureCandidates,
+  parsePitchApiKickoff,
+  getPitchApiFixtureOrientation
+} = require("./pitchapi-fixture-match");
 
 const kickoff = "2026-12-02T17:00:00Z";
 
@@ -77,4 +81,13 @@ test("parses PitchAPI numeric kickoff values in seconds or milliseconds", () => 
   assert.equal(parsePitchApiKickoff(1796230800), 1796230800000);
   assert.equal(parsePitchApiKickoff(1796230800000), 1796230800000);
   assert.equal(parsePitchApiKickoff("1796230800"), 1796230800000);
+});
+
+test("keeps the correct home/away orientation when only one provider includes FK", () => {
+  assert.equal(getPitchApiFixtureOrientation("Iğdır", "Sivasspor", "Iğdır FK", "Sivasspor"), "same");
+  assert.equal(getPitchApiFixtureOrientation("Sivasspor", "Iğdır", "Iğdır FK", "Sivasspor"), "reversed");
+});
+
+test("does not infer an orientation for a different team pair", () => {
+  assert.equal(getPitchApiFixtureOrientation("Iğdır", "Fenerbahçe", "Iğdır FK", "Sivasspor"), null);
 });
