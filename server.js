@@ -7126,7 +7126,7 @@ const server = http.createServer(async (req, res) => {
         const directSot = direct ? parseSportScoreSot(direct, homeName, awayName) : null;
         const suffix = eventId.replace(/^sportscore(?:-widget)?:/, "");
         const slug = sportScoreWidgetSlugCache.map.get(pair) || sportScoreWidgetSlugCache.map.get(reversePair) ||
-          (/^\\d+$/.test(suffix) || suffix.includes(":") ? "" : suffix);
+          (/^\d+$/.test(suffix) || suffix.includes(":") ? "" : suffix);
         const cached = slug ? sportScoreMatchDetailCache.get(slug) : null;
         const cachedSot = cached ? parseSportScoreSot(cached.payload, homeName, awayName) : null;
         const parsed = cachedSot && (cachedSot.home != null || cachedSot.away != null) ? cachedSot : directSot;
