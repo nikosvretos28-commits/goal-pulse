@@ -7113,8 +7113,6 @@ const server = http.createServer(async (req, res) => {
       const sportScoreScheduleEntries = liveEvents.map((item, index) => {
         const event = item.event;
         const eventId = String(event.id || "");
-        const isSportScoreFixture = eventId.startsWith("sportscore:") || eventId.startsWith("sportscore-widget:");
-        if (!isSportScoreFixture) return { item, index, requestCandidate: false, priority: 2, overdueMs: -Infinity };
         const sides = event.competitions?.[0]?.competitors || [];
         const homeName = (sides.find(side => side.homeAway === "home") || sides[0])?.team?.displayName || "";
         const awayName = (sides.find(side => side.homeAway === "away") || sides[1])?.team?.displayName || "";
@@ -7126,7 +7124,8 @@ const server = http.createServer(async (req, res) => {
         const directSot = direct ? parseSportScoreSot(direct, homeName, awayName) : null;
         const suffix = eventId.replace(/^sportscore(?:-widget)?:/, "");
         const slug = sportScoreWidgetSlugCache.map.get(pair) || sportScoreWidgetSlugCache.map.get(reversePair) ||
-          (/^\d+$/.test(suffix) || suffix.includes(":") ? "" : suffix);
+          ((eventId.startsWith("sportscore:") || eventId.startsWith("sportscore-widget:")) &&
+            !/^\d+$/.test(suffix) && !suffix.includes(":") ? suffix : "");
         const cached = slug ? sportScoreMatchDetailCache.get(slug) : null;
         const cachedSot = cached ? parseSportScoreSot(cached.payload, homeName, awayName) : null;
         const parsed = cachedSot && (cachedSot.home != null || cachedSot.away != null) ? cachedSot : directSot;
