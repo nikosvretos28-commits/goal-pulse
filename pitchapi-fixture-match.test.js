@@ -17,6 +17,26 @@ test("matches exact teams and kickoff even when provider league/status labels di
   }), [rows[0]]);
 });
 
+test("uses PitchAPI's documented time_utc kickoff field", () => {
+  const rows = [
+    { id: "m_123456", home_team: { name: "Maccabi Haifa" }, away_team: { name: "Beitar Jerusalem" },
+      time_utc: "2026-12-02T17:03:00Z" },
+    { id: "m_654321", home_team: { name: "Maccabi Haifa" }, away_team: { name: "Beitar Jerusalem" },
+      time_utc: "2026-12-03T17:00:00Z" }
+  ];
+  assert.deepEqual(findPitchApiFixtureCandidates(rows, {
+    homeName: "Maccabi Haifa", awayName: "Beitar Jerusalem", kickoff
+  }), [rows[0]]);
+});
+
+test("normalizes the common FK club suffix without relaxing team identity", () => {
+  const rows = [{ id: "m_123456", home_team: { name: "Iğdır" },
+    away_team: { name: "Sivasspor" }, time_utc: kickoff }];
+  assert.deepEqual(findPitchApiFixtureCandidates(rows, {
+    homeName: "Iğdır FK", awayName: "Sivasspor", kickoff
+  }), [rows[0]]);
+});
+
 test("matches reversed home/away orientation only for the same fixture pair", () => {
   const rows = [{ id: "m_123456", home_team: { name: "Beitar Jerusalem" },
     away_team: { name: "Maccabi Haifa" }, start_time: kickoff }];
