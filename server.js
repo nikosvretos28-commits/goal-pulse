@@ -6822,7 +6822,7 @@ const server = http.createServer(async (req, res) => {
                 sportScoreEvents.push({
                   id: eventId, date: matchDate.toISOString(), name: homeName + " vs " + awayName,
                   leagueName: String((typeof match.competition === "string" ? match.competition : match.competition?.name) || (typeof match.league === "string" ? match.league : match.league?.name) || match.competition_name || match.league_name || "Football"),
-                  country: match.country?.name || match.country_name || match.competition?.country?.name || match.league?.country?.name || "",
+                  country: match.country?.name || match.country || match.country_name || match.competition?.country?.name || match.competition?.country || match.league?.country?.name || match.league?.country || "",
                   status, competitions: [{ status, competitors: [
                     { homeAway: "home", team: { displayName: homeName }, score: toScore(homeScore) },
                     { homeAway: "away", team: { displayName: awayName }, score: toScore(awayScore) }
