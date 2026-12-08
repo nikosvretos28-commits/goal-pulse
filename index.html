@@ -3246,7 +3246,7 @@ const ANALYTICS_API=window.GOALMATRIX_API_ORIGIN;
 function matrixAlertEscape(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 async function loadMatrixAlertHistory(){
  const root=document.getElementById('matrixAlertHistory');if(!root)return;
- root.innerHTML='<div class="top-ai-alert-empty">Ανάκτηση ιστορικού Cloud Alert…</div>';
+ root.innerHTML='<div class="top-ai-alert-empty">Ανάκτηση ιστορικού Matrix Alert…</div>';
  try{
   const response=await fetch(ANALYTICS_API+'/api/matrix-alert/history?limit=100',{cache:'no-store'});
   const data=await response.json().catch(()=>({}));
