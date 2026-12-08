@@ -40,6 +40,7 @@ const { addRollingTrends } = require("./rolling-trend-history");
 const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow } = require("./live-intelligence");
 const { createLiveIntelligenceRuntime } = require("./live-intelligence-runtime");
 const { createSharedLiveMetricsCoordinator } = require("./shared-live-metrics-coordinator");
+const { extractApiFootballLiveFixtures, extractApiFootballFixtureStats, matchApiFootballFixture, applyApiFootballFixtureStats } = require("./api-football-live-stats");
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
 let Pool = null;
 try { ({ Pool } = require("pg")); } catch {}
@@ -60,6 +61,15 @@ const SPORTAPI_API_KEY = process.env.SPORTAPI_API_KEY || "";
 // Soccer Data free-tier canary: 40/day hard cap. Refresh the live-only
 // catalogue every two hours (12/day), leaving up to 28 stats calls/day.
 const SOCCER_DATA_DAILY_REQUEST_LIMIT = 40;
+// API-Football free plan: keep a conservative 35/day ceiling (65-call safety margin).
+const API_FOOTBALL_STATS_DAILY_REQUEST_LIMIT = 35;
+const API_FOOTBALL_STATS_CATALOG_REFRESH_MS = 5 * 60 * 1000;
+const API_FOOTBALL_STATS_CACHE_MS = 3 * 60 * 1000;
+const API_FOOTBALL_STATS_REQUEST_GAP_MS = 2 * 60 * 1000;
+let apiFootballLiveCatalog = { at: 0, rows: [] };
+const apiFootballLiveStatsCache = new Map();
+let apiFootballLastStatsRequestAt = 0;
+let apiFootballLastStatsFixtureId = "";
 const SOCCER_DATA_CATALOG_REFRESH_MS = 2 * 60 * 60 * 1000;
 const SOCCER_DATA_CATALOG_EMPTY_RETRY_MS = 15 * 60 * 1000;
 const SOCCER_DATA_STATS_REQUEST_GAP_MS = 20 * 60 * 1000;
@@ -1469,6 +1479,9 @@ const analyticsPool = poolConnectionString && Pool ? new Pool({
 // Durable PostgreSQL quota: fail closed if storage is unavailable; shared across restarts/instances.
 const soccerDataRequestBudget = createDailyRequestBudget({
   pool: analyticsPool, provider: "soccer-data", limit: SOCCER_DATA_DAILY_REQUEST_LIMIT
+});
+const apiFootballStatsRequestBudget = createDailyRequestBudget({
+  pool: analyticsPool, provider: "api-football-live-stats", limit: API_FOOTBALL_STATS_DAILY_REQUEST_LIMIT
 });
 // Keep Cloud Alert persistence isolated from the shared analytics pool.
 // This prevents unrelated history/analytics queries from starving live alert
@@ -8492,6 +8505,105 @@ const server = http.createServer(async (req, res) => {
         }));
       } else if (process.env.SOCCER_DATA_CANARY_ENABLED === "true" && !process.env.SOCCER_DATA_API_KEY) {
         console.warn("[SoccerData canary] enabled but SOCCER_DATA_API_KEY is missing");
+      }
+      // API-Football live-statistics canary is strictly opt-in and supplements
+      // missing measured fields only. It never supplies xG (not in fixture stats)
+      // and never changes scoreboard, rolling windows, alerts, or trigger rules.
+      const apiFootballStatsKey = process.env.API_FOOTBALL_STATS_API_KEY || "";
+      if (process.env.API_FOOTBALL_STATS_CANARY_ENABLED === "true" && apiFootballStatsKey && matches.length) {
+        const now = Date.now();
+        const utcDay = new Date(now).toISOString().slice(0, 10);
+        if (!apiFootballLiveCatalog.at || now - apiFootballLiveCatalog.at >= API_FOOTBALL_STATS_CATALOG_REFRESH_MS) {
+          const quota = await apiFootballStatsRequestBudget.consume({ day: utcDay });
+          if (quota.allowed) {
+            try {
+              const response = await fetch("https://v3.football.api-sports.io/fixtures?live=all", {
+                headers: { "Accept": "application/json", "x-apisports-key": apiFootballStatsKey },
+                signal: AbortSignal.timeout(10000)
+              });
+              if (response.ok) {
+                const payload = await response.json();
+                apiFootballLiveCatalog = { at: now, rows: extractApiFootballLiveFixtures(payload) };
+                console.log("[API-Football canary] live catalogue:", JSON.stringify({
+                  fixtures: apiFootballLiveCatalog.rows.length,
+                  dailyRequests: quota.used, dailyLimit: API_FOOTBALL_STATS_DAILY_REQUEST_LIMIT
+                }));
+              } else {
+                apiFootballLiveCatalog = { at: now, rows: [] };
+                console.warn("[API-Football canary] live catalogue unavailable:", JSON.stringify({ status: response.status }));
+              }
+            } catch (error) {
+              apiFootballLiveCatalog = { at: now, rows: [] };
+              console.warn("[API-Football canary] live catalogue failed:", error.message || "request failed");
+            }
+          } else {
+            console.warn("[API-Football canary] catalogue blocked by durable quota:", JSON.stringify({ reason: quota.reason, used: quota.used }));
+          }
+        }
+        const matched = matches.map(match => {
+          const result = matchApiFootballFixture(match, apiFootballLiveCatalog.rows);
+          return { match, fixture: result.fixture, ambiguous: result.ambiguous };
+        }).filter(item => item.fixture);
+        for (const item of matched) {
+          const cached = apiFootballLiveStatsCache.get(String(item.fixture.fixture.id));
+          if (cached?.stats) applyApiFootballFixtureStats(item.match, item.fixture, cached.stats);
+        }
+        const candidates = matched.filter(item => {
+          const sides = item.match.teams || [];
+          const missingSot = sides.length >= 2 && sides.slice(0, 2).some(team => team.shotsOnTarget == null);
+          const cached = apiFootballLiveStatsCache.get(String(item.fixture.fixture.id));
+          return missingSot && (!cached || now - cached.at >= API_FOOTBALL_STATS_CACHE_MS);
+        }).sort((a, b) => {
+          const aAt = apiFootballLiveStatsCache.get(String(a.fixture.fixture.id))?.at ?? 0;
+          const bAt = apiFootballLiveStatsCache.get(String(b.fixture.fixture.id))?.at ?? 0;
+          return aAt - bAt || String(a.fixture.fixture.id).localeCompare(String(b.fixture.fixture.id));
+        });
+        const candidate = candidates.find(item =>
+          String(item.fixture.fixture.id).localeCompare(apiFootballLastStatsFixtureId) > 0
+        ) || candidates[0] || null;
+        if (candidate && now - apiFootballLastStatsRequestAt >= API_FOOTBALL_STATS_REQUEST_GAP_MS) {
+          const quota = await apiFootballStatsRequestBudget.consume({ day: utcDay });
+          if (quota.allowed) {
+            const fixtureId = String(candidate.fixture.fixture.id);
+            apiFootballLastStatsRequestAt = now;
+            apiFootballLastStatsFixtureId = fixtureId;
+            try {
+              const response = await fetch("https://v3.football.api-sports.io/fixtures/statistics?fixture=" + encodeURIComponent(fixtureId), {
+                headers: { "Accept": "application/json", "x-apisports-key": apiFootballStatsKey },
+                signal: AbortSignal.timeout(10000)
+              });
+              if (response.ok) {
+                const payload = await response.json();
+                const stats = extractApiFootballFixtureStats(payload);
+                if (stats) {
+                  apiFootballLiveStatsCache.set(fixtureId, { at: now, stats });
+                  const supplied = applyApiFootballFixtureStats(candidate.match, candidate.fixture, stats);
+                  console.log("[API-Football canary] fixture stats:", JSON.stringify({
+                    fixtureId, home: candidate.match.home, away: candidate.match.away,
+                    suppliedFields: supplied.suppliedFields, suppliedSot: supplied.suppliedSot,
+                    dailyRequests: quota.used, dailyLimit: API_FOOTBALL_STATS_DAILY_REQUEST_LIMIT
+                  }));
+                } else {
+                  console.warn("[API-Football canary] fixture stats empty:", JSON.stringify({ fixtureId, dailyRequests: quota.used }));
+                }
+              } else {
+                console.warn("[API-Football canary] fixture stats unavailable:", JSON.stringify({ fixtureId, status: response.status, dailyRequests: quota.used }));
+              }
+            } catch (error) {
+              console.warn("[API-Football canary] fixture stats failed:", JSON.stringify({ fixtureId, error: error.message || "request failed" }));
+            }
+          } else {
+            console.warn("[API-Football canary] stats blocked by durable quota:", JSON.stringify({ reason: quota.reason, used: quota.used }));
+          }
+        }
+        console.log("[API-Football canary] cycle diagnostic:", JSON.stringify({
+          keyConfigured: true, catalogueFixtures: apiFootballLiveCatalog.rows.length,
+          matchedFixtures: matched.length, ambiguousMatches: matches.filter(match => matchApiFootballFixture(match, apiFootballLiveCatalog.rows).ambiguous).length,
+          statsCached: apiFootballLiveStatsCache.size,
+          candidate: candidate ? { home: candidate.match.home, away: candidate.match.away } : null
+        }));
+      } else if (process.env.API_FOOTBALL_STATS_CANARY_ENABLED === "true" && !apiFootballStatsKey) {
+        console.warn("[API-Football canary] enabled but API_FOOTBALL_STATS_API_KEY is missing");
       }
       // SportAPI canary: supplement only missing cumulative match statistics.
       // It deliberately does not replace the scoreboard/clock and does not change
