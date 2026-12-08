@@ -1,0 +1,70 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  normalizeSoccerDataTeamName,
+  extractSoccerDataLiveStats,
+  applySoccerDataLiveStats
+} = require("./soccer-data-live-stats");
+
+test("normalizes accents and common club suffixes", () => {
+  assert.equal(normalizeSoccerDataTeamName("Benevento Calcio FC"), "benevento calcio");
+});
+
+test("extracts live cumulative stats and preserves real zero values", () => {
+  const result = extractSoccerDataLiveStats({
+    data: {
+      match_id: "match_test123",
+      meta: { match_status: "second_half", elapsed_minutes: 67, home_goals: 1, away_goals: 0 },
+      stats: {
+        shots_on_target: { all: { home: 4, away: 0 } },
+        expected_goals: { all: { home: 1.21, away: null } },
+        corner_kicks: { all: { home: 5, away: 2 } },
+        ball_possession: { all: { home: 61, away: 39 } }
+      }
+    }
+  });
+
+  assert.equal(result.matchId, "match_test123");
+  assert.equal(result.elapsedMinutes, 67);
+  assert.deepEqual(result.home, { shotsOnTarget: 4, corners: 5, possession: 61, xG: 1.21 });
+  assert.deepEqual(result.away, { shotsOnTarget: 0, corners: 2, possession: 39 });
+});
+
+test("returns null when the provider has no stats object", () => {
+  assert.equal(extractSoccerDataLiveStats({ data: { match_id: "match_x" } }), null);
+});
+
+test("fills only missing values and handles reversed fixture orientation", () => {
+  const match = {
+    home: "Padova",
+    away: "Benevento",
+    statsSource: "SportScore",
+    statsAvailable: true,
+    teams: [
+      { team: "Padova", homeAway: "home", shotsOnTarget: null, corners: 1 },
+      { team: "Benevento", homeAway: "away", shotsOnTarget: 2, corners: null }
+    ]
+  };
+  const fixture = { home_team: { name: "Benevento" }, away_team: { name: "Padova" } };
+  const stats = {
+    home: { shotsOnTarget: 5, corners: 7 },
+    away: { shotsOnTarget: 3, corners: 4 }
+  };
+
+  const result = applySoccerDataLiveStats(match, fixture, stats);
+  assert.deepEqual(result, { suppliedFields: 2, suppliedSot: true });
+  assert.equal(match.teams[0].shotsOnTarget, 3);
+  assert.equal(match.teams[0].corners, 1);
+  assert.equal(match.teams[1].shotsOnTarget, 2);
+  assert.equal(match.teams[1].corners, 7);
+  assert.equal(match.statsSource, "SportScore+SoccerData");
+});
+
+test("does not apply stats to a non-matching fixture", () => {
+  const match = { home: "A", away: "B", teams: [{}, {}] };
+  const fixture = { home_team: { name: "C" }, away_team: { name: "D" } };
+  const stats = { home: { shotsOnTarget: 1 }, away: { shotsOnTarget: 2 } };
+  assert.deepEqual(applySoccerDataLiveStats(match, fixture, stats), { suppliedFields: 0, suppliedSot: false });
+});
