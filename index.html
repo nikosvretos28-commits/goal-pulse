@@ -3029,10 +3029,10 @@ header {
 </section>
 
 <section class="top-ai-alerts" id="cloudAlertPanel" hidden aria-labelledby="cloudAlertTitle">
- <div class="top-ai-alerts-head"><div><h2 id="cloudAlertTitle">☁️ GOALMATRIX · CLOUD ALERT</h2><p>Αρχικά φίλτρα Cloud Alert v0.2: EARLY 1H, SUSTAINED 1H, SUSTAINED-B 2H και DUAL-A 2H. Ανεξάρτητη αξιολόγηση σε shadow mode· δεν στέλνει αυτόματες ειδοποιήσεις.</p></div></div>
+ <div class="top-ai-alerts-head"><div><h2 id="cloudAlertTitle">☁️ GOALMATRIX · CLOUD ALERT</h2><p>Αρχικά φίλτρα Cloud Alert v0.2: EARLY 1H, SUSTAINED 1H, SUSTAINED-B 2H και DUAL-A 2H. Ανεξάρτητος scanner. Το CLOUD_ALERT_PUSH_ENABLED ελέγχει την αποστολή: false = shadow mode, true = πραγματικές ειδοποιήσεις.</p></div></div>
  <div class="notification-optin-row"><button type="button" class="login" id="refreshCloudAlertHistory">↻ ΑΝΑΝΕΩΣΗ CLOUD ALERT</button><span class="subtle" id="cloudAlertStatus">Αναμονή ελέγχου scanner…</span></div>
  <div id="cloudAlertHistory" aria-live="polite"><div class="top-ai-alert-empty">Φόρτωση ιστορικού Cloud Alert…</div></div>
- <p class="top-ai-alert-privacy">Το Cloud Alert καταγράφει σήματα σε shadow mode. Το test push είναι μόνο δοκιμή παράδοσης και δεν ενεργοποιεί πραγματικά σήματα.</p>
+ <p class="top-ai-alert-privacy">Η λειτουργία push ελέγχεται αποκλειστικά από το CLOUD_ALERT_PUSH_ENABLED. Το test push είναι μόνο δοκιμή παράδοσης και δεν ενεργοποιεί πραγματικά σήματα.</p>
 </section>
 <section class="top-ai-alerts" id="liveIntelligencePanel" hidden aria-labelledby="liveIntelligenceTitle">
  <div class="top-ai-alerts-head"><div><h2 id="liveIntelligenceTitle">🧠 GOALMATRIX LIVE INTELLIGENCE</h2><p>Ανεξάρτητη, read-only σύγκριση των διαθέσιμων live metrics ανά ομάδα.</p></div><div class="feed-actions"><button type="button" class="login" id="refreshLiveIntelligence">↻ ΑΝΑΝΕΩΣΗ</button><button type="button" class="login" id="closeLiveIntelligence">✕ ΚΛΕΙΣΙΜΟ</button></div></div>
