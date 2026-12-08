@@ -14,7 +14,7 @@ test("Cloud Alert push path is locked by default before touching database or pus
     minute: 30, home: "Home", away: "Away", homeSot: 3, awaySot: 2,
     scoreHome: 0, scoreAway: 0
   });
-  assert.deepEqual(result, { ok: true, pushed: false, reason: "cloud_alert_v02_activation_locked" });
+  assert.deepEqual(result, { ok: true, pushed: false, reason: "cloud_alert_activation_locked" });
 });
 
 test("Cloud Alert TEST Push is a delivery-only route and does not invoke candidate or settlement processing", () => {
@@ -34,14 +34,13 @@ test("Cloud Alert TEST Push is a delivery-only route and does not invoke candida
   assert.ok(!route.includes("INSERT INTO"));
 });
 
-test("Cloud Alert remains independently restored in shadow-only mode", () => {
+test("production server gates Cloud Alert push behind an explicit environment switch", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const server = fs.readFileSync(path.join(__dirname, "server.js"), "utf8");
   const scanner = fs.readFileSync(path.join(__dirname, "cloud-alert-scanner.js"), "utf8");
-  assert.ok(server.includes("pushEnabled: false"));
-  assert.ok(server.includes("CLOUD_ALERT_SCANNER_ENABLED"));
+  assert.ok(server.includes('CLOUD_ALERT_PUSH_ENABLED = process.env.CLOUD_ALERT_PUSH_ENABLED === "true"'));
+  assert.ok(server.includes("pushEnabled: CLOUD_ALERT_PUSH_ENABLED"));
   assert.ok(scanner.includes("runtime.processCandidate(candidate)"));
   assert.ok(scanner.includes("runtime.recordShadowCandidate(candidate)"));
-  assert.ok(scanner.includes('ruleVersion: "cloud-alert-v0.2"'));
 });
