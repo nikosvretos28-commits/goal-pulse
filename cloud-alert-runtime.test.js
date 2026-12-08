@@ -14,7 +14,7 @@ test("Cloud Alert push path is locked by default before touching database or pus
     minute: 30, home: "Home", away: "Away", homeSot: 3, awaySot: 2,
     scoreHome: 0, scoreAway: 0
   });
-  assert.deepEqual(result, { ok: true, pushed: false, reason: "cloud_alert_activation_locked" });
+  assert.deepEqual(result, { ok: true, pushed: false, reason: "cloud_alert_v02_activation_locked" });
 });
 
 test("Cloud Alert TEST Push is a delivery-only route and does not invoke candidate or settlement processing", () => {
