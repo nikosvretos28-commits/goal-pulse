@@ -23,13 +23,13 @@ test("Cloud Alert settlement schema, audit chain and append-only guards work on 
   const fixtureId = "fixture-" + suffix;
 
   t.after(async () => {
-    await pool.query("DROP TABLE IF EXISTS cloud_alert_settlement_events CASCADE");
-    await pool.query("DROP FUNCTION IF EXISTS cloud_alert_reject_settlement_mutation() CASCADE");
-    await pool.query("DROP FUNCTION IF EXISTS cloud_alert_reject_signal_mutation() CASCADE");
-    await pool.query("DROP TABLE IF EXISTS cloud_alert_pushes CASCADE");
-    await pool.query("DROP TABLE IF EXISTS cloud_alert_push_state CASCADE");
-    await pool.query("DROP TABLE IF EXISTS cloud_alert_sot_snapshots CASCADE");
-    await pool.query("DROP TABLE IF EXISTS cloud_alert_signals CASCADE");
+    await pool.query("DROP TABLE IF EXISTS cloud_alert_v02_settlement_events CASCADE");
+    await pool.query("DROP FUNCTION IF EXISTS cloud_alert_v02_reject_settlement_mutation() CASCADE");
+    await pool.query("DROP FUNCTION IF EXISTS cloud_alert_v02_reject_signal_mutation() CASCADE");
+    await pool.query("DROP TABLE IF EXISTS cloud_alert_v02_pushes CASCADE");
+    await pool.query("DROP TABLE IF EXISTS cloud_alert_v02_push_state CASCADE");
+    await pool.query("DROP TABLE IF EXISTS cloud_alert_v02_sot_snapshots CASCADE");
+    await pool.query("DROP TABLE IF EXISTS cloud_alert_v02_signals CASCADE");
     await pool.end();
   });
 
@@ -39,7 +39,7 @@ test("Cloud Alert settlement schema, audit chain and append-only guards work on 
   const sampleMinute = Math.floor(Date.now() / 60000) * 60000;
   const baselineAt = new Date(sampleMinute - 6.5 * 60000).toISOString();
   await pool.query(
-    `INSERT INTO cloud_alert_sot_snapshots(match_id,period,sampled_at,home_sot,away_sot)
+    `INSERT INTO cloud_alert_v02_sot_snapshots(match_id,period,sampled_at,home_sot,away_sot)
      VALUES($1,'1H',$2,2,1)`,
     ["r6-valid-" + suffix, baselineAt]
   );
@@ -53,7 +53,7 @@ test("Cloud Alert settlement schema, audit chain and append-only guards work on 
   // even when the six-minute baseline is not available.
   const baseline10At = new Date(sampleMinute - 10 * 60000).toISOString();
   await pool.query(
-    `INSERT INTO cloud_alert_sot_snapshots(match_id,period,sampled_at,home_sot,away_sot)
+    `INSERT INTO cloud_alert_v02_sot_snapshots(match_id,period,sampled_at,home_sot,away_sot)
      VALUES($1,'1H',$2,2,1)`,
     ["r10-valid-" + suffix, baseline10At]
   );
@@ -65,7 +65,7 @@ test("Cloud Alert settlement schema, audit chain and append-only guards work on 
   assert.equal(r10.recentSot10, 4);
 
   await pool.query(
-    `INSERT INTO cloud_alert_sot_snapshots(match_id,period,sampled_at,home_sot,away_sot)
+    `INSERT INTO cloud_alert_v02_sot_snapshots(match_id,period,sampled_at,home_sot,away_sot)
      VALUES($1,'1H',$2,5,4)`,
     ["r6-regression-" + suffix, baselineAt]
   );
@@ -93,14 +93,14 @@ test("Cloud Alert settlement schema, audit chain and append-only guards work on 
   assert.equal(history.signals[0].recent_sot6, 1);
   assert.equal(history.signals[0].recent_sot10, 2);
   await assert.rejects(
-    pool.query("UPDATE cloud_alert_signals SET home_sot=99 WHERE signal_id=$1", [signalId]),
+    pool.query("UPDATE cloud_alert_v02_signals SET home_sot=99 WHERE signal_id=$1", [signalId]),
     /immutable/
   );
   await assert.rejects(
-    pool.query("DELETE FROM cloud_alert_signals WHERE signal_id=$1", [signalId]),
+    pool.query("DELETE FROM cloud_alert_v02_signals WHERE signal_id=$1", [signalId]),
     /immutable/
   );
-  await assert.rejects(pool.query("TRUNCATE cloud_alert_signals CASCADE"), /immutable|append-only/);
+  await assert.rejects(pool.query("TRUNCATE cloud_alert_v02_signals CASCADE"), /immutable|append-only/);
 
   const base = {
     signalId, targetPeriod: "HT", provider: "ESPN", fixtureId,
@@ -120,10 +120,10 @@ test("Cloud Alert settlement schema, audit chain and append-only guards work on 
   assert.equal(duplicate.duplicate, true);
 
   await assert.rejects(
-    pool.query("UPDATE cloud_alert_settlement_events SET reason='tampered' WHERE event_id=$1", [first.eventId]),
+    pool.query("UPDATE cloud_alert_v02_settlement_events SET reason='tampered' WHERE event_id=$1", [first.eventId]),
     /append-only/
   );
-  await assert.rejects(pool.query("TRUNCATE cloud_alert_settlement_events"), /append-only/);
+  await assert.rejects(pool.query("TRUNCATE cloud_alert_v02_settlement_events"), /append-only/);
 
   const disputed = await settlement.appendEvent({
     ...base, state: "disputed", reason: "=CMD()"
@@ -189,13 +189,13 @@ test("Cloud Alert settlement schema, audit chain and append-only guards work on 
   const backoff = await retryRuntime.processCandidate(retryCandidate);
   assert.equal(backoff.reason, "push_retry_backoff");
   await pool.query(
-    "UPDATE cloud_alert_pushes SET created_at=NOW()-INTERVAL '6 minutes' WHERE match_id=$1 AND status='failed'",
+    "UPDATE cloud_alert_v02_pushes SET created_at=NOW()-INTERVAL '6 minutes' WHERE match_id=$1 AND status='failed'",
     [retryFixture]
   );
   const retried = await retryRuntime.processCandidate(retryCandidate);
   assert.equal(retried.pushed, true);
   const attempts = await pool.query(
-    "SELECT attempt_count,status FROM cloud_alert_pushes WHERE match_id=$1 ORDER BY attempt_count ASC",
+    "SELECT attempt_count,status FROM cloud_alert_v02_pushes WHERE match_id=$1 ORDER BY attempt_count ASC",
     [retryFixture]
   );
   assert.deepEqual(attempts.rows.map(row => [row.attempt_count, row.status]), [[1, "failed"], [2, "accepted"]]);
