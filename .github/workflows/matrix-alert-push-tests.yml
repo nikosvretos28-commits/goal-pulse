@@ -11,6 +11,8 @@ on:
       - "pitchapi-fixture-match.test.js"
       - "matrix-alert-test-push.js"
       - "matrix-alert-test-push.test.js"
+      - "daily-request-budget.js"
+      - "daily-request-budget.test.js"
       - ".github/workflows/matrix-alert-push-tests.yml"
   workflow_dispatch:
 
@@ -29,4 +31,4 @@ jobs:
       - name: Check server syntax
         run: node --check server.js
       - name: Run focused live-stat and Matrix Alert tests
-        run: node --test sportscore-sot.test.js pitchapi-fixture-match.test.js matrix-alert-test-push.test.js
+        run: node --test sportscore-sot.test.js pitchapi-fixture-match.test.js matrix-alert-test-push.test.js daily-request-budget.test.js
