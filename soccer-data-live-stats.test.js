@@ -6,7 +6,8 @@ const {
   normalizeSoccerDataTeamName,
   extractSoccerDataLiveStats,
   applySoccerDataLiveStats,
-  shouldRefreshSoccerDataStatsCache
+  shouldRefreshSoccerDataStatsCache,
+  selectNextSoccerDataFixture
 } = require("./soccer-data-live-stats");
 
 test("normalizes accents and common club suffixes", () => {
@@ -81,4 +82,13 @@ test("retries missing or empty stats after the cache freshness window", () => {
   assert.equal(shouldRefreshSoccerDataStatsCache({
     at: 500, stats: { home: { possession: 55 }, away: {} }
   }, 500 + ttl, ttl), true);
+});
+
+test("rotates eligible fixtures fairly after an empty or incomplete provider response", () => {
+  const items = ["101", "102", "103"].map(id => ({ fixture: { id } }));
+  assert.equal(selectNextSoccerDataFixture(items, "").fixture.id, "101");
+  assert.equal(selectNextSoccerDataFixture(items, "101").fixture.id, "102");
+  assert.equal(selectNextSoccerDataFixture(items, "102").fixture.id, "103");
+  assert.equal(selectNextSoccerDataFixture(items, "103").fixture.id, "101");
+  assert.equal(selectNextSoccerDataFixture([], "103"), null);
 });
