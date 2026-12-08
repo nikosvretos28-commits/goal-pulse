@@ -3018,7 +3018,7 @@ header {
   <span class="pulse-status" id="matrixAlertPushStatus">ΑΥΤΟΝΟΜΟ · LIVE PUSH</span>
  </div>
  <div class="notification-optin-row">
-  <button type="button" class="login" id="refreshCloudAlertHistory">↻ ΑΝΑΝΕΩΣΗ MATRIX ALERT</button>
+  <button type="button" class="login" id="refreshMatrixAlertHistory">↻ ΑΝΑΝΕΩΣΗ MATRIX ALERT</button>
   <span class="subtle" id="matrixAlertPushMessage" role="status" aria-live="polite">Το Matrix Alert αξιολογεί ανεξάρτητα τα live δεδομένα και στέλνει push όταν πληρούνται τα εγκεκριμένα κριτήρια.</span>
  </div>
  <div id="matrixAlertHistory" aria-live="polite"><div class="top-ai-alert-empty">Φόρτωση ιστορικού Matrix Alert…</div></div>
@@ -3285,7 +3285,7 @@ async function loadMatrixAlertHistory(){
  }
 }
 document.getElementById('enableCloudAlertPush')?.addEventListener('click',()=>enableGoalPulsePush(['matrixAlertPushMessage']));
-document.getElementById('refreshCloudAlertHistory')?.addEventListener('click',loadMatrixAlertHistory);
+document.getElementById('refreshMatrixAlertHistory')?.addEventListener('click',loadMatrixAlertHistory);
 async function loadCloudAlertHistory(){
  const root=document.getElementById('cloudAlertHistory');if(!root)return;
  root.innerHTML='<div class="top-ai-alert-empty">Ανάκτηση ιστορικού Cloud Alert…</div>';
