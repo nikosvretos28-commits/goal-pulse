@@ -35,6 +35,15 @@ const STAT_FIELDS = Object.freeze({
   finalThirdEntries: ["final_third_entries"]
 });
 
+function selectNextSoccerDataFixture(items, lastFixtureId = "") {
+  const sorted = (Array.isArray(items) ? items : []).slice().sort((a, b) =>
+    String(a?.fixture?.id ?? "").localeCompare(String(b?.fixture?.id ?? ""))
+  );
+  return sorted.find(item =>
+    String(item?.fixture?.id ?? "").localeCompare(String(lastFixtureId)) > 0
+  ) || sorted[0] || null;
+}
+
 function shouldRefreshSoccerDataStatsCache(entry, now, ttlMs) {
   const hasValues = Boolean(entry?.stats) &&
     (Object.keys(entry.stats.home || {}).length > 0 || Object.keys(entry.stats.away || {}).length > 0);
@@ -119,5 +128,6 @@ module.exports = {
   normalizeSoccerDataTeamName,
   extractSoccerDataLiveStats,
   applySoccerDataLiveStats,
-  shouldRefreshSoccerDataStatsCache
+  shouldRefreshSoccerDataStatsCache,
+  selectNextSoccerDataFixture
 };
