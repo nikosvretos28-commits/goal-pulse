@@ -14,6 +14,7 @@ const { getPeriodSettlementScore, parseOverLine, gradeOverMarket, canSettleOverW
 const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = require("./manual-settlement");
 const { normalizeLiveMinute } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
+const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDataTeamName } = require("./soccer-data-live-stats");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
 const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, sortSportScoreRefreshCandidates, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
 const { findPitchApiFixtureCandidates, normalizePitchApiTeamName, getPitchApiFixtureOrientation, findPitchApiLeagueCandidates } = require("./pitchapi-fixture-match");
@@ -55,6 +56,10 @@ const PRE_MATCH_OVER_LINES = Object.freeze(["0.5","1.5","2.5","3.5","4.5","5.5",
 // Free-plan guardrail: one fixture-list request per 10 minutes and at most one
 // per-fixture stats request globally every 5 minutes (~432 requests/day at most).
 const SPORTAPI_API_KEY = process.env.SPORTAPI_API_KEY || "";
+const soccerDataFixtureCatalog = { at: 0, date: "", rows: [] };
+const soccerDataFixtureStatsCache = new Map();
+let soccerDataLastStatsRequestAt = 0;
+let soccerDataBudget = { day: "", requests: 0 };
 const sportApiDateFixturesCache = new Map();
 const sportApiFixtureStatsCache = new Map();
 const sportApiIsraelLeagueFixturesCache = new Map();
@@ -8350,6 +8355,99 @@ const server = http.createServer(async (req, res) => {
       // No cursor rotation: each scan recomputes SOT priority and oldest-request age.
       console.log("[PitchAPI SportScore fallback audit]", JSON.stringify(pitchSportScoreFallbackDiagnostics));
       console.log("[SportScore PitchAPI reverse fallback audit]", JSON.stringify(pitchApiSportScoreFallbackDiagnostics));
+      // Soccer Data is an opt-in supplemental canary. Its free plan is limited to
+      // 50 requests/day; this conservative schedule targets <=16/day (4 catalog
+      // refreshes + 12 stats calls). It is disabled unless explicitly enabled.
+      if (process.env.SOCCER_DATA_CANARY_ENABLED === "true" && process.env.SOCCER_DATA_API_KEY && matches.length) {
+        const now = Date.now();
+        const liveDate = date.slice(0, 4) + "-" + date.slice(4, 6) + "-" + date.slice(6, 8);
+        const utcDay = new Date(now).toISOString().slice(0, 10);
+        if (soccerDataBudget.day !== utcDay) soccerDataBudget = { day: utcDay, requests: 0 };
+        const budgetLimit = 40;
+        const budgetAvailable = () => soccerDataBudget.requests < budgetLimit;
+        if (soccerDataFixtureCatalog.date !== liveDate || now - soccerDataFixtureCatalog.at >= 6 * 60 * 60 * 1000) {
+          if (budgetAvailable()) {
+            soccerDataBudget.requests++;
+            try {
+              const query = new URLSearchParams({ date_from: liveDate, date_to: liveDate, per_page: "100" });
+              const response = await fetch("https://api.soccer-data.co/v1/matches?" + query.toString(), {
+                headers: { "Accept": "application/json", "X-Api-Key": process.env.SOCCER_DATA_API_KEY },
+                signal: AbortSignal.timeout(10000)
+              });
+              if (response.ok) {
+                const payload = await response.json();
+                soccerDataFixtureCatalog = { at: now, date: liveDate, rows: extractFixtureArray(payload) };
+              } else {
+                soccerDataFixtureCatalog = { at: now, date: liveDate, rows: [] };
+                console.warn("[SoccerData canary] fixture catalog unavailable:", JSON.stringify({ status: response.status }));
+              }
+            } catch (error) {
+              soccerDataFixtureCatalog = { at: now, date: liveDate, rows: [] };
+              console.warn("[SoccerData canary] fixture catalog failed:", error.message || "request failed");
+            }
+          }
+        }
+        const normalize = normalizeSoccerDataTeamName;
+        const fixtureByPair = new Map();
+        for (const fixture of soccerDataFixtureCatalog.rows || []) {
+          const home = normalize(fixture.home_team?.name || fixture.home_team || fixture.home?.name || fixture.home);
+          const away = normalize(fixture.away_team?.name || fixture.away_team || fixture.away?.name || fixture.away);
+          if (home && away && fixture.id) {
+            fixtureByPair.set(home + "|" + away, fixture);
+            fixtureByPair.set(away + "|" + home, fixture);
+          }
+        }
+        const matched = matches.map(match => {
+          const home = normalize(match.home);
+          const away = normalize(match.away);
+          return { match, fixture: fixtureByPair.get(home + "|" + away) || null };
+        }).filter(item => item.fixture);
+        for (const item of matched) {
+          const cached = soccerDataFixtureStatsCache.get(String(item.fixture.id));
+          if (cached?.stats) applySoccerDataLiveStats(item.match, item.fixture, cached.stats);
+        }
+        const candidate = matched
+          .filter(item => (item.match.teams || []).slice(0, 2).some(team => team.shotsOnTarget == null))
+          .filter(item => !soccerDataFixtureStatsCache.has(String(item.fixture.id)))
+          .sort((a, b) => String(a.fixture.id).localeCompare(String(b.fixture.id)))[0] || null;
+        if (candidate && budgetAvailable() && now - soccerDataLastStatsRequestAt >= 2 * 60 * 60 * 1000) {
+          soccerDataLastStatsRequestAt = now;
+          soccerDataBudget.requests++;
+          const fixtureId = String(candidate.fixture.id);
+          try {
+            const response = await fetch("https://api.soccer-data.co/v1/matches/" + encodeURIComponent(fixtureId) + "/live-stats", {
+              headers: { "Accept": "application/json", "X-Api-Key": process.env.SOCCER_DATA_API_KEY },
+              signal: AbortSignal.timeout(10000)
+            });
+            if (response.ok) {
+              const payload = await response.json();
+              const stats = extractSoccerDataLiveStats(payload);
+              soccerDataFixtureStatsCache.set(fixtureId, { at: now, stats });
+              const supplied = applySoccerDataLiveStats(candidate.match, candidate.fixture, stats);
+              console.log("[SoccerData canary] live stats response:", JSON.stringify({
+                fixtureId, home: candidate.match.home, away: candidate.match.away,
+                suppliedFields: supplied.suppliedFields, suppliedSot: supplied.suppliedSot,
+                elapsedMinutes: stats?.elapsedMinutes ?? null,
+                dailyRequests: soccerDataBudget.requests
+              }));
+            } else {
+              soccerDataFixtureStatsCache.set(fixtureId, { at: now, stats: null });
+              console.warn("[SoccerData canary] live stats unavailable:", JSON.stringify({ fixtureId, status: response.status, dailyRequests: soccerDataBudget.requests }));
+            }
+          } catch (error) {
+            soccerDataFixtureStatsCache.set(fixtureId, { at: now, stats: null });
+            console.warn("[SoccerData canary] live stats request failed:", JSON.stringify({ fixtureId, error: error.message || "request failed" }));
+          }
+        }
+        console.log("[SoccerData canary] cycle diagnostic:", JSON.stringify({
+          keyConfigured: true, catalogFixtures: soccerDataFixtureCatalog.rows.length,
+          matchedFixtures: matched.length, statsCached: soccerDataFixtureStatsCache.size,
+          candidate: candidate ? { home: candidate.match.home, away: candidate.match.away } : null,
+          dailyRequests: soccerDataBudget.requests, dailyLimit: budgetLimit
+        }));
+      } else if (process.env.SOCCER_DATA_CANARY_ENABLED === "true" && !process.env.SOCCER_DATA_API_KEY) {
+        console.warn("[SoccerData canary] enabled but SOCCER_DATA_API_KEY is missing");
+      }
       // SportAPI canary: supplement only missing cumulative match statistics.
       // It deliberately does not replace the scoreboard/clock and does not change
       // rolling-window, AI Alert, HI Activity, VIP, or settlement protocol logic.
