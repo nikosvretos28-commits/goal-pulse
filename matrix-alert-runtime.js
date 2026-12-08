@@ -375,7 +375,7 @@ function createMatrixAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
           (snapshot.minute == null ? "" : " · " + snapshot.minute + "′") +
           " · SOT " + homeSot + "–" + awaySot + " · Matrix " + (snapshot.matrixScore ?? "—") + "/100" +
           " · " + snapshot.league + " · " + snapshot.country,
-        tag: "goalmatrix-cloud-" + snapshot.matchId + "-" + period + "-" + slot,
+        tag: "goalmatrix-matrix-" + snapshot.matchId + "-" + period + "-" + slot,
         url: "/#matrixAlertPanel",
         matrixAlert: true,
         eventId: snapshot.matchId,
