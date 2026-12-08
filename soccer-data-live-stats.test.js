@@ -7,7 +7,8 @@ const {
   extractSoccerDataLiveStats,
   applySoccerDataLiveStats,
   hasMissingSoccerDataStats,
-  shouldRefreshSoccerDataStatsCache
+  shouldRefreshSoccerDataStatsCache,
+  selectNextSoccerDataFixture
 } = require("./soccer-data-live-stats");
 
 test("normalizes accents and common club suffixes", () => {
