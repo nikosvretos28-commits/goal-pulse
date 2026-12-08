@@ -14,7 +14,7 @@ const { getPeriodSettlementScore, parseOverLine, gradeOverMarket, canSettleOverW
 const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = require("./manual-settlement");
 const { normalizeLiveMinute } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
-const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDataTeamName, shouldRefreshSoccerDataStatsCache } = require("./soccer-data-live-stats");
+const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDataTeamName, hasMissingSoccerDataStats, shouldRefreshSoccerDataStatsCache } = require("./soccer-data-live-stats");
 const { createDailyRequestBudget } = require("./daily-request-budget");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
 const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, sortSportScoreRefreshCandidates, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
@@ -8421,7 +8421,7 @@ const server = http.createServer(async (req, res) => {
           if (cached?.stats) applySoccerDataLiveStats(item.match, item.fixture, cached.stats);
         }
         const candidate = matched
-          .filter(item => (item.match.teams || []).slice(0, 2).some(team => team.shotsOnTarget == null))
+          .filter(item => hasMissingSoccerDataStats(item.match))
           .filter(item => shouldRefreshSoccerDataStatsCache(
             soccerDataFixtureStatsCache.get(String(item.fixture.id)), now, SOCCER_DATA_STATS_CACHE_MS
           ))
