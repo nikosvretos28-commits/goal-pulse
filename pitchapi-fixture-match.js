@@ -59,7 +59,7 @@ function findPitchApiFixtureCandidates(fixtures, {
 
 
 function normalizePitchApiLeagueName(value) {
-  return String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+  return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
 }
 
