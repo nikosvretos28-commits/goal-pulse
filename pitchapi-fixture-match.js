@@ -57,8 +57,57 @@ function findPitchApiFixtureCandidates(fixtures, {
   });
 }
 
+
+function normalizePitchApiLeagueName(value) {
+  return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function normalizePitchApiCountryName(value) {
+  return normalizePitchApiLeagueName(value);
+}
+
+function findPitchApiLeagueCandidates(leagues, { name, country } = {}) {
+  const expectedName = normalizePitchApiLeagueName(name);
+  const expectedCountry = normalizePitchApiCountryName(country);
+  if (!expectedName || !Array.isArray(leagues)) return [];
+  const nameMatches = leagues.filter(league =>
+    normalizePitchApiLeagueName(league?.name) === expectedName
+  );
+  if (!expectedCountry) return nameMatches;
+  const countryAliases = {
+    england:["eng","gb","gbr","uk"], scotland:["sco","gb","gbr","uk"],
+    spain:["esp"], italy:["ita"], germany:["deu","ger","de"],
+    france:["fra"], portugal:["prt","por","pt"], netherlands:["nld","ned","nl"], greece:["grc","gre","gr"],
+    greece:["grc","gre","gr"], turkey:["tur"], egypt:["egy"], brazil:["bra"],
+    argentina:["arg"], usa:["usa"], "united states":["usa"],
+    mexico:["mex"], australia:["aus"], belgium:["bel"], austria:["aut"],
+    switzerland:["che","sui","ch"], denmark:["dnk","den","dk"],
+    norway:["nor"], sweden:["swe"], poland:["pol"], japan:["jpn"],
+    "south korea":["kor"], "saudi arabia":["sau"], "south africa":["zaf","rsa"], iran:["irn","ir"],
+    iraq:["irq","iq"], ukraine:["ukr","ua"], international:["int"]
+  };
+  const expectedCodes = new Set(countryAliases[expectedCountry] || []);
+  return nameMatches.filter(league => {
+    const rawCountry = league?.country;
+    const countryValues = [
+      typeof rawCountry === "string" ? rawCountry : rawCountry?.name,
+      rawCountry?.code,
+      league?.country_name,
+      league?.country_code
+    ].filter(Boolean);
+    return countryValues.some(value => {
+      const normalized = normalizePitchApiCountryName(value);
+      return normalized === expectedCountry || expectedCodes.has(normalized);
+    });
+  });
+}
+
 module.exports = {
   normalizePitchApiTeamName,
+  normalizePitchApiLeagueName,
+  normalizePitchApiCountryName,
+  findPitchApiLeagueCandidates,
   parsePitchApiKickoff,
   getPitchApiFixtureOrientation,
   findPitchApiFixtureCandidates
