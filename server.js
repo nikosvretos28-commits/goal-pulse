@@ -61,7 +61,7 @@ const SPORTAPI_API_KEY = process.env.SPORTAPI_API_KEY || "";
 // Soccer Data free-tier canary: 40/day hard cap. Refresh the live-only
 // catalogue every two hours (12/day), leaving up to 28 stats calls/day.
 const SOCCER_DATA_DAILY_REQUEST_LIMIT = 40;
-// API-Football free plan: keep a conservative 35/day ceiling (65-call safety margin).
+// API-Football free plan: keep an 80/day ceiling (20-call safety margin).
 const API_FOOTBALL_STATS_DAILY_REQUEST_LIMIT = 80;
 const API_FOOTBALL_STATS_CATALOG_REFRESH_MS = 30 * 60 * 1000;
 const API_FOOTBALL_STATS_CACHE_MS = 3 * 60 * 1000;
@@ -8574,7 +8574,7 @@ const server = http.createServer(async (req, res) => {
               });
               if (response.ok) {
                 const payload = await response.json();
-                const stats = extractApiFootballFixtureStats(payload);
+                const stats = extractApiFootballFixtureStats(payload, candidate.fixture);
                 if (stats) {
                   apiFootballLiveStatsCache.set(fixtureId, { at: now, stats });
                   const supplied = applyApiFootballFixtureStats(candidate.match, candidate.fixture, stats);
