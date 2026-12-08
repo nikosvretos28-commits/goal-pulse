@@ -57,10 +57,15 @@ const PRE_MATCH_OVER_LINES = Object.freeze(["0.5","1.5","2.5","3.5","4.5","5.5",
 // Free-plan guardrail: one fixture-list request per 10 minutes and at most one
 // per-fixture stats request globally every 5 minutes (~432 requests/day at most).
 const SPORTAPI_API_KEY = process.env.SPORTAPI_API_KEY || "";
+// Soccer Data free-tier canary: 40/day hard cap, with four catalog refreshes
+// and at most 36 live-stat calls spread across a 12-hour match window.
+const SOCCER_DATA_DAILY_REQUEST_LIMIT = 40;
+const SOCCER_DATA_CATALOG_REFRESH_MS = 6 * 60 * 60 * 1000;
+const SOCCER_DATA_STATS_REQUEST_GAP_MS = 20 * 60 * 1000;
+const SOCCER_DATA_STATS_CACHE_MS = 10 * 60 * 1000;
 let soccerDataFixtureCatalog = { at: 0, date: "", rows: [] };
 const soccerDataFixtureStatsCache = new Map();
 let soccerDataLastStatsRequestAt = 0;
-const SOCCER_DATA_STATS_CACHE_MS = 10 * 60 * 1000;
 let soccerDataBudget = { day: "", requests: 0 };
 const sportApiDateFixturesCache = new Map();
 const sportApiFixtureStatsCache = new Map();
@@ -1460,7 +1465,9 @@ const analyticsPool = poolConnectionString && Pool ? new Pool({
   connectionTimeoutMillis: 5000
 }) : null;
 // Durable PostgreSQL quota: fail closed if storage is unavailable; shared across restarts/instances.
-const soccerDataRequestBudget = createDailyRequestBudget({ pool: analyticsPool, provider: "soccer-data", limit: 40 });
+const soccerDataRequestBudget = createDailyRequestBudget({
+  pool: analyticsPool, provider: "soccer-data", limit: SOCCER_DATA_DAILY_REQUEST_LIMIT
+});
 // Keep Cloud Alert persistence isolated from the shared analytics pool.
 // This prevents unrelated history/analytics queries from starving live alert
 // reconciliation and push-state transactions.
@@ -8360,15 +8367,15 @@ const server = http.createServer(async (req, res) => {
       console.log("[PitchAPI SportScore fallback audit]", JSON.stringify(pitchSportScoreFallbackDiagnostics));
       console.log("[SportScore PitchAPI reverse fallback audit]", JSON.stringify(pitchApiSportScoreFallbackDiagnostics));
       // Soccer Data is an opt-in supplemental canary. Its free plan is limited to
-      // 50 requests/day; this conservative schedule targets <=16/day (4 catalog
-      // refreshes + 12 stats calls). It is disabled unless explicitly enabled.
+      // 50 requests/day; the durable 40/day guard leaves a 10-request safety
+      // margin (up to 4 catalog + 36 stats calls). It is disabled unless enabled.
       if (process.env.SOCCER_DATA_CANARY_ENABLED === "true" && process.env.SOCCER_DATA_API_KEY && matches.length) {
         const now = Date.now();
         const liveDate = date.slice(0, 4) + "-" + date.slice(4, 6) + "-" + date.slice(6, 8);
         const utcDay = new Date(now).toISOString().slice(0, 10);
         if (soccerDataBudget.day !== utcDay) soccerDataBudget = { day: utcDay, requests: 0 };
-        const budgetLimit = 40;
-        if (soccerDataFixtureCatalog.date !== liveDate || now - soccerDataFixtureCatalog.at >= 6 * 60 * 60 * 1000) {
+        const budgetLimit = SOCCER_DATA_DAILY_REQUEST_LIMIT;
+        if (soccerDataFixtureCatalog.date !== liveDate || now - soccerDataFixtureCatalog.at >= SOCCER_DATA_CATALOG_REFRESH_MS) {
           const catalogQuota = await soccerDataRequestBudget.consume({ day: utcDay });
           soccerDataBudget = { day: utcDay, requests: catalogQuota.used ?? soccerDataBudget.requests };
           if (catalogQuota.allowed) {
@@ -8419,7 +8426,7 @@ const server = http.createServer(async (req, res) => {
             soccerDataFixtureStatsCache.get(String(item.fixture.id)), now, SOCCER_DATA_STATS_CACHE_MS
           ))
           .sort((a, b) => String(a.fixture.id).localeCompare(String(b.fixture.id)))[0] || null;
-        if (candidate && now - soccerDataLastStatsRequestAt >= 2 * 60 * 60 * 1000) {
+        if (candidate && now - soccerDataLastStatsRequestAt >= SOCCER_DATA_STATS_REQUEST_GAP_MS) {
           const statsQuota = await soccerDataRequestBudget.consume({ day: utcDay });
           soccerDataBudget = { day: utcDay, requests: statsQuota.used ?? soccerDataBudget.requests };
           if (statsQuota.allowed) {
