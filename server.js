@@ -2319,6 +2319,43 @@ async function pitchGet(apiPath, ttlMs = CACHE_TTL_MS) {
 }
 
 
+
+/*
+ * PitchAPI's date catalogue is intentionally not assumed to cover every
+ * SportScore live fixture. When an exact team-pair match is absent, resolve
+ * the competition through PitchAPI's authoritative league catalogue and
+ * inspect only that league's current-season fixtures.
+ */
+const pitchApiLeagueCatalogueCache = { at: 0, leagues: null };
+const PITCH_API_LEAGUE_CATALOGUE_TTL_MS = 24 * 60 * 60 * 1000;
+const PITCH_API_LEAGUE_MATCHES_TTL_MS = 10 * 60 * 1000;
+
+async function getPitchApiLeagueFixtureRows(leagueName, countryName) {
+  if (!leagueName) return { rows: [], reason: "missingLeague" };
+  let leagues = pitchApiLeagueCatalogueCache.leagues;
+  if (!leagues || Date.now() - pitchApiLeagueCatalogueCache.at >= PITCH_API_LEAGUE_CATALOGUE_TTL_MS) {
+    const catalogue = await pitchGet("/v1/leagues", PITCH_API_LEAGUE_CATALOGUE_TTL_MS);
+    const freshLeagues = Array.isArray(catalogue?.data?.leagues) ? catalogue.data.leagues : [];
+    if (!freshLeagues.length) return { rows: [], reason: "emptyLeagueCatalogue" };
+    pitchApiLeagueCatalogueCache.leagues = freshLeagues;
+    pitchApiLeagueCatalogueCache.at = Date.now();
+    leagues = freshLeagues;
+  }
+  const matches = findPitchApiLeagueCandidates(leagues, { name: leagueName, country: countryName });
+  if (matches.length !== 1) {
+    return { rows: [], reason: matches.length ? "ambiguousLeague" : "leagueNotCovered", leagueCandidates: matches.length };
+  }
+  const leagueId = String(matches[0]?.id || "");
+  if (!/^l_[A-Za-z0-9]{6}$/.test(leagueId)) return { rows: [], reason: "invalidLeagueId" };
+  const payload = await pitchGet("/v1/leagues/" + encodeURIComponent(leagueId) + "/matches?status=all", PITCH_API_LEAGUE_MATCHES_TTL_MS);
+  return {
+    rows: Array.isArray(payload?.data?.matches) ? payload.data.matches : [],
+    reason: "leagueLookup",
+    leagueId,
+    leagueName: String(matches[0]?.name || leagueName)
+  };
+}
+
 const ODDS_PAPI_BASE = "https://api.oddspapi.io/v4";
 // Accept common existing Render secret names, while keeping OddsPapi authentication server-side.
 function getOddsPapiApiKey() {
@@ -7469,18 +7506,34 @@ const server = http.createServer(async (req, res) => {
                     ? String(date).slice(0,4) + "-" + String(date).slice(4,6) + "-" + String(date).slice(6,8)
                     : new Date().toISOString().slice(0,10);
                   const pitchDay = await pitchGet("/v1/date/" + isoDate + "?status=all", 60000);
-                  const pitchRows = Array.isArray(pitchDay?.data?.matches) ? pitchDay.data.matches : [];
+                  let pitchRows = Array.isArray(pitchDay?.data?.matches) ? pitchDay.data.matches : [];
                   const homeKey = normalizePitchApiTeamName(homeName);
                   const awayKey = normalizePitchApiTeamName(awayName);
                   const sportKickoff = Date.parse(event.date || "");
                   const sportLeagueName = event.leagueName || event.competitions?.[0]?.name || "";
-                  // Exact team identity + kickoff is the cross-provider match key here.
-                  // League labels and status vocabularies differ across providers; the
-                  // subsequent PitchAPI /live response must independently confirm live=true
-                  // and freshness <=60s before any statistic is accepted.
-                  const candidates = findPitchApiFixtureCandidates(pitchRows, {
+                  const sportCountryName = event.countryName || event.country?.name || event.country ||
+                    event.competitions?.[0]?.country?.name || event.competitions?.[0]?.country || "";
+                  // First use the inexpensive UTC-date catalogue. If it does not
+                  // contain this exact fixture, resolve only the exact competition
+                  // and country from PitchAPI's league catalogue.
+                  let candidates = findPitchApiFixtureCandidates(pitchRows, {
                     homeName, awayName, kickoff: sportKickoff, maxKickoffDeltaMs: 8 * 60 * 60 * 1000
                   });
+                  let catalogueSource = "date";
+                  let leagueLookupReason = "";
+                  if (candidates.length === 0 && sportLeagueName) {
+                    const leagueResult = await getPitchApiLeagueFixtureRows(sportLeagueName, sportCountryName);
+                    leagueLookupReason = leagueResult.reason || "";
+                    if (leagueResult.rows.length) {
+                      pitchRows = leagueResult.rows;
+                      candidates = findPitchApiFixtureCandidates(pitchRows, {
+                        homeName, awayName, kickoff: sportKickoff, maxKickoffDeltaMs: 8 * 60 * 60 * 1000
+                      });
+                      catalogueSource = "league";
+                    }
+                  }
+                  // The subsequent PitchAPI /live response must independently
+                  // confirm live=true and freshness <=60s before any stat is accepted.
                   // Diagnostics only: why a fixture did not reach the PitchAPI live fetch.
                   {
                     const unmatchedReason = candidates.length === 0 ? "noCandidate"
@@ -7491,7 +7544,7 @@ const server = http.createServer(async (req, res) => {
                       if (pitchApiSportScoreFallbackDiagnostics.unmatchedSamples.length < 10) {
                         const sample = {
                           home: String(homeName).slice(0, 40), away: String(awayName).slice(0, 40),
-                          reason: unmatchedReason, candidates: candidates.length
+                          reason: unmatchedReason, candidates: candidates.length, catalogueSource, leagueLookupReason
                         };
                         if (unmatchedReason === "noCandidate") {
                           // Observability only: rank names from the already-loaded daily catalogue.
@@ -7536,7 +7589,7 @@ const server = http.createServer(async (req, res) => {
                           sample.nearestPitchCandidates = nearest;
                           console.info("[GoalMatrix PitchAPI noCandidate nearest]", JSON.stringify({
                             eventId, requested: { home: homeName, away: awayName },
-                            catalogueDate: isoDate, catalogueSize: pitchRows.length, nearest
+                            catalogueDate: isoDate, catalogueSource, leagueLookupReason, catalogueSize: pitchRows.length, nearest
                           }));
                         }
                         pitchApiSportScoreFallbackDiagnostics.unmatchedSamples.push(sample);
