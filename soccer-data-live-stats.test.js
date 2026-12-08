@@ -5,7 +5,8 @@ const assert = require("node:assert/strict");
 const {
   normalizeSoccerDataTeamName,
   extractSoccerDataLiveStats,
-  applySoccerDataLiveStats
+  applySoccerDataLiveStats,
+  shouldRefreshSoccerDataStatsCache
 } = require("./soccer-data-live-stats");
 
 test("normalizes accents and common club suffixes", () => {
@@ -67,4 +68,17 @@ test("does not apply stats to a non-matching fixture", () => {
   const fixture = { home_team: { name: "C" }, away_team: { name: "D" } };
   const stats = { home: { shotsOnTarget: 1 }, away: { shotsOnTarget: 2 } };
   assert.deepEqual(applySoccerDataLiveStats(match, fixture, stats), { suppliedFields: 0, suppliedSot: false });
+});
+
+test("retries missing or empty stats after the cache freshness window", () => {
+  const ttl = 10 * 60 * 1000;
+  assert.equal(shouldRefreshSoccerDataStatsCache(null, 1000, ttl), true);
+  assert.equal(shouldRefreshSoccerDataStatsCache({ at: 500, stats: null }, 1000, ttl), true);
+  assert.equal(shouldRefreshSoccerDataStatsCache({ at: 500, stats: { home: {}, away: {} } }, 1000, ttl), true);
+  assert.equal(shouldRefreshSoccerDataStatsCache({
+    at: 500, stats: { home: { possession: 55 }, away: {} }
+  }, 1000, ttl), false);
+  assert.equal(shouldRefreshSoccerDataStatsCache({
+    at: 500, stats: { home: { possession: 55 }, away: {} }
+  }, 500 + ttl, ttl), true);
 });
