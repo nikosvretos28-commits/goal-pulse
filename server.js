@@ -14,7 +14,7 @@ const { getPeriodSettlementScore, parseOverLine, gradeOverMarket, canSettleOverW
 const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = require("./manual-settlement");
 const { normalizeLiveMinute } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
-const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDataTeamName, hasMissingSoccerDataStats, shouldRefreshSoccerDataStatsCache } = require("./soccer-data-live-stats");
+const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDataTeamName, hasMissingSoccerDataStats, shouldRefreshSoccerDataStatsCache, selectNextSoccerDataFixture } = require("./soccer-data-live-stats");
 const { createDailyRequestBudget } = require("./daily-request-budget");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
 const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, sortSportScoreRefreshCandidates, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
@@ -57,12 +57,14 @@ const PRE_MATCH_OVER_LINES = Object.freeze(["0.5","1.5","2.5","3.5","4.5","5.5",
 // Free-plan guardrail: one fixture-list request per 10 minutes and at most one
 // per-fixture stats request globally every 5 minutes (~432 requests/day at most).
 const SPORTAPI_API_KEY = process.env.SPORTAPI_API_KEY || "";
-// Soccer Data free-tier canary: 40/day hard cap, with four catalog refreshes
-// and at most 36 live-stat calls spread across a 12-hour match window.
+// Soccer Data free-tier canary: 40/day hard cap. Refresh the live-only
+// catalogue every two hours (12/day), leaving up to 28 stats calls/day.
 const SOCCER_DATA_DAILY_REQUEST_LIMIT = 40;
-const SOCCER_DATA_CATALOG_REFRESH_MS = 6 * 60 * 60 * 1000;
+const SOCCER_DATA_CATALOG_REFRESH_MS = 2 * 60 * 60 * 1000;
+const SOCCER_DATA_CATALOG_EMPTY_RETRY_MS = 15 * 60 * 1000;
 const SOCCER_DATA_STATS_REQUEST_GAP_MS = 20 * 60 * 1000;
 const SOCCER_DATA_STATS_CACHE_MS = 10 * 60 * 1000;
+let soccerDataLastStatsFixtureId = "";
 let soccerDataFixtureCatalog = { at: 0, date: "", rows: [] };
 const soccerDataFixtureStatsCache = new Map();
 let soccerDataLastStatsRequestAt = 0;
@@ -8375,12 +8377,23 @@ const server = http.createServer(async (req, res) => {
         const utcDay = new Date(now).toISOString().slice(0, 10);
         if (soccerDataBudget.day !== utcDay) soccerDataBudget = { day: utcDay, requests: 0 };
         const budgetLimit = SOCCER_DATA_DAILY_REQUEST_LIMIT;
-        if (soccerDataFixtureCatalog.date !== liveDate || now - soccerDataFixtureCatalog.at >= SOCCER_DATA_CATALOG_REFRESH_MS) {
+        const catalogTtl = soccerDataFixtureCatalog.rows.length
+          ? SOCCER_DATA_CATALOG_REFRESH_MS
+          : SOCCER_DATA_CATALOG_EMPTY_RETRY_MS;
+        if (soccerDataFixtureCatalog.date !== liveDate || !soccerDataFixtureCatalog.at ||
+            now - soccerDataFixtureCatalog.at >= catalogTtl) {
           const catalogQuota = await soccerDataRequestBudget.consume({ day: utcDay });
           soccerDataBudget = { day: utcDay, requests: catalogQuota.used ?? soccerDataBudget.requests };
+          if (!catalogQuota.allowed) {
+            console.warn("[SoccerData canary] catalog request blocked by durable daily quota:", JSON.stringify({
+              reason: catalogQuota.reason, dailyRequests: catalogQuota.used, dailyLimit: budgetLimit
+            }));
+          }
           if (catalogQuota.allowed) {
             try {
-              const query = new URLSearchParams({ date_from: liveDate, date_to: liveDate, per_page: "100" });
+              // Ask for live fixtures directly; a date-wide page is dominated by
+              // scheduled/finished matches and can omit currently live fixtures.
+              const query = new URLSearchParams({ status: "live", per_page: "100" });
               const response = await fetch("https://api.soccer-data.co/v1/matches?" + query.toString(), {
                 headers: { "Accept": "application/json", "X-Api-Key": process.env.SOCCER_DATA_API_KEY },
                 signal: AbortSignal.timeout(10000)
@@ -8388,6 +8401,10 @@ const server = http.createServer(async (req, res) => {
               if (response.ok) {
                 const payload = await response.json();
                 soccerDataFixtureCatalog = { at: now, date: liveDate, rows: extractFixtureArray(payload) };
+                console.log("[SoccerData canary] live fixture catalogue:", JSON.stringify({
+                  status: response.status, fixtures: soccerDataFixtureCatalog.rows.length,
+                  total: payload?.meta?.total ?? null, pages: payload?.meta?.total_pages ?? null
+                }));
               } else {
                 soccerDataFixtureCatalog = { at: now, date: liveDate, rows: [] };
                 console.warn("[SoccerData canary] fixture catalog unavailable:", JSON.stringify({ status: response.status }));
@@ -8399,7 +8416,7 @@ const server = http.createServer(async (req, res) => {
           }
         }
         const normalize = normalizeSoccerDataTeamName;
-        const normalizeLabel = value => normalize(value).replace(/\\b(reserves?|u\\s?\\d{1,2}|women|youth)\\b/g, " ").replace(/\\s+/g, " ").trim();
+        const normalizeLabel = value => normalize(value).replace(/\b(reserves?|u\s?\d{1,2}|women|youth)\b/g, " ").replace(/\s+/g, " ").trim();
         const fixtureRows = soccerDataFixtureCatalog.rows || [];
         const matched = matches.map(match => {
           const home = normalize(match.home);
@@ -8407,12 +8424,13 @@ const server = http.createServer(async (req, res) => {
           const candidates = fixtureRows.filter(fixture => {
             const fixtureHome = normalize(fixture.home_team?.name || fixture.home_team || fixture.home?.name || fixture.home);
             const fixtureAway = normalize(fixture.away_team?.name || fixture.away_team || fixture.away?.name || fixture.away);
-            return fixture.id && ((fixtureHome === home && fixtureAway === away) || (fixtureHome === away && fixtureAway === home));
+            return fixture.id != null && ((fixtureHome === home && fixtureAway === away) || (fixtureHome === away && fixtureAway === home));
           });
           const matchCompetition = normalizeLabel(match.league);
           const scoped = candidates.filter(fixture => {
             const fixtureCompetition = normalizeLabel(fixture.competition?.name || fixture.competition_name || fixture.league?.name || fixture.league_name);
-            return !matchCompetition || !fixtureCompetition || matchCompetition === fixtureCompetition;
+            return !matchCompetition || !fixtureCompetition || matchCompetition === fixtureCompetition ||
+              matchCompetition.includes(fixtureCompetition) || fixtureCompetition.includes(matchCompetition);
           });
           return { match, fixture: scoped.length === 1 ? scoped[0] : null, ambiguous: scoped.length > 1 };
         }).filter(item => item.fixture);
@@ -8420,18 +8438,21 @@ const server = http.createServer(async (req, res) => {
           const cached = soccerDataFixtureStatsCache.get(String(item.fixture.id));
           if (cached?.stats) applySoccerDataLiveStats(item.match, item.fixture, cached.stats);
         }
-        const candidate = matched
+        const candidates = matched
           .filter(item => hasMissingSoccerDataStats(item.match))
           .filter(item => shouldRefreshSoccerDataStatsCache(
             soccerDataFixtureStatsCache.get(String(item.fixture.id)), now, SOCCER_DATA_STATS_CACHE_MS
           ))
-          .sort((a, b) => String(a.fixture.id).localeCompare(String(b.fixture.id)))[0] || null;
+          .sort((a, b) => String(a.fixture.id).localeCompare(String(b.fixture.id)));
+        // Rotate eligible fixtures so an empty response for one match cannot starve the rest.
+        const candidate = selectNextSoccerDataFixture(candidates, soccerDataLastStatsFixtureId);
         if (candidate && now - soccerDataLastStatsRequestAt >= SOCCER_DATA_STATS_REQUEST_GAP_MS) {
           const statsQuota = await soccerDataRequestBudget.consume({ day: utcDay });
           soccerDataBudget = { day: utcDay, requests: statsQuota.used ?? soccerDataBudget.requests };
           if (statsQuota.allowed) {
             soccerDataLastStatsRequestAt = now;
             const fixtureId = String(candidate.fixture.id);
+            soccerDataLastStatsFixtureId = fixtureId;
             try {
             const response = await fetch("https://api.soccer-data.co/v1/matches/" + encodeURIComponent(fixtureId) + "/live-stats", {
               headers: { "Accept": "application/json", "X-Api-Key": process.env.SOCCER_DATA_API_KEY },
