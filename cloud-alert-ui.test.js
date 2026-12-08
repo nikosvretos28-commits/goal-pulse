@@ -13,10 +13,10 @@ test("Matrix Alert dashboard script parses and includes its top button, history 
   assert.ok(start >= 0, "Cloud Alert dashboard renderer must exist");
   assert.ok(end > start, "Cloud Alert dashboard renderer must have a bounded source block");
   const source = html.slice(start, end);
-  assert.doesNotThrow(() => new vm.Script(source, { filename: "index.html:cloud-alert" }));
+  assert.doesNotThrow(() => new vm.Script(source, { filename: "index.html:matrix-alert" }));
   assert.match(html, /id="matrixAlertSettlementHistory"/);
-  assert.match(html, /\/api\/cloud-alert\/settlements\?limit=100/);
-  assert.match(html, /\/api\/cloud-alert\/settlements\/export\.csv/);
+  assert.match(html, /\/api\/matrix-alert\/settlements\?limit=100/);
+  assert.match(html, /\/api\/matrix-alert\/settlements\/export\.csv/);
   assert.match(html, /id="matrixAlertToggle"/);
   assert.match(html, /🧮 MATRIX ALERT/);
   assert.match(html, /MATRIX ALERT · LIVE SOT SIGNALS/);
