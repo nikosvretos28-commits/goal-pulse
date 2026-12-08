@@ -175,6 +175,7 @@ function createCloudAlertScanner({
           matchId,
           fixtureId: match.fixtureId || matchId,
           league: match.league || match.leagueName || "unknown",
+          country: match.country || match.countryName || "unknown",
           ruleVersion: "cloud-alert-v0.2",
           period,
           triggers: result.triggers,
