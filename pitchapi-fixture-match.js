@@ -75,6 +75,19 @@ function findPitchApiLeagueCandidates(leagues, { name, country } = {}) {
     normalizePitchApiLeagueName(league?.name) === expectedName
   );
   if (!expectedCountry) return nameMatches;
+  const countryAliases = {
+    england:["eng","gb","gbr","uk"], scotland:["sco","gb","gbr","uk"],
+    spain:["esp"], italy:["ita"], germany:["deu","ger","de"],
+    france:["fra"], portugal:["prt","por","pt"], netherlands:["nld","ned","nl"],
+    greece:["grc","gre","gr"], turkey:["tur"], brazil:["bra"],
+    argentina:["arg"], usa:["usa"], "united states":["usa"],
+    mexico:["mex"], australia:["aus"], belgium:["bel"], austria:["aut"],
+    switzerland:["che","sui","ch"], denmark:["dnk","den","dk"],
+    norway:["nor"], sweden:["swe"], poland:["pol"], japan:["jpn"],
+    "south korea":["kor"], "saudi arabia":["sau"], iran:["irn","ir"],
+    iraq:["irq","iq"], ukraine:["ukr","ua"], international:["int"]
+  };
+  const expectedCodes = new Set(countryAliases[expectedCountry] || []);
   return nameMatches.filter(league => {
     const rawCountry = league?.country;
     const countryValues = [
@@ -83,9 +96,10 @@ function findPitchApiLeagueCandidates(leagues, { name, country } = {}) {
       league?.country_name,
       league?.country_code
     ].filter(Boolean);
-    return countryValues.some(value =>
-      normalizePitchApiCountryName(value) === expectedCountry
-    );
+    return countryValues.some(value => {
+      const normalized = normalizePitchApiCountryName(value);
+      return normalized === expectedCountry || expectedCodes.has(normalized);
+    });
   });
 }
 
