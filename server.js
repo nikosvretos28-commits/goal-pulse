@@ -8370,7 +8370,7 @@ const server = http.createServer(async (req, res) => {
       console.log("[SportScore PitchAPI reverse fallback audit]", JSON.stringify(pitchApiSportScoreFallbackDiagnostics));
       // Soccer Data is an opt-in supplemental canary. Its free plan is limited to
       // 50 requests/day; the durable 40/day guard leaves a 10-request safety
-      // margin (up to 4 catalog + 36 stats calls). It is disabled unless enabled.
+      // margin (up to 12 catalogue + 28 stats calls at the configured cadence).
       if (process.env.SOCCER_DATA_CANARY_ENABLED === "true" && process.env.SOCCER_DATA_API_KEY && matches.length) {
         const now = Date.now();
         const liveDate = date.slice(0, 4) + "-" + date.slice(4, 6) + "-" + date.slice(6, 8);
