@@ -1098,7 +1098,7 @@ async function sendPushToSubscribers(payload) {
 const CLOUD_ALERT_SCANNER_ENABLED = process.env.CLOUD_ALERT_SCANNER_ENABLED !== "false";
 const CLOUD_ALERT_PUSH_ENABLED = process.env.CLOUD_ALERT_PUSH_ENABLED === "true";
 const MATRIX_ALERT_PUSH_ENABLED = process.env.MATRIX_ALERT_PUSH_ENABLED === "true" ||
-  process.env.CLOUD_ALERT_PUSH_ENABLED === "true"; // compatibility with the existing Matrix gate
+  (process.env.MATRIX_ALERT_PUSH_ENABLED == null && process.env.CLOUD_ALERT_PUSH_ENABLED === "true"); // legacy fallback only when the Matrix gate is unset
 const cloudAlertRuntime = createCloudAlertRuntime({ getPool: () => cloudAlertPool, sendPush: sendPushToSubscribers, pushEnabled: CLOUD_ALERT_PUSH_ENABLED });
 const cloudAlertSettlement = createCloudAlertSettlement({ getPool: () => cloudAlertPool, ensureSignalSchema: () => cloudAlertRuntime.ensureSchema() });
 const cloudAlertScanner = createCloudAlertScanner({
