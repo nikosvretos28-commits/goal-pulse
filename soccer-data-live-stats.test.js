@@ -7,7 +7,8 @@ const {
   extractSoccerDataLiveStats,
   applySoccerDataLiveStats,
   hasMissingSoccerDataStats,
-  shouldRefreshSoccerDataStatsCache
+  shouldRefreshSoccerDataStatsCache,
+  selectNextSoccerDataFixture
 } = require("./soccer-data-live-stats");
 
 test("normalizes accents and common club suffixes", () => {
@@ -104,4 +105,20 @@ test("does not request provider stats when every supported metric is already pre
     Object.fromEntries(fields.map(field => [field, 0]))
   );
   assert.equal(hasMissingSoccerDataStats({ teams }), false);
+});
+
+test("rotates eligible fixtures fairly after an empty or incomplete provider response", () => {
+  const items = ["101", "102", "103"].map(id => ({ fixture: { id } }));
+  assert.equal(selectNextSoccerDataFixture(items, "").fixture.id, "101");
+  assert.equal(selectNextSoccerDataFixture(items, "101").fixture.id, "102");
+  assert.equal(selectNextSoccerDataFixture(items, "102").fixture.id, "103");
+  assert.equal(selectNextSoccerDataFixture(items, "103").fixture.id, "101");
+  assert.equal(selectNextSoccerDataFixture([], "103"), null);
+});
+
+test("normalizes women suffixes even when provider omits a separating space", () => {
+  assert.equal(
+    normalizeSoccerDataTeamName("Altach/VorderlandWomen"),
+    normalizeSoccerDataTeamName("Altach/Vorderland Women")
+  );
 });
