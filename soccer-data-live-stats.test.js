@@ -92,3 +92,10 @@ test("rotates eligible fixtures fairly after an empty or incomplete provider res
   assert.equal(selectNextSoccerDataFixture(items, "103").fixture.id, "101");
   assert.equal(selectNextSoccerDataFixture([], "103"), null);
 });
+
+test("normalizes women suffixes even when provider omits a separating space", () => {
+  assert.equal(
+    normalizeSoccerDataTeamName("Altach/VorderlandWomen"),
+    normalizeSoccerDataTeamName("Altach/Vorderland Women")
+  );
+});
