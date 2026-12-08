@@ -35,6 +35,13 @@ const STAT_FIELDS = Object.freeze({
   finalThirdEntries: ["final_third_entries"]
 });
 
+function hasMissingSoccerDataStats(match) {
+  const teams = Array.isArray(match?.teams) ? match.teams.slice(0, 2) : [];
+  if (teams.length < 2) return true;
+  const fields = Object.keys(STAT_FIELDS);
+  return teams.some(team => fields.some(field => team?.[field] == null));
+}
+
 function shouldRefreshSoccerDataStatsCache(entry, now, ttlMs) {
   const hasValues = Boolean(entry?.stats) &&
     (Object.keys(entry.stats.home || {}).length > 0 || Object.keys(entry.stats.away || {}).length > 0);
@@ -119,5 +126,6 @@ module.exports = {
   normalizeSoccerDataTeamName,
   extractSoccerDataLiveStats,
   applySoccerDataLiveStats,
+  hasMissingSoccerDataStats,
   shouldRefreshSoccerDataStatsCache
 };
