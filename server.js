@@ -1096,15 +1096,16 @@ async function sendPushToSubscribers(payload) {
 }
 // Cloud Alert and Matrix Alert have independent evaluators, scanners, stores and gates.
 const CLOUD_ALERT_SCANNER_ENABLED = process.env.CLOUD_ALERT_SCANNER_ENABLED !== "false";
+const CLOUD_ALERT_PUSH_ENABLED = process.env.CLOUD_ALERT_PUSH_ENABLED === "true";
 const MATRIX_ALERT_PUSH_ENABLED = process.env.MATRIX_ALERT_PUSH_ENABLED === "true" ||
   process.env.CLOUD_ALERT_PUSH_ENABLED === "true"; // compatibility with the existing Matrix gate
-const cloudAlertRuntime = createCloudAlertRuntime({ getPool: () => cloudAlertPool, sendPush: sendPushToSubscribers, pushEnabled: false });
+const cloudAlertRuntime = createCloudAlertRuntime({ getPool: () => cloudAlertPool, sendPush: sendPushToSubscribers, pushEnabled: CLOUD_ALERT_PUSH_ENABLED });
 const cloudAlertSettlement = createCloudAlertSettlement({ getPool: () => cloudAlertPool, ensureSignalSchema: () => cloudAlertRuntime.ensureSchema() });
 const cloudAlertScanner = createCloudAlertScanner({
   baseUrl: "http://127.0.0.1:" + PORT,
   runtime: cloudAlertRuntime,
   settlement: cloudAlertSettlement,
-  pushEnabled: false
+  pushEnabled: CLOUD_ALERT_PUSH_ENABLED
 });
 const matrixAlertRuntime = createMatrixAlertRuntime({ getPool: () => cloudAlertPool, sendPush: sendPushToSubscribers, pushEnabled: MATRIX_ALERT_PUSH_ENABLED });
 const matrixAlertSettlement = createMatrixAlertSettlement({ getPool: () => cloudAlertPool, ensureSignalSchema: () => matrixAlertRuntime.ensureSchema() });
