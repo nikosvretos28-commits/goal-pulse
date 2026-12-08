@@ -5,6 +5,7 @@ function normalizeSoccerDataTeamName(value) {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
+    .replace(/(women|woman|ladies|female)\s*$/g, " ")
     .replace(/\b(fc|cf|sc|afc|club|football|soccer|women|woman|ladies|female)\b/g, " ")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
