@@ -6976,7 +6976,8 @@ const server = http.createServer(async (req, res) => {
       // the read-only live-state recognizer and provider metrics collection.
       const highActivityOnly = url.searchParams.get("scope") === "high-activity";
       const cloudAlertOnly = url.searchParams.get("scope") === "cloud-alert";
-      const cachePrefix = cloudAlertOnly ? "cloud-alert-metrics:" : highActivityOnly ? "high-activity-metrics:" : "live-metrics:";
+      const matrixAlertOnly = url.searchParams.get("scope") === "matrix-alert";
+      const cachePrefix = cloudAlertOnly ? "cloud-alert-metrics:" : matrixAlertOnly ? "matrix-alert-metrics:" : highActivityOnly ? "high-activity-metrics:" : "live-metrics:";
       const cacheKey = cachePrefix + date;
       // Single-flight collection: default, HI and Cloud scopes wait for and reuse
       // the same provider-normalized snapshot instead of spending separate quotas.
