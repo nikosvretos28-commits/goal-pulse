@@ -8388,19 +8388,22 @@ const server = http.createServer(async (req, res) => {
           }
         }
         const normalize = normalizeSoccerDataTeamName;
-        const fixtureByPair = new Map();
-        for (const fixture of soccerDataFixtureCatalog.rows || []) {
-          const home = normalize(fixture.home_team?.name || fixture.home_team || fixture.home?.name || fixture.home);
-          const away = normalize(fixture.away_team?.name || fixture.away_team || fixture.away?.name || fixture.away);
-          if (home && away && fixture.id) {
-            fixtureByPair.set(home + "|" + away, fixture);
-            fixtureByPair.set(away + "|" + home, fixture);
-          }
-        }
+        const normalizeLabel = value => normalize(value).replace(/\\b(reserves?|u\\s?\\d{1,2}|women|youth)\\b/g, " ").replace(/\\s+/g, " ").trim();
+        const fixtureRows = soccerDataFixtureCatalog.rows || [];
         const matched = matches.map(match => {
           const home = normalize(match.home);
           const away = normalize(match.away);
-          return { match, fixture: fixtureByPair.get(home + "|" + away) || null };
+          const candidates = fixtureRows.filter(fixture => {
+            const fixtureHome = normalize(fixture.home_team?.name || fixture.home_team || fixture.home?.name || fixture.home);
+            const fixtureAway = normalize(fixture.away_team?.name || fixture.away_team || fixture.away?.name || fixture.away);
+            return fixture.id && ((fixtureHome === home && fixtureAway === away) || (fixtureHome === away && fixtureAway === home));
+          });
+          const matchCompetition = normalizeLabel(match.league);
+          const scoped = candidates.filter(fixture => {
+            const fixtureCompetition = normalizeLabel(fixture.competition?.name || fixture.competition_name || fixture.league?.name || fixture.league_name);
+            return !matchCompetition || !fixtureCompetition || matchCompetition === fixtureCompetition;
+          });
+          return { match, fixture: scoped.length === 1 ? scoped[0] : null, ambiguous: scoped.length > 1 };
         }).filter(item => item.fixture);
         for (const item of matched) {
           const cached = soccerDataFixtureStatsCache.get(String(item.fixture.id));
