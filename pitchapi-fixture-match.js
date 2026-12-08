@@ -79,12 +79,12 @@ function findPitchApiLeagueCandidates(leagues, { name, country } = {}) {
     england:["eng","gb","gbr","uk"], scotland:["sco","gb","gbr","uk"],
     spain:["esp"], italy:["ita"], germany:["deu","ger","de"],
     france:["fra"], portugal:["prt","por","pt"], netherlands:["nld","ned","nl"], greece:["grc","gre","gr"],
-    greece:["grc","gre","gr"], turkey:["tur"], brazil:["bra"],
+    greece:["grc","gre","gr"], turkey:["tur"], egypt:["egy"], brazil:["bra"],
     argentina:["arg"], usa:["usa"], "united states":["usa"],
     mexico:["mex"], australia:["aus"], belgium:["bel"], austria:["aut"],
     switzerland:["che","sui","ch"], denmark:["dnk","den","dk"],
     norway:["nor"], sweden:["swe"], poland:["pol"], japan:["jpn"],
-    "south korea":["kor"], "saudi arabia":["sau"], iran:["irn","ir"],
+    "south korea":["kor"], "saudi arabia":["sau"], "south africa":["zaf","rsa"], iran:["irn","ir"],
     iraq:["irq","iq"], ukraine:["ukr","ua"], international:["int"]
   };
   const expectedCodes = new Set(countryAliases[expectedCountry] || []);
