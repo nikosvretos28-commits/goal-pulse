@@ -14,7 +14,7 @@ const { getPeriodSettlementScore, parseOverLine, gradeOverMarket, canSettleOverW
 const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = require("./manual-settlement");
 const { normalizeLiveMinute } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
-const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDataTeamName } = require("./soccer-data-live-stats");
+const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDataTeamName, shouldRefreshSoccerDataStatsCache } = require("./soccer-data-live-stats");
 const { createDailyRequestBudget } = require("./daily-request-budget");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
 const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, sortSportScoreRefreshCandidates, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
@@ -60,6 +60,7 @@ const SPORTAPI_API_KEY = process.env.SPORTAPI_API_KEY || "";
 let soccerDataFixtureCatalog = { at: 0, date: "", rows: [] };
 const soccerDataFixtureStatsCache = new Map();
 let soccerDataLastStatsRequestAt = 0;
+const SOCCER_DATA_STATS_CACHE_MS = 10 * 60 * 1000;
 let soccerDataBudget = { day: "", requests: 0 };
 const sportApiDateFixturesCache = new Map();
 const sportApiFixtureStatsCache = new Map();
@@ -8414,7 +8415,9 @@ const server = http.createServer(async (req, res) => {
         }
         const candidate = matched
           .filter(item => (item.match.teams || []).slice(0, 2).some(team => team.shotsOnTarget == null))
-          .filter(item => !soccerDataFixtureStatsCache.has(String(item.fixture.id)))
+          .filter(item => shouldRefreshSoccerDataStatsCache(
+            soccerDataFixtureStatsCache.get(String(item.fixture.id)), now, SOCCER_DATA_STATS_CACHE_MS
+          ))
           .sort((a, b) => String(a.fixture.id).localeCompare(String(b.fixture.id)))[0] || null;
         if (candidate && now - soccerDataLastStatsRequestAt >= 2 * 60 * 60 * 1000) {
           const statsQuota = await soccerDataRequestBudget.consume({ day: utcDay });
@@ -8430,7 +8433,9 @@ const server = http.createServer(async (req, res) => {
             if (response.ok) {
               const payload = await response.json();
               const stats = extractSoccerDataLiveStats(payload);
-              soccerDataFixtureStatsCache.set(fixtureId, { at: now, stats });
+              if (!shouldRefreshSoccerDataStatsCache({ at: now, stats }, now, SOCCER_DATA_STATS_CACHE_MS)) {
+                soccerDataFixtureStatsCache.set(fixtureId, { at: now, stats });
+              }
               const supplied = applySoccerDataLiveStats(candidate.match, candidate.fixture, stats);
               console.log("[SoccerData canary] live stats response:", JSON.stringify({
                 fixtureId, home: candidate.match.home, away: candidate.match.away,
