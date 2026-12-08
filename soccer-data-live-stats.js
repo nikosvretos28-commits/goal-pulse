@@ -5,6 +5,7 @@ function normalizeSoccerDataTeamName(value) {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
+    .replace(/(women|woman|ladies|female)\s*$/g, " ")
     .replace(/\b(fc|cf|sc|afc|club|football|soccer|women|woman|ladies|female)\b/g, " ")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
@@ -40,6 +41,15 @@ function hasMissingSoccerDataStats(match) {
   if (teams.length < 2) return true;
   const fields = Object.keys(STAT_FIELDS);
   return teams.some(team => fields.some(field => team?.[field] == null));
+}
+
+function selectNextSoccerDataFixture(items, lastFixtureId = "") {
+  const sorted = (Array.isArray(items) ? items : []).slice().sort((a, b) =>
+    String(a?.fixture?.id ?? "").localeCompare(String(b?.fixture?.id ?? ""))
+  );
+  return sorted.find(item =>
+    String(item?.fixture?.id ?? "").localeCompare(String(lastFixtureId)) > 0
+  ) || sorted[0] || null;
 }
 
 function shouldRefreshSoccerDataStatsCache(entry, now, ttlMs) {
@@ -127,5 +137,6 @@ module.exports = {
   extractSoccerDataLiveStats,
   applySoccerDataLiveStats,
   hasMissingSoccerDataStats,
-  shouldRefreshSoccerDataStatsCache
+  shouldRefreshSoccerDataStatsCache,
+  selectNextSoccerDataFixture
 };
