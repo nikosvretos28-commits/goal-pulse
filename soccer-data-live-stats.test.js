@@ -7,6 +7,7 @@ const {
   extractSoccerDataLiveStats,
   applySoccerDataLiveStats,
   hasMissingSoccerDataStats,
+  buildSoccerDataLiveFixturesQuery,
   shouldRefreshSoccerDataStatsCache
 } = require("./soccer-data-live-stats");
 
@@ -104,4 +105,12 @@ test("does not request provider stats when every supported metric is already pre
     Object.fromEntries(fields.map(field => [field, 0]))
   );
   assert.equal(hasMissingSoccerDataStats({ teams }), false);
+});
+
+test("requests only live Soccer Data fixtures in the largest supported page", () => {
+  const query = buildSoccerDataLiveFixturesQuery();
+  assert.equal(query.get("status"), "live");
+  assert.equal(query.get("per_page"), "100");
+  assert.equal(query.has("date_from"), false);
+  assert.equal(query.has("date_to"), false);
 });
