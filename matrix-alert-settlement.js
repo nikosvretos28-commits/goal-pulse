@@ -148,7 +148,7 @@ function createMatrixAlertSettlement({ getPool, ensureSignalSchema = async () =>
           END IF;
         END;
         $cloudalert$;
-      `).then(() => true).catch(error => {
+      `)).then(() => true).catch(error => {
         schemaReady = null;
         console.error("[Matrix Alert] settlement schema initialization failed:", error.message);
         return false;
