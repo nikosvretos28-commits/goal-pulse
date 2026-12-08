@@ -6980,7 +6980,7 @@ const server = http.createServer(async (req, res) => {
       const matrixAlertOnly = url.searchParams.get("scope") === "matrix-alert";
       const cachePrefix = cloudAlertOnly ? "cloud-alert-metrics:" : matrixAlertOnly ? "matrix-alert-metrics:" : highActivityOnly ? "high-activity-metrics:" : "live-metrics:";
       const cacheKey = cachePrefix + date;
-      // Single-flight collection: default, HI and Cloud scopes wait for and reuse
+      // Single-flight collection: default, HI, Cloud and Matrix scopes wait for and reuse
       // the same provider-normalized snapshot instead of spending separate quotas.
       const liveMetricsLease = await sharedLiveMetricsCoordinator.acquire(date);
       if (liveMetricsLease.role === "shared") {
@@ -8628,7 +8628,7 @@ const server = http.createServer(async (req, res) => {
         );
       })();
       const liveMetricsAudit = {
-        scope: cloudAlertOnly ? "cloud-alert" : highActivityOnly ? "high-activity" : "default",
+        scope: scannerScope,
         competitionCoverage,
 
         totalLiveEvents: liveEvents.length,
