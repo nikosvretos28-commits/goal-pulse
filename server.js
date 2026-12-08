@@ -62,8 +62,8 @@ const SPORTAPI_API_KEY = process.env.SPORTAPI_API_KEY || "";
 // catalogue every two hours (12/day), leaving up to 28 stats calls/day.
 const SOCCER_DATA_DAILY_REQUEST_LIMIT = 40;
 // API-Football free plan: keep a conservative 35/day ceiling (65-call safety margin).
-const API_FOOTBALL_STATS_DAILY_REQUEST_LIMIT = 35;
-const API_FOOTBALL_STATS_CATALOG_REFRESH_MS = 5 * 60 * 1000;
+const API_FOOTBALL_STATS_DAILY_REQUEST_LIMIT = 80;
+const API_FOOTBALL_STATS_CATALOG_REFRESH_MS = 30 * 60 * 1000;
 const API_FOOTBALL_STATS_CACHE_MS = 3 * 60 * 1000;
 const API_FOOTBALL_STATS_REQUEST_GAP_MS = 2 * 60 * 1000;
 let apiFootballLiveCatalog = { at: 0, rows: [] };
