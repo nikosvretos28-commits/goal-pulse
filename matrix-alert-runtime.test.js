@@ -39,8 +39,8 @@ test("production server enables Matrix Alert push only for the exact true opt-in
   const path = require("node:path");
   const server = fs.readFileSync(path.join(__dirname, "server.js"), "utf8");
   const scanner = fs.readFileSync(path.join(__dirname, "matrix-alert-scanner.js"), "utf8");
-  assert.ok(server.includes('CLOUD_ALERT_PUSH_ENABLED = process.env.CLOUD_ALERT_PUSH_ENABLED === "true"'));
-  assert.ok(server.includes("pushEnabled: CLOUD_ALERT_PUSH_ENABLED"));
+  assert.ok(server.includes("MATRIX_ALERT_PUSH_ENABLED = process.env.MATRIX_ALERT_PUSH_ENABLED === \"true\""));
+  assert.ok(server.includes("pushEnabled: MATRIX_ALERT_PUSH_ENABLED"));
   assert.ok(scanner.includes("runtime.processCandidate(candidate)"));
   assert.ok(scanner.includes("runtime.recordShadowCandidate(candidate)"));
 });
