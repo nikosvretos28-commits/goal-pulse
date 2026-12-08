@@ -1,9 +1,12 @@
 const http = require("node:http");
 const webpush = require("web-push");
 const { createCloudAlertScanner } = require("./cloud-alert-scanner");
+const { createMatrixAlertScanner } = require("./matrix-alert-scanner");
 const { buildMatrixAlertTestPushPayload } = require("./matrix-alert-test-push");
 const { createCloudAlertRuntime } = require("./cloud-alert-runtime");
+const { createMatrixAlertRuntime } = require("./matrix-alert-runtime");
 const { createCloudAlertSettlement } = require("./cloud-alert-settlement");
+const { createMatrixAlertSettlement } = require("./matrix-alert-settlement");
 const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
@@ -1091,15 +1094,25 @@ async function sendPushToSubscribers(payload) {
   }));
   return { sent, failed, configured: true };
 }
-const CLOUD_ALERT_PUSH_ENABLED = process.env.CLOUD_ALERT_PUSH_ENABLED === "true";
-const cloudAlertRuntime = createCloudAlertRuntime({ getPool: () => cloudAlertPool, sendPush: sendPushToSubscribers, pushEnabled: CLOUD_ALERT_PUSH_ENABLED });
+// Cloud Alert and Matrix Alert have independent evaluators, scanners, stores and gates.
+const CLOUD_ALERT_SCANNER_ENABLED = process.env.CLOUD_ALERT_SCANNER_ENABLED !== "false";
+const MATRIX_ALERT_PUSH_ENABLED = process.env.MATRIX_ALERT_PUSH_ENABLED === "true" ||
+  process.env.CLOUD_ALERT_PUSH_ENABLED === "true"; // compatibility with the existing Matrix gate
+const cloudAlertRuntime = createCloudAlertRuntime({ getPool: () => cloudAlertPool, sendPush: sendPushToSubscribers, pushEnabled: false });
 const cloudAlertSettlement = createCloudAlertSettlement({ getPool: () => cloudAlertPool, ensureSignalSchema: () => cloudAlertRuntime.ensureSchema() });
-// Separate Matrix Alert scheduler; it consumes read-only live metrics and sends its own pushes.
 const cloudAlertScanner = createCloudAlertScanner({
   baseUrl: "http://127.0.0.1:" + PORT,
   runtime: cloudAlertRuntime,
   settlement: cloudAlertSettlement,
-  pushEnabled: CLOUD_ALERT_PUSH_ENABLED
+  pushEnabled: false
+});
+const matrixAlertRuntime = createMatrixAlertRuntime({ getPool: () => cloudAlertPool, sendPush: sendPushToSubscribers, pushEnabled: MATRIX_ALERT_PUSH_ENABLED });
+const matrixAlertSettlement = createMatrixAlertSettlement({ getPool: () => cloudAlertPool, ensureSignalSchema: () => matrixAlertRuntime.ensureSchema() });
+const matrixAlertScanner = createMatrixAlertScanner({
+  baseUrl: "http://127.0.0.1:" + PORT,
+  runtime: matrixAlertRuntime,
+  settlement: matrixAlertSettlement,
+  pushEnabled: MATRIX_ALERT_PUSH_ENABLED
 });
 // Independent LIVE INTELLIGENCE scanner. It observes its own analysis endpoint,
 // persists only its own state/history, and never writes to other protocol stores.
@@ -3927,7 +3940,7 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === "/api/matrix-alert/test-push" && req.method === "POST") {
     if (!pushRequestAllowed(req, res)) return;
-    if (!CLOUD_ALERT_PUSH_ENABLED) {
+    if (!MATRIX_ALERT_PUSH_ENABLED) {
       return send(res, 503, {
         ok: false, test: true, channel: "matrix-alert",
         disabled: true, error: "Matrix Alert push is disabled"
@@ -7169,7 +7182,7 @@ const server = http.createServer(async (req, res) => {
       };
       const matches = [];
       let espnProviderDiagnosticSample = null;
-      const scannerScope = cloudAlertOnly ? "cloud-alert" : highActivityOnly ? "high-activity" : "default";
+      const scannerScope = cloudAlertOnly ? "cloud-alert" : matrixAlertOnly ? "matrix-alert" : highActivityOnly ? "high-activity" : "default";
       const sportScoreDetailDiagnostics = { ok: 0, notFound: 0, otherErrors: 0, localBudgetLimited: 0, provider429: 0, providerCooldownSkipped: 0, cachedDetailHits: 0, newRequests: 0, cacheHits: 0, inflightHits: 0, statuses: {}, slugSamples: [], minuteSamples: [], sample: null, unmatchedLabels: [] };
       const sportScoreCycleFixtureAudits = [];
       const espnSummaryDiagnostics = { attempted: 0, httpOk: 0, httpErrors: {}, timeoutErrors: 0, missingBoxscoreTeams: 0, teamsFound: 0, teamsWithShotStats: 0, unmatchedSportScoreLabels: [] };
@@ -8835,7 +8848,8 @@ setTimeout(() => { runProtocolAnalyst().catch(() => {}); }, 15000).unref?.();
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log("Goal Pulse listening on " + PORT);
-  cloudAlertScanner.start();
+  if (CLOUD_ALERT_SCANNER_ENABLED) cloudAlertScanner.start();
+  matrixAlertScanner.start();
   liveIntelligenceRuntime.start();
   // Daily full-coupon Pre-Match preparation at/after 06:00 Greece time.
   // Per-league persisted freshness prevents duplicate season downloads.
