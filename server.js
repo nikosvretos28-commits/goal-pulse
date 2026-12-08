@@ -63,6 +63,8 @@ const SOCCER_DATA_DAILY_REQUEST_LIMIT = 40;
 const SOCCER_DATA_CATALOG_REFRESH_MS = 6 * 60 * 60 * 1000;
 const SOCCER_DATA_STATS_REQUEST_GAP_MS = 20 * 60 * 1000;
 const SOCCER_DATA_STATS_CACHE_MS = 10 * 60 * 1000;
+const SOCCER_DATA_CATALOG_EMPTY_RETRY_MS = 15 * 60 * 1000;
+let soccerDataLastStatsFixtureId = "";
 let soccerDataFixtureCatalog = { at: 0, date: "", rows: [] };
 const soccerDataFixtureStatsCache = new Map();
 let soccerDataLastStatsRequestAt = 0;
@@ -8375,9 +8377,18 @@ const server = http.createServer(async (req, res) => {
         const utcDay = new Date(now).toISOString().slice(0, 10);
         if (soccerDataBudget.day !== utcDay) soccerDataBudget = { day: utcDay, requests: 0 };
         const budgetLimit = SOCCER_DATA_DAILY_REQUEST_LIMIT;
-        if (soccerDataFixtureCatalog.date !== liveDate || now - soccerDataFixtureCatalog.at >= SOCCER_DATA_CATALOG_REFRESH_MS) {
+        const catalogTtl = soccerDataFixtureCatalog.rows.length
+          ? SOCCER_DATA_CATALOG_REFRESH_MS
+          : SOCCER_DATA_CATALOG_EMPTY_RETRY_MS;
+        if (soccerDataFixtureCatalog.date !== liveDate || !soccerDataFixtureCatalog.at ||
+            now - soccerDataFixtureCatalog.at >= catalogTtl) {
           const catalogQuota = await soccerDataRequestBudget.consume({ day: utcDay });
           soccerDataBudget = { day: utcDay, requests: catalogQuota.used ?? soccerDataBudget.requests };
+          if (!catalogQuota.allowed) {
+            console.warn("[SoccerData canary] catalog request blocked by durable daily quota:", JSON.stringify({
+              reason: catalogQuota.reason, dailyRequests: catalogQuota.used, dailyLimit: budgetLimit
+            }));
+          }
           if (catalogQuota.allowed) {
             try {
               const query = new URLSearchParams({ date_from: liveDate, date_to: liveDate, per_page: "100" });
@@ -8399,7 +8410,7 @@ const server = http.createServer(async (req, res) => {
           }
         }
         const normalize = normalizeSoccerDataTeamName;
-        const normalizeLabel = value => normalize(value).replace(/\\b(reserves?|u\\s?\\d{1,2}|women|youth)\\b/g, " ").replace(/\\s+/g, " ").trim();
+        const normalizeLabel = value => normalize(value).replace(/\b(reserves?|u\s?\d{1,2}|women|youth)\b/g, " ").replace(/\s+/g, " ").trim();
         const fixtureRows = soccerDataFixtureCatalog.rows || [];
         const matched = matches.map(match => {
           const home = normalize(match.home);
@@ -8407,12 +8418,13 @@ const server = http.createServer(async (req, res) => {
           const candidates = fixtureRows.filter(fixture => {
             const fixtureHome = normalize(fixture.home_team?.name || fixture.home_team || fixture.home?.name || fixture.home);
             const fixtureAway = normalize(fixture.away_team?.name || fixture.away_team || fixture.away?.name || fixture.away);
-            return fixture.id && ((fixtureHome === home && fixtureAway === away) || (fixtureHome === away && fixtureAway === home));
+            return fixture.id != null && ((fixtureHome === home && fixtureAway === away) || (fixtureHome === away && fixtureAway === home));
           });
           const matchCompetition = normalizeLabel(match.league);
           const scoped = candidates.filter(fixture => {
             const fixtureCompetition = normalizeLabel(fixture.competition?.name || fixture.competition_name || fixture.league?.name || fixture.league_name);
-            return !matchCompetition || !fixtureCompetition || matchCompetition === fixtureCompetition;
+            return !matchCompetition || !fixtureCompetition || matchCompetition === fixtureCompetition ||
+              matchCompetition.includes(fixtureCompetition) || fixtureCompetition.includes(matchCompetition);
           });
           return { match, fixture: scoped.length === 1 ? scoped[0] : null, ambiguous: scoped.length > 1 };
         }).filter(item => item.fixture);
@@ -8420,18 +8432,27 @@ const server = http.createServer(async (req, res) => {
           const cached = soccerDataFixtureStatsCache.get(String(item.fixture.id));
           if (cached?.stats) applySoccerDataLiveStats(item.match, item.fixture, cached.stats);
         }
-        const candidate = matched
-          .filter(item => (item.match.teams || []).slice(0, 2).some(team => team.shotsOnTarget == null))
+        const candidates = matched
+          .filter(item => (item.match.teams || []).slice(0, 2).some(team =>
+            ["shotsOnTarget", "totalShots", "shotsOffTarget", "blockedShots", "shotsInBox",
+              "shotsOutsideBox", "bigChances", "corners", "possession", "xG", "finalThirdEntries"]
+              .some(field => team[field] == null)
+          ))
           .filter(item => shouldRefreshSoccerDataStatsCache(
             soccerDataFixtureStatsCache.get(String(item.fixture.id)), now, SOCCER_DATA_STATS_CACHE_MS
           ))
-          .sort((a, b) => String(a.fixture.id).localeCompare(String(b.fixture.id)))[0] || null;
+          .sort((a, b) => String(a.fixture.id).localeCompare(String(b.fixture.id)));
+        // Rotate eligible fixtures so an empty response for one match cannot starve the rest.
+        const candidate = candidates.find(item =>
+          String(item.fixture.id).localeCompare(soccerDataLastStatsFixtureId) > 0
+        ) || candidates[0] || null;
         if (candidate && now - soccerDataLastStatsRequestAt >= SOCCER_DATA_STATS_REQUEST_GAP_MS) {
           const statsQuota = await soccerDataRequestBudget.consume({ day: utcDay });
           soccerDataBudget = { day: utcDay, requests: statsQuota.used ?? soccerDataBudget.requests };
           if (statsQuota.allowed) {
             soccerDataLastStatsRequestAt = now;
             const fixtureId = String(candidate.fixture.id);
+            soccerDataLastStatsFixtureId = fixtureId;
             try {
             const response = await fetch("https://api.soccer-data.co/v1/matches/" + encodeURIComponent(fixtureId) + "/live-stats", {
               headers: { "Accept": "application/json", "X-Api-Key": process.env.SOCCER_DATA_API_KEY },
