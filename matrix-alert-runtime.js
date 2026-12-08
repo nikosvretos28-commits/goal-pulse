@@ -11,6 +11,23 @@ function createMatrixAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
     if (!pool) return false;
     if (!schemaReady) {
       schemaReady = pool.query(`
+        DO $matrix_migration$
+        BEGIN
+          IF to_regclass('public.matrix_alert_signals') IS NULL AND to_regclass('public.cloud_alert_signals') IS NOT NULL THEN
+            ALTER TABLE cloud_alert_signals RENAME TO matrix_alert_signals;
+          END IF;
+          IF to_regclass('public.matrix_alert_push_state') IS NULL AND to_regclass('public.cloud_alert_push_state') IS NOT NULL THEN
+            ALTER TABLE cloud_alert_push_state RENAME TO matrix_alert_push_state;
+          END IF;
+          IF to_regclass('public.matrix_alert_sot_snapshots') IS NULL AND to_regclass('public.cloud_alert_sot_snapshots') IS NOT NULL THEN
+            ALTER TABLE cloud_alert_sot_snapshots RENAME TO matrix_alert_sot_snapshots;
+          END IF;
+          IF to_regclass('public.matrix_alert_pushes') IS NULL AND to_regclass('public.cloud_alert_pushes') IS NOT NULL THEN
+            ALTER TABLE cloud_alert_pushes RENAME TO matrix_alert_pushes;
+          END IF;
+        END;
+        $matrix_migration$;
+      `).then(() => pool.query(`
         CREATE TABLE IF NOT EXISTS matrix_alert_signals (
           signal_id TEXT PRIMARY KEY,
           match_id TEXT NOT NULL,
