@@ -15,6 +15,7 @@ const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = req
 const { normalizeLiveMinute } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
 const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDataTeamName } = require("./soccer-data-live-stats");
+const { createDailyRequestBudget } = require("./daily-request-budget");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
 const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, sortSportScoreRefreshCandidates, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
 const { findPitchApiFixtureCandidates, normalizePitchApiTeamName, getPitchApiFixtureOrientation, findPitchApiLeagueCandidates } = require("./pitchapi-fixture-match");
@@ -1457,6 +1458,8 @@ const analyticsPool = poolConnectionString && Pool ? new Pool({
   idleTimeoutMillis: 10000,
   connectionTimeoutMillis: 5000
 }) : null;
+// Durable PostgreSQL quota: fail closed if storage is unavailable; shared across restarts/instances.
+const soccerDataRequestBudget = createDailyRequestBudget({ pool: analyticsPool, provider: "soccer-data", limit: 40 });
 // Keep Cloud Alert persistence isolated from the shared analytics pool.
 // This prevents unrelated history/analytics queries from starving live alert
 // reconciliation and push-state transactions.
@@ -8364,10 +8367,10 @@ const server = http.createServer(async (req, res) => {
         const utcDay = new Date(now).toISOString().slice(0, 10);
         if (soccerDataBudget.day !== utcDay) soccerDataBudget = { day: utcDay, requests: 0 };
         const budgetLimit = 40;
-        const budgetAvailable = () => soccerDataBudget.requests < budgetLimit;
         if (soccerDataFixtureCatalog.date !== liveDate || now - soccerDataFixtureCatalog.at >= 6 * 60 * 60 * 1000) {
-          if (budgetAvailable()) {
-            soccerDataBudget.requests++;
+          const catalogQuota = await soccerDataRequestBudget.consume({ day: utcDay });
+          soccerDataBudget = { day: utcDay, requests: catalogQuota.used ?? soccerDataBudget.requests };
+          if (catalogQuota.allowed) {
             try {
               const query = new URLSearchParams({ date_from: liveDate, date_to: liveDate, per_page: "100" });
               const response = await fetch("https://api.soccer-data.co/v1/matches?" + query.toString(), {
@@ -8413,11 +8416,13 @@ const server = http.createServer(async (req, res) => {
           .filter(item => (item.match.teams || []).slice(0, 2).some(team => team.shotsOnTarget == null))
           .filter(item => !soccerDataFixtureStatsCache.has(String(item.fixture.id)))
           .sort((a, b) => String(a.fixture.id).localeCompare(String(b.fixture.id)))[0] || null;
-        if (candidate && budgetAvailable() && now - soccerDataLastStatsRequestAt >= 2 * 60 * 60 * 1000) {
-          soccerDataLastStatsRequestAt = now;
-          soccerDataBudget.requests++;
-          const fixtureId = String(candidate.fixture.id);
-          try {
+        if (candidate && now - soccerDataLastStatsRequestAt >= 2 * 60 * 60 * 1000) {
+          const statsQuota = await soccerDataRequestBudget.consume({ day: utcDay });
+          soccerDataBudget = { day: utcDay, requests: statsQuota.used ?? soccerDataBudget.requests };
+          if (statsQuota.allowed) {
+            soccerDataLastStatsRequestAt = now;
+            const fixtureId = String(candidate.fixture.id);
+            try {
             const response = await fetch("https://api.soccer-data.co/v1/matches/" + encodeURIComponent(fixtureId) + "/live-stats", {
               headers: { "Accept": "application/json", "X-Api-Key": process.env.SOCCER_DATA_API_KEY },
               signal: AbortSignal.timeout(10000)
@@ -8437,9 +8442,12 @@ const server = http.createServer(async (req, res) => {
               soccerDataFixtureStatsCache.set(fixtureId, { at: now, stats: null });
               console.warn("[SoccerData canary] live stats unavailable:", JSON.stringify({ fixtureId, status: response.status, dailyRequests: soccerDataBudget.requests }));
             }
-          } catch (error) {
-            soccerDataFixtureStatsCache.set(fixtureId, { at: now, stats: null });
-            console.warn("[SoccerData canary] live stats request failed:", JSON.stringify({ fixtureId, error: error.message || "request failed" }));
+            } catch (error) {
+              soccerDataFixtureStatsCache.set(fixtureId, { at: now, stats: null });
+              console.warn("[SoccerData canary] live stats request failed:", JSON.stringify({ fixtureId, error: error.message || "request failed" }));
+            }
+          } else {
+            console.warn("[SoccerData canary] stats request blocked by durable daily quota:", JSON.stringify({ reason: statsQuota.reason, dailyRequests: statsQuota.used, dailyLimit: budgetLimit }));
           }
         }
         console.log("[SoccerData canary] cycle diagnostic:", JSON.stringify({
