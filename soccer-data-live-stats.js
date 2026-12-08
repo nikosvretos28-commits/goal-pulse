@@ -35,6 +35,10 @@ const STAT_FIELDS = Object.freeze({
   finalThirdEntries: ["final_third_entries"]
 });
 
+function buildSoccerDataLiveFixturesQuery() {
+  return new URLSearchParams({ status: "live", per_page: "100" });
+}
+
 function hasMissingSoccerDataStats(match) {
   const teams = Array.isArray(match?.teams) ? match.teams.slice(0, 2) : [];
   if (teams.length < 2) return true;
@@ -127,5 +131,6 @@ module.exports = {
   extractSoccerDataLiveStats,
   applySoccerDataLiveStats,
   hasMissingSoccerDataStats,
+  buildSoccerDataLiveFixturesQuery,
   shouldRefreshSoccerDataStatsCache
 };
