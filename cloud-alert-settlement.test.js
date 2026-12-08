@@ -63,20 +63,20 @@ function settlementPool(signal) {
   const inserted = [];
   const pool = {
     async query(sql) {
-      if (sql.includes("FROM cloud_alert_v02_signals s") || sql.includes("SELECT signal_id,match_id,period,payload FROM cloud_alert_v02_signals")) {
+      if (sql.includes("FROM cloud_alert_signals s") || sql.includes("SELECT signal_id,match_id,period,payload FROM cloud_alert_signals")) {
         return { rows: [signal] };
       }
-      if (sql.includes("SELECT state FROM cloud_alert_v02_settlement_events")) return { rows: [] };
+      if (sql.includes("SELECT state FROM cloud_alert_settlement_events")) return { rows: [] };
       return { rows: [], rowCount: 0 };
     },
     async connect() {
       return {
         async query(sql, params = []) {
-          if (sql.includes("SELECT period,payload FROM cloud_alert_v02_signals")) {
+          if (sql.includes("SELECT period,payload FROM cloud_alert_signals")) {
             return { rows: [{ period: signal.period, payload: signal.payload }] };
           }
-          if (sql.includes("SELECT event_id,state FROM cloud_alert_v02_settlement_events")) return { rows: [] };
-          if (sql.includes("INSERT INTO cloud_alert_v02_settlement_events")) {
+          if (sql.includes("SELECT event_id,state FROM cloud_alert_settlement_events")) return { rows: [] };
+          if (sql.includes("INSERT INTO cloud_alert_settlement_events")) {
             inserted.push({ signalId: params[1], targetPeriod: params[2], state: params[3],
               scoreHome: params[8], scoreAway: params[9], reason: params[14] });
           }
@@ -151,8 +151,8 @@ test("settlement ledger schema protects UPDATE, DELETE and TRUNCATE", async () =
   const service = createCloudAlertSettlement({ getPool: () => pool });
   assert.equal(await service.ensureSchema(), true);
   assert.match(ddl, /RETURNS trigger LANGUAGE plpgsql AS \$\$/);
-  assert.match(ddl, /BEFORE UPDATE OR DELETE ON cloud_alert_v02_settlement_events/);
-  assert.match(ddl, /BEFORE TRUNCATE ON cloud_alert_v02_settlement_events/);
+  assert.match(ddl, /BEFORE UPDATE OR DELETE ON cloud_alert_settlement_events/);
+  assert.match(ddl, /BEFORE TRUNCATE ON cloud_alert_settlement_events/);
 });
 
 test("conflicting same-state score correction cannot be silently treated as a duplicate", async () => {
@@ -164,13 +164,13 @@ test("conflicting same-state score correction cannot be silently treated as a du
     async connect() {
       return {
         async query(sql, params = []) {
-          if (sql === "SELECT period,payload FROM cloud_alert_v02_signals WHERE signal_id=$1 FOR UPDATE") {
+          if (sql === "SELECT period,payload FROM cloud_alert_signals WHERE signal_id=$1 FOR UPDATE") {
             return { rows: [signal] };
           }
           if (sql.includes("SELECT event_id,state,provider,fixture_id,source,score_home,score_away,reason")) {
             return { rows: events.length ? [events[events.length - 1]] : [] };
           }
-          if (sql.includes("INSERT INTO cloud_alert_v02_settlement_events")) {
+          if (sql.includes("INSERT INTO cloud_alert_settlement_events")) {
             const event = {
               event_id: params[0], signal_id: params[1], target_period: params[2],
               state: params[3], provider: params[4], fixture_id: params[5], source: params[6],
