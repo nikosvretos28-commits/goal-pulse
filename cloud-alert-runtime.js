@@ -11,7 +11,7 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
     if (!pool) return false;
     if (!schemaReady) {
       schemaReady = pool.query(`
-        CREATE TABLE IF NOT EXISTS cloud_alert_signals (
+        CREATE TABLE IF NOT EXISTS cloud_alert_v02_signals (
           signal_id TEXT PRIMARY KEY,
           match_id TEXT NOT NULL,
           fixture_id TEXT,
@@ -32,13 +32,13 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
           payload JSONB NOT NULL,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
-        ALTER TABLE cloud_alert_signals ADD COLUMN IF NOT EXISTS fixture_id TEXT;
-        ALTER TABLE cloud_alert_signals ADD COLUMN IF NOT EXISTS league TEXT;
-        ALTER TABLE cloud_alert_signals ADD COLUMN IF NOT EXISTS rule_version TEXT NOT NULL DEFAULT 'cloud-alert-v0.2';
-        ALTER TABLE cloud_alert_signals ADD COLUMN IF NOT EXISTS recent_sot6 INTEGER;
-        CREATE INDEX IF NOT EXISTS cloud_alert_signals_created_idx ON cloud_alert_signals(created_at DESC);
-        CREATE INDEX IF NOT EXISTS cloud_alert_signals_match_idx ON cloud_alert_signals(match_id, created_at DESC);
-        CREATE OR REPLACE FUNCTION cloud_alert_reject_signal_mutation()
+        ALTER TABLE cloud_alert_v02_signals ADD COLUMN IF NOT EXISTS fixture_id TEXT;
+        ALTER TABLE cloud_alert_v02_signals ADD COLUMN IF NOT EXISTS league TEXT;
+        ALTER TABLE cloud_alert_v02_signals ADD COLUMN IF NOT EXISTS rule_version TEXT NOT NULL DEFAULT 'cloud-alert-v0.2';
+        ALTER TABLE cloud_alert_v02_signals ADD COLUMN IF NOT EXISTS recent_sot6 INTEGER;
+        CREATE INDEX IF NOT EXISTS cloud_alert_v02_signals_created_idx ON cloud_alert_v02_signals(created_at DESC);
+        CREATE INDEX IF NOT EXISTS cloud_alert_v02_signals_match_idx ON cloud_alert_v02_signals(match_id, created_at DESC);
+        CREATE OR REPLACE FUNCTION cloud_alert_v02_reject_signal_mutation()
         RETURNS trigger LANGUAGE plpgsql AS $cloudsignal$
         BEGIN
           IF TG_OP='TRUNCATE' OR TG_OP='DELETE' THEN
@@ -60,13 +60,13 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
         BEGIN
           IF NOT EXISTS (
             SELECT 1 FROM pg_trigger
-            WHERE tgname='cloud_alert_signal_snapshot_immutable'
-              AND tgrelid='cloud_alert_signals'::regclass
+            WHERE tgname='cloud_alert_v02_signal_snapshot_immutable'
+              AND tgrelid='cloud_alert_v02_signals'::regclass
               AND NOT tgisinternal
           ) THEN
-            CREATE TRIGGER cloud_alert_signal_snapshot_immutable
-            BEFORE UPDATE OR DELETE ON cloud_alert_signals
-            FOR EACH ROW EXECUTE FUNCTION cloud_alert_reject_signal_mutation();
+            CREATE TRIGGER cloud_alert_v02_signal_snapshot_immutable
+            BEFORE UPDATE OR DELETE ON cloud_alert_v02_signals
+            FOR EACH ROW EXECUTE FUNCTION cloud_alert_v02_reject_signal_mutation();
           END IF;
         END;
         $cloudsignal$;
@@ -74,17 +74,17 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
         BEGIN
           IF NOT EXISTS (
             SELECT 1 FROM pg_trigger
-            WHERE tgname='cloud_alert_signal_no_truncate'
-              AND tgrelid='cloud_alert_signals'::regclass
+            WHERE tgname='cloud_alert_v02_signal_no_truncate'
+              AND tgrelid='cloud_alert_v02_signals'::regclass
               AND NOT tgisinternal
           ) THEN
-            CREATE TRIGGER cloud_alert_signal_no_truncate
-            BEFORE TRUNCATE ON cloud_alert_signals
-            FOR EACH STATEMENT EXECUTE FUNCTION cloud_alert_reject_signal_mutation();
+            CREATE TRIGGER cloud_alert_v02_signal_no_truncate
+            BEFORE TRUNCATE ON cloud_alert_v02_signals
+            FOR EACH STATEMENT EXECUTE FUNCTION cloud_alert_v02_reject_signal_mutation();
           END IF;
         END;
         $cloudsignal$;
-        CREATE TABLE IF NOT EXISTS cloud_alert_push_state (
+        CREATE TABLE IF NOT EXISTS cloud_alert_v02_push_state (
           match_id TEXT NOT NULL,
           period TEXT NOT NULL CHECK (period IN ('1H','2H')),
           sent_count INTEGER NOT NULL DEFAULT 0 CHECK (sent_count BETWEEN 0 AND 2),
@@ -93,7 +93,7 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           PRIMARY KEY(match_id, period)
         );
-        CREATE TABLE IF NOT EXISTS cloud_alert_sot_snapshots (
+        CREATE TABLE IF NOT EXISTS cloud_alert_v02_sot_snapshots (
           match_id TEXT NOT NULL,
           period TEXT NOT NULL CHECK (period IN ('1H','2H')),
           sampled_at TIMESTAMPTZ NOT NULL,
@@ -101,13 +101,13 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
           away_sot INTEGER NOT NULL,
           PRIMARY KEY(match_id, period, sampled_at)
         );
-        CREATE INDEX IF NOT EXISTS cloud_alert_sot_snapshots_time_idx ON cloud_alert_sot_snapshots(match_id,period,sampled_at DESC);
-        CREATE TABLE IF NOT EXISTS cloud_alert_pushes (
+        CREATE INDEX IF NOT EXISTS cloud_alert_v02_sot_snapshots_time_idx ON cloud_alert_v02_sot_snapshots(match_id,period,sampled_at DESC);
+        CREATE TABLE IF NOT EXISTS cloud_alert_v02_pushes (
           push_id TEXT PRIMARY KEY,
           match_id TEXT NOT NULL,
           period TEXT NOT NULL CHECK (period IN ('1H','2H')),
           slot INTEGER NOT NULL CHECK (slot BETWEEN 1 AND 2),
-          signal_id TEXT NOT NULL REFERENCES cloud_alert_signals(signal_id),
+          signal_id TEXT NOT NULL REFERENCES cloud_alert_v02_signals(signal_id),
           kind TEXT NOT NULL CHECK (kind IN ('initial','re_alert')),
           status TEXT NOT NULL CHECK (status IN ('sending','accepted','failed','unknown')),
           payload JSONB NOT NULL,
@@ -117,15 +117,15 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           delivered_at TIMESTAMPTZ
         );
-        ALTER TABLE cloud_alert_pushes DROP CONSTRAINT IF EXISTS cloud_alert_pushes_match_id_period_slot_key;
-        ALTER TABLE cloud_alert_pushes DROP CONSTRAINT IF EXISTS cloud_alert_pushes_signal_id_key;
-        ALTER TABLE cloud_alert_pushes ADD COLUMN IF NOT EXISTS attempt_count INTEGER NOT NULL DEFAULT 1;
-        ALTER TABLE cloud_alert_pushes ADD COLUMN IF NOT EXISTS error_message TEXT;
-        ALTER TABLE cloud_alert_pushes ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
-        CREATE INDEX IF NOT EXISTS cloud_alert_pushes_created_idx ON cloud_alert_pushes(created_at DESC);
-        CREATE INDEX IF NOT EXISTS cloud_alert_pushes_signal_idx ON cloud_alert_pushes(signal_id);
-        CREATE UNIQUE INDEX IF NOT EXISTS cloud_alert_pushes_active_slot_idx
-          ON cloud_alert_pushes(match_id,period,slot)
+        ALTER TABLE cloud_alert_v02_pushes DROP CONSTRAINT IF EXISTS cloud_alert_v02_pushes_match_id_period_slot_key;
+        ALTER TABLE cloud_alert_v02_pushes DROP CONSTRAINT IF EXISTS cloud_alert_v02_pushes_signal_id_key;
+        ALTER TABLE cloud_alert_v02_pushes ADD COLUMN IF NOT EXISTS attempt_count INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE cloud_alert_v02_pushes ADD COLUMN IF NOT EXISTS error_message TEXT;
+        ALTER TABLE cloud_alert_v02_pushes ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+        CREATE INDEX IF NOT EXISTS cloud_alert_v02_pushes_created_idx ON cloud_alert_v02_pushes(created_at DESC);
+        CREATE INDEX IF NOT EXISTS cloud_alert_v02_pushes_signal_idx ON cloud_alert_v02_pushes(signal_id);
+        CREATE UNIQUE INDEX IF NOT EXISTS cloud_alert_v02_pushes_active_slot_idx
+          ON cloud_alert_v02_pushes(match_id,period,slot)
           WHERE status IN ('sending','accepted','unknown');
       `).then(() => true).catch(error => {
         schemaReady = null;
@@ -142,7 +142,7 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
     lastSnapshotPruneAt = now;
     try {
       await pool.query(
-        "DELETE FROM cloud_alert_sot_snapshots WHERE sampled_at < NOW() - INTERVAL '36 hours'"
+        "DELETE FROM cloud_alert_v02_sot_snapshots WHERE sampled_at < NOW() - INTERVAL '36 hours'"
       );
     } catch (error) {
       lastSnapshotPruneAt = 0;
@@ -159,16 +159,16 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
     const sampledAt = new Date(Math.floor(Date.now() / 60000) * 60000);
     await pruneOldSnapshots(pool);
     await pool.query(
-      `INSERT INTO cloud_alert_sot_snapshots(match_id,period,sampled_at,home_sot,away_sot)
+      `INSERT INTO cloud_alert_v02_sot_snapshots(match_id,period,sampled_at,home_sot,away_sot)
        VALUES($1,$2,$3,$4,$5)
        ON CONFLICT(match_id,period,sampled_at) DO UPDATE SET
-         home_sot=GREATEST(cloud_alert_sot_snapshots.home_sot,EXCLUDED.home_sot),
-         away_sot=GREATEST(cloud_alert_sot_snapshots.away_sot,EXCLUDED.away_sot)`,
+         home_sot=GREATEST(cloud_alert_v02_sot_snapshots.home_sot,EXCLUDED.home_sot),
+         away_sot=GREATEST(cloud_alert_v02_sot_snapshots.away_sot,EXCLUDED.away_sot)`,
       [String(matchId), period, sampledAt.toISOString(), homeSot, awaySot]
     );
     const [baseline6, baseline10] = await Promise.all([
       pool.query(
-        `SELECT home_sot,away_sot,sampled_at FROM cloud_alert_sot_snapshots
+        `SELECT home_sot,away_sot,sampled_at FROM cloud_alert_v02_sot_snapshots
          WHERE match_id=$1 AND period=$2
            AND sampled_at <= $3::timestamptz - INTERVAL '6 minutes'
            AND sampled_at >= $3::timestamptz - INTERVAL '7 minutes'
@@ -176,7 +176,7 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
         [String(matchId), period, sampledAt.toISOString()]
       ),
       pool.query(
-        `SELECT home_sot,away_sot,sampled_at FROM cloud_alert_sot_snapshots
+        `SELECT home_sot,away_sot,sampled_at FROM cloud_alert_v02_sot_snapshots
          WHERE match_id=$1 AND period=$2
            AND sampled_at <= $3::timestamptz - INTERVAL '9 minutes'
            AND sampled_at >= $3::timestamptz - INTERVAL '11 minutes 30 seconds'
@@ -238,7 +238,7 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
     };
     const signalId = crypto.createHash("sha256").update(JSON.stringify(snapshot)).digest("hex");
     const result = await pool.query(
-      `INSERT INTO cloud_alert_signals
+      `INSERT INTO cloud_alert_v02_signals
         (signal_id,match_id,fixture_id,league,rule_version,period,trigger_ids,minute,home,away,home_sot,away_sot,recent_sot6,recent_sot10,score_home,score_away,status,payload)
        VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12,$13,$14,$15,$16,'shadow_qualified',$17::jsonb)
        ON CONFLICT (signal_id) DO NOTHING
@@ -252,7 +252,7 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
 
   async function processCandidate(candidate) {
     if (pushEnabled !== true) {
-      return { ok: true, pushed: false, reason: "cloud_alert_activation_locked" };
+      return { ok: true, pushed: false, reason: "cloud_alert_v02_activation_locked" };
     }
     const pool = getPool();
     if (!pool || !(await ensureSchema())) return { ok: false, reason: "persistent_database_unavailable" };
@@ -285,7 +285,7 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
     try {
       await client.query("BEGIN");
       await client.query(
-        `INSERT INTO cloud_alert_signals
+        `INSERT INTO cloud_alert_v02_signals
           (signal_id,match_id,fixture_id,league,rule_version,period,trigger_ids,minute,home,away,home_sot,away_sot,recent_sot6,recent_sot10,score_home,score_away,status,payload)
          VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12,$13,$14,$15,$16,'qualified',$17::jsonb)
          ON CONFLICT (signal_id) DO NOTHING`,
@@ -295,23 +295,23 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
          snapshot.scoreHome, snapshot.scoreAway, JSON.stringify(snapshot)]
       );
       await client.query(
-        "INSERT INTO cloud_alert_push_state(match_id,period) VALUES($1,$2) ON CONFLICT DO NOTHING",
+        "INSERT INTO cloud_alert_v02_push_state(match_id,period) VALUES($1,$2) ON CONFLICT DO NOTHING",
         [snapshot.matchId, period]
       );
       const stateResult = await client.query(
-        "SELECT sent_count,last_score_total,last_signal_id FROM cloud_alert_push_state WHERE match_id=$1 AND period=$2 FOR UPDATE",
+        "SELECT sent_count,last_score_total,last_signal_id FROM cloud_alert_v02_push_state WHERE match_id=$1 AND period=$2 FOR UPDATE",
         [snapshot.matchId, period]
       );
       const state = stateResult.rows[0];
       if (!state) throw new Error("Cloud Alert push state could not be locked");
       const activeResult = await client.query(
-        `SELECT push_id,status FROM cloud_alert_pushes
+        `SELECT push_id,status FROM cloud_alert_v02_pushes
          WHERE match_id=$1 AND period=$2 AND status IN ('sending','unknown')
          ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
         [snapshot.matchId, period]
       );
       if (activeResult.rows.length) {
-        await client.query("UPDATE cloud_alert_signals SET status=CASE WHEN status='delivery_unknown' THEN status ELSE 'awaiting_push_delivery' END WHERE signal_id=$1", [signalId]);
+        await client.query("UPDATE cloud_alert_v02_signals SET status=CASE WHEN status='delivery_unknown' THEN status ELSE 'awaiting_push_delivery' END WHERE signal_id=$1", [signalId]);
         await client.query("COMMIT");
         return {
           ok: true, pushed: false,
@@ -325,7 +325,7 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
           state.last_score_total != null && scoreTotal > Number(state.last_score_total) &&
           state.last_signal_id !== signalId) kind = "re_alert";
       if (!kind || Number(state.sent_count) >= 2) {
-        await client.query("UPDATE cloud_alert_signals SET status='recorded_no_push' WHERE signal_id=$1 AND status NOT IN ('push_accepted','delivery_unknown')", [signalId]);
+        await client.query("UPDATE cloud_alert_v02_signals SET status='recorded_no_push' WHERE signal_id=$1 AND status NOT IN ('push_accepted','delivery_unknown')", [signalId]);
         await client.query("COMMIT");
         return {
           ok: true, pushed: false,
@@ -336,13 +336,13 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
       const attemptsResult = await client.query(
         `SELECT COUNT(*)::int AS attempts,
                 MAX(created_at) FILTER (WHERE status='failed') AS last_failed_at
-         FROM cloud_alert_pushes WHERE match_id=$1 AND period=$2 AND slot=$3`,
+         FROM cloud_alert_v02_pushes WHERE match_id=$1 AND period=$2 AND slot=$3`,
         [snapshot.matchId, period, slot]
       );
       const lastFailedAt = attemptsResult.rows[0]?.last_failed_at
         ? new Date(attemptsResult.rows[0].last_failed_at).getTime() : 0;
       if (lastFailedAt && Date.now() - lastFailedAt < 5 * 60 * 1000) {
-        await client.query("UPDATE cloud_alert_signals SET status='recorded_no_push' WHERE signal_id=$1 AND status NOT IN ('push_accepted','delivery_unknown')", [signalId]);
+        await client.query("UPDATE cloud_alert_v02_signals SET status='recorded_no_push' WHERE signal_id=$1 AND status NOT IN ('push_accepted','delivery_unknown')", [signalId]);
         await client.query("COMMIT");
         return { ok: true, pushed: false, reason: "push_retry_backoff" };
       }
@@ -362,12 +362,12 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
         triggers: snapshot.triggers
       };
       await client.query(
-        `INSERT INTO cloud_alert_pushes
+        `INSERT INTO cloud_alert_v02_pushes
           (push_id,match_id,period,slot,signal_id,kind,status,payload,attempt_count,updated_at)
          VALUES($1,$2,$3,$4,$5,$6,'sending',$7::jsonb,$8,NOW())`,
         [pushId, snapshot.matchId, period, slot, signalId, kind, JSON.stringify(payload), attemptCount]
       );
-      await client.query("UPDATE cloud_alert_signals SET status='awaiting_push_delivery' WHERE signal_id=$1", [signalId]);
+      await client.query("UPDATE cloud_alert_v02_signals SET status='awaiting_push_delivery' WHERE signal_id=$1", [signalId]);
       await client.query("COMMIT");
       reservation = { pushId, signalId, matchId: snapshot.matchId, period, slot, kind, scoreTotal, payload };
     } catch (error) {
@@ -390,10 +390,10 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
       try {
         await markClient.query("BEGIN");
         await markClient.query(
-          "UPDATE cloud_alert_pushes SET status='unknown',error_message=$2,updated_at=NOW() WHERE push_id=$1 AND status='sending'",
+          "UPDATE cloud_alert_v02_pushes SET status='unknown',error_message=$2,updated_at=NOW() WHERE push_id=$1 AND status='sending'",
           [reservation.pushId, message]
         );
-        await markClient.query("UPDATE cloud_alert_signals SET status='delivery_unknown' WHERE signal_id=$1", [reservation.signalId]);
+        await markClient.query("UPDATE cloud_alert_v02_signals SET status='delivery_unknown' WHERE signal_id=$1", [reservation.signalId]);
         await markClient.query("COMMIT");
       } catch (persistError) {
         await markClient.query("ROLLBACK").catch(() => {});
@@ -411,15 +411,15 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
       try {
         await finishClient.query("BEGIN");
         await finishClient.query(
-          "UPDATE cloud_alert_pushes SET status='accepted',delivered_at=NOW(),updated_at=NOW(),error_message=$2 WHERE push_id=$1 AND status='sending'",
+          "UPDATE cloud_alert_v02_pushes SET status='accepted',delivered_at=NOW(),updated_at=NOW(),error_message=$2 WHERE push_id=$1 AND status='sending'",
           [reservation.pushId, failed ? failed + " subscriber delivery failures" : null]
         );
         await finishClient.query(
-          `UPDATE cloud_alert_push_state SET sent_count=$3,last_score_total=$4,last_signal_id=$5,updated_at=NOW()
+          `UPDATE cloud_alert_v02_push_state SET sent_count=$3,last_score_total=$4,last_signal_id=$5,updated_at=NOW()
            WHERE match_id=$1 AND period=$2`,
           [reservation.matchId, reservation.period, reservation.slot, reservation.scoreTotal, reservation.signalId]
         );
-        await finishClient.query("UPDATE cloud_alert_signals SET status='push_accepted' WHERE signal_id=$1", [reservation.signalId]);
+        await finishClient.query("UPDATE cloud_alert_v02_signals SET status='push_accepted' WHERE signal_id=$1", [reservation.signalId]);
         await finishClient.query("COMMIT");
       } catch (error) {
         await finishClient.query("ROLLBACK").catch(() => {});
@@ -435,10 +435,10 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
     try {
       await failedClient.query("BEGIN");
       await failedClient.query(
-        "UPDATE cloud_alert_pushes SET status='failed',error_message=$2,updated_at=NOW() WHERE push_id=$1 AND status='sending'",
+        "UPDATE cloud_alert_v02_pushes SET status='failed',error_message=$2,updated_at=NOW() WHERE push_id=$1 AND status='sending'",
         [reservation.pushId, delivery?.configured ? "no subscriber accepted the push" : "web push not configured"]
       );
-      await failedClient.query("UPDATE cloud_alert_signals SET status='recorded_no_push' WHERE signal_id=$1", [reservation.signalId]);
+      await failedClient.query("UPDATE cloud_alert_v02_signals SET status='recorded_no_push' WHERE signal_id=$1", [reservation.signalId]);
       await failedClient.query("COMMIT");
     } catch (error) {
       await failedClient.query("ROLLBACK").catch(() => {});
@@ -458,8 +458,8 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
     if (!pool || !(await ensureSchema())) return { persistent: false, signals: [], pushes: [] };
     const safeLimit = Math.max(1, Math.min(250, Number(limit) || 100));
     const [signals, pushes] = await Promise.all([
-      pool.query("SELECT signal_id,match_id,fixture_id,league,rule_version,period,trigger_ids,minute,home,away,home_sot,away_sot,recent_sot6,recent_sot10,score_home,score_away,status,payload,created_at FROM cloud_alert_signals WHERE rule_version='cloud-alert-v0.2' ORDER BY created_at DESC LIMIT $1", [safeLimit]),
-      pool.query("SELECT p.push_id,p.match_id,p.period,p.slot,p.signal_id,p.kind,p.status,p.payload,p.attempt_count,p.created_at,p.updated_at,p.delivered_at FROM cloud_alert_pushes p JOIN cloud_alert_signals s ON s.signal_id=p.signal_id WHERE s.rule_version='cloud-alert-v0.2' ORDER BY p.updated_at DESC,p.created_at DESC LIMIT $1", [safeLimit])
+      pool.query("SELECT signal_id,match_id,fixture_id,league,rule_version,period,trigger_ids,minute,home,away,home_sot,away_sot,recent_sot6,recent_sot10,score_home,score_away,status,payload,created_at FROM cloud_alert_v02_signals WHERE rule_version='cloud-alert-v0.2' ORDER BY created_at DESC LIMIT $1", [safeLimit]),
+      pool.query("SELECT p.push_id,p.match_id,p.period,p.slot,p.signal_id,p.kind,p.status,p.payload,p.attempt_count,p.created_at,p.updated_at,p.delivered_at FROM cloud_alert_v02_pushes p JOIN cloud_alert_v02_signals s ON s.signal_id=p.signal_id WHERE s.rule_version='cloud-alert-v0.2' ORDER BY p.updated_at DESC,p.created_at DESC LIMIT $1", [safeLimit])
     ]);
     return { persistent: true, signals: signals.rows, pushes: pushes.rows };
   }
