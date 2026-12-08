@@ -30,10 +30,19 @@ function extractApiFootballLiveFixtures(payload) {
   return Array.isArray(payload?.response) ? payload.response : [];
 }
 
-function extractApiFootballFixtureStats(payload) {
+function extractApiFootballFixtureStats(payload, fixture = null) {
   const rows = Array.isArray(payload?.response) ? payload.response : [];
-  if (!rows.length) return null;
-  const sides = rows.slice(0, 2).map(row => {
+  if (rows.length < 2) return null;
+  const homeId = fixture?.teams?.home?.id;
+  const awayId = fixture?.teams?.away?.id;
+  const homeName = normalizeApiFootballTeamName(fixture?.teams?.home?.name);
+  const awayName = normalizeApiFootballTeamName(fixture?.teams?.away?.name);
+  const ordered = fixture ? [
+    rows.find(row => (homeId != null && String(row?.team?.id) === String(homeId)) || (homeName && normalizeApiFootballTeamName(row?.team?.name) === homeName)),
+    rows.find(row => (awayId != null && String(row?.team?.id) === String(awayId)) || (awayName && normalizeApiFootballTeamName(row?.team?.name) === awayName))
+  ] : rows.slice(0, 2);
+  if (ordered.some(row => !row)) return null;
+  const sides = ordered.map(row => {
     const values = {};
     for (const stat of Array.isArray(row?.statistics) ? row.statistics : []) {
       const label = String(stat?.type || "").trim().toLowerCase();
