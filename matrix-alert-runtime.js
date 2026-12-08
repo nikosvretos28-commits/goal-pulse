@@ -144,7 +144,7 @@ function createMatrixAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
         CREATE UNIQUE INDEX IF NOT EXISTS matrix_alert_pushes_active_slot_idx
           ON matrix_alert_pushes(match_id,period,slot)
           WHERE status IN ('sending','accepted','unknown');
-      `).then(() => true).catch(error => {
+      `)).then(() => true).catch(error => {
         schemaReady = null;
         console.error("[Matrix Alert] database initialization failed:", error.message);
         return false;
