@@ -270,7 +270,8 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
     const signals = await pool.query(
       `SELECT s.signal_id,s.match_id,s.fixture_id,s.period,s.payload
        FROM cloud_alert_signals s
-       WHERE s.status IN ('shadow_qualified','qualified','recorded_no_push','awaiting_push_delivery','push_accepted')
+       WHERE s.rule_version='cloud-alert-v0.2'
+         AND s.status IN ('shadow_qualified','qualified','recorded_no_push','awaiting_push_delivery','push_accepted')
          AND (
            s.created_at >= NOW() - INTERVAL '48 hours'
            OR (
@@ -375,6 +376,7 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
               s.home_sot,s.away_sot,s.recent_sot6,s.recent_sot10,s.payload AS signal_snapshot
        FROM cloud_alert_settlement_events e
        JOIN cloud_alert_signals s ON s.signal_id=e.signal_id
+       WHERE s.rule_version='cloud-alert-v0.2'
        ORDER BY e.event_seq DESC LIMIT $1`, [safeLimit]
     );
     return { persistent: true, events: result.rows };
@@ -386,9 +388,9 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
     const safeLimit = Math.max(1, Math.min(500, Number(limit) || 250));
     const result = await pool.query(
       `WITH targets AS (
-         SELECT signal_id,'HT'::text AS target_period FROM cloud_alert_signals WHERE period='1H'
+         SELECT signal_id,'HT'::text AS target_period FROM cloud_alert_signals WHERE period='1H' AND rule_version='cloud-alert-v0.2'
          UNION ALL
-         SELECT signal_id,'FT'::text AS target_period FROM cloud_alert_signals
+         SELECT signal_id,'FT'::text AS target_period FROM cloud_alert_signals WHERE rule_version='cloud-alert-v0.2'
        )
        SELECT s.signal_id,s.match_id,s.fixture_id,s.league,s.rule_version,
               s.period AS signal_period,s.minute,s.home,s.away,
