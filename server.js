@@ -14,7 +14,7 @@ const { getPeriodSettlementScore, parseOverLine, gradeOverMarket, canSettleOverW
 const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = require("./manual-settlement");
 const { normalizeLiveMinute } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
-const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDataTeamName, hasMissingSoccerDataStats, shouldRefreshSoccerDataStatsCache } = require("./soccer-data-live-stats");
+const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDataTeamName, hasMissingSoccerDataStats, buildSoccerDataLiveFixturesQuery, shouldRefreshSoccerDataStatsCache } = require("./soccer-data-live-stats");
 const { createDailyRequestBudget } = require("./daily-request-budget");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
 const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, sortSportScoreRefreshCandidates, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
@@ -8380,7 +8380,7 @@ const server = http.createServer(async (req, res) => {
           soccerDataBudget = { day: utcDay, requests: catalogQuota.used ?? soccerDataBudget.requests };
           if (catalogQuota.allowed) {
             try {
-              const query = new URLSearchParams({ date_from: liveDate, date_to: liveDate, per_page: "100" });
+              const query = buildSoccerDataLiveFixturesQuery();
               const response = await fetch("https://api.soccer-data.co/v1/matches?" + query.toString(), {
                 headers: { "Accept": "application/json", "X-Api-Key": process.env.SOCCER_DATA_API_KEY },
                 signal: AbortSignal.timeout(10000)
