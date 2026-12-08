@@ -57,10 +57,10 @@ const PRE_MATCH_OVER_LINES = Object.freeze(["0.5","1.5","2.5","3.5","4.5","5.5",
 // Free-plan guardrail: one fixture-list request per 10 minutes and at most one
 // per-fixture stats request globally every 5 minutes (~432 requests/day at most).
 const SPORTAPI_API_KEY = process.env.SPORTAPI_API_KEY || "";
-// Soccer Data free-tier canary: 40/day hard cap, with four catalog refreshes
-// and at most 36 live-stat calls spread across a 12-hour match window.
+// Soccer Data free-tier canary: 40/day hard cap. Refresh the live-only
+// catalogue every two hours (12/day), leaving up to 28 stats calls/day.
 const SOCCER_DATA_DAILY_REQUEST_LIMIT = 40;
-const SOCCER_DATA_CATALOG_REFRESH_MS = 6 * 60 * 60 * 1000;
+const SOCCER_DATA_CATALOG_REFRESH_MS = 2 * 60 * 60 * 1000;
 const SOCCER_DATA_STATS_REQUEST_GAP_MS = 20 * 60 * 1000;
 const SOCCER_DATA_STATS_CACHE_MS = 10 * 60 * 1000;
 const SOCCER_DATA_CATALOG_EMPTY_RETRY_MS = 15 * 60 * 1000;
@@ -8391,7 +8391,9 @@ const server = http.createServer(async (req, res) => {
           }
           if (catalogQuota.allowed) {
             try {
-              const query = new URLSearchParams({ date_from: liveDate, date_to: liveDate, per_page: "100" });
+              // Ask for live fixtures directly; a date-wide page is dominated by
+              // scheduled/finished matches and can omit currently live fixtures.
+              const query = new URLSearchParams({ status: "live", per_page: "100" });
               const response = await fetch("https://api.soccer-data.co/v1/matches?" + query.toString(), {
                 headers: { "Accept": "application/json", "X-Api-Key": process.env.SOCCER_DATA_API_KEY },
                 signal: AbortSignal.timeout(10000)
@@ -8399,6 +8401,10 @@ const server = http.createServer(async (req, res) => {
               if (response.ok) {
                 const payload = await response.json();
                 soccerDataFixtureCatalog = { at: now, date: liveDate, rows: extractFixtureArray(payload) };
+                console.log("[SoccerData canary] live fixture catalogue:", JSON.stringify({
+                  status: response.status, fixtures: soccerDataFixtureCatalog.rows.length,
+                  total: payload?.meta?.total ?? null, pages: payload?.meta?.total_pages ?? null
+                }));
               } else {
                 soccerDataFixtureCatalog = { at: now, date: liveDate, rows: [] };
                 console.warn("[SoccerData canary] fixture catalog unavailable:", JSON.stringify({ status: response.status }));
