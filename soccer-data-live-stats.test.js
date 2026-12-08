@@ -6,6 +6,7 @@ const {
   normalizeSoccerDataTeamName,
   extractSoccerDataLiveStats,
   applySoccerDataLiveStats,
+  hasMissingSoccerDataStats,
   shouldRefreshSoccerDataStatsCache
 } = require("./soccer-data-live-stats");
 
@@ -81,4 +82,26 @@ test("retries missing or empty stats after the cache freshness window", () => {
   assert.equal(shouldRefreshSoccerDataStatsCache({
     at: 500, stats: { home: { possession: 55 }, away: {} }
   }, 500 + ttl, ttl), true);
+});
+
+test("requests provider stats when SOT exists but other metrics are missing", () => {
+  const match = {
+    teams: [
+      { shotsOnTarget: 3, corners: 4, xG: null },
+      { shotsOnTarget: 2, corners: 1, xG: null }
+    ]
+  };
+  assert.equal(hasMissingSoccerDataStats(match), true);
+});
+
+test("does not request provider stats when every supported metric is already present", () => {
+  const fields = [
+    "shotsOnTarget", "totalShots", "shotsOffTarget", "blockedShots",
+    "shotsInBox", "shotsOutsideBox", "bigChances", "corners",
+    "possession", "xG", "finalThirdEntries"
+  ];
+  const teams = Array.from({ length: 2 }, () =>
+    Object.fromEntries(fields.map(field => [field, 0]))
+  );
+  assert.equal(hasMissingSoccerDataStats({ teams }), false);
 });
