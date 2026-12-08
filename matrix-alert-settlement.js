@@ -78,6 +78,14 @@ function createMatrixAlertSettlement({ getPool, ensureSignalSchema = async () =>
     if (!(await ensureSignalSchema())) return false;
     if (!schemaReady) {
       schemaReady = pool.query(`
+        DO $matrix_settlement_migration$
+        BEGIN
+          IF to_regclass('public.matrix_alert_settlement_events') IS NULL AND to_regclass('public.cloud_alert_settlement_events') IS NOT NULL THEN
+            ALTER TABLE cloud_alert_settlement_events RENAME TO matrix_alert_settlement_events;
+          END IF;
+        END;
+        $matrix_settlement_migration$;
+      `).then(() => pool.query(`
         CREATE TABLE IF NOT EXISTS matrix_alert_settlement_events (
           event_id TEXT PRIMARY KEY,
           event_seq BIGSERIAL,
