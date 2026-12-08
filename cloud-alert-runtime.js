@@ -458,8 +458,8 @@ function createCloudAlertRuntime({ getPool, sendPush, pushEnabled = false }) {
     if (!pool || !(await ensureSchema())) return { persistent: false, signals: [], pushes: [] };
     const safeLimit = Math.max(1, Math.min(250, Number(limit) || 100));
     const [signals, pushes] = await Promise.all([
-      pool.query("SELECT signal_id,match_id,fixture_id,league,rule_version,period,trigger_ids,minute,home,away,home_sot,away_sot,recent_sot6,recent_sot10,score_home,score_away,status,payload,created_at FROM cloud_alert_signals ORDER BY created_at DESC LIMIT $1", [safeLimit]),
-      pool.query("SELECT push_id,match_id,period,slot,signal_id,kind,status,payload,attempt_count,created_at,updated_at,delivered_at FROM cloud_alert_pushes ORDER BY updated_at DESC,created_at DESC LIMIT $1", [safeLimit])
+      pool.query("SELECT signal_id,match_id,fixture_id,league,rule_version,period,trigger_ids,minute,home,away,home_sot,away_sot,recent_sot6,recent_sot10,score_home,score_away,status,payload,created_at FROM cloud_alert_signals WHERE rule_version='cloud-alert-v0.2' ORDER BY created_at DESC LIMIT $1", [safeLimit]),
+      pool.query("SELECT p.push_id,p.match_id,p.period,p.slot,p.signal_id,p.kind,p.status,p.payload,p.attempt_count,p.created_at,p.updated_at,p.delivered_at FROM cloud_alert_pushes p JOIN cloud_alert_signals s ON s.signal_id=p.signal_id WHERE s.rule_version='cloud-alert-v0.2' ORDER BY p.updated_at DESC,p.created_at DESC LIMIT $1", [safeLimit])
     ]);
     return { persistent: true, signals: signals.rows, pushes: pushes.rows };
   }
