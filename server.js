@@ -1,9 +1,12 @@
 const http = require("node:http");
 const webpush = require("web-push");
 const { createCloudAlertScanner } = require("./cloud-alert-scanner");
+const { createMatrixAlertScanner } = require("./matrix-alert-scanner");
 const { buildMatrixAlertTestPushPayload } = require("./matrix-alert-test-push");
 const { createCloudAlertRuntime } = require("./cloud-alert-runtime");
+const { createMatrixAlertRuntime } = require("./matrix-alert-runtime");
 const { createCloudAlertSettlement } = require("./cloud-alert-settlement");
+const { createMatrixAlertSettlement } = require("./matrix-alert-settlement");
 const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
@@ -1091,15 +1094,26 @@ async function sendPushToSubscribers(payload) {
   }));
   return { sent, failed, configured: true };
 }
+// Cloud Alert and Matrix Alert have independent evaluators, scanners, stores and gates.
+const CLOUD_ALERT_SCANNER_ENABLED = process.env.CLOUD_ALERT_SCANNER_ENABLED !== "false";
 const CLOUD_ALERT_PUSH_ENABLED = process.env.CLOUD_ALERT_PUSH_ENABLED === "true";
+const MATRIX_ALERT_PUSH_ENABLED = process.env.MATRIX_ALERT_PUSH_ENABLED === "true" ||
+  (process.env.MATRIX_ALERT_PUSH_ENABLED == null && process.env.CLOUD_ALERT_PUSH_ENABLED === "true"); // legacy fallback only when the Matrix gate is unset
 const cloudAlertRuntime = createCloudAlertRuntime({ getPool: () => cloudAlertPool, sendPush: sendPushToSubscribers, pushEnabled: CLOUD_ALERT_PUSH_ENABLED });
 const cloudAlertSettlement = createCloudAlertSettlement({ getPool: () => cloudAlertPool, ensureSignalSchema: () => cloudAlertRuntime.ensureSchema() });
-// Separate Matrix Alert scheduler; it consumes read-only live metrics and sends its own pushes.
 const cloudAlertScanner = createCloudAlertScanner({
   baseUrl: "http://127.0.0.1:" + PORT,
   runtime: cloudAlertRuntime,
   settlement: cloudAlertSettlement,
   pushEnabled: CLOUD_ALERT_PUSH_ENABLED
+});
+const matrixAlertRuntime = createMatrixAlertRuntime({ getPool: () => cloudAlertPool, sendPush: sendPushToSubscribers, pushEnabled: MATRIX_ALERT_PUSH_ENABLED });
+const matrixAlertSettlement = createMatrixAlertSettlement({ getPool: () => cloudAlertPool, ensureSignalSchema: () => matrixAlertRuntime.ensureSchema() });
+const matrixAlertScanner = createMatrixAlertScanner({
+  baseUrl: "http://127.0.0.1:" + PORT,
+  runtime: matrixAlertRuntime,
+  settlement: matrixAlertSettlement,
+  pushEnabled: MATRIX_ALERT_PUSH_ENABLED
 });
 // Independent LIVE INTELLIGENCE scanner. It observes its own analysis endpoint,
 // persists only its own state/history, and never writes to other protocol stores.
@@ -3927,7 +3941,7 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === "/api/matrix-alert/test-push" && req.method === "POST") {
     if (!pushRequestAllowed(req, res)) return;
-    if (!CLOUD_ALERT_PUSH_ENABLED) {
+    if (!MATRIX_ALERT_PUSH_ENABLED) {
       return send(res, 503, {
         ok: false, test: true, channel: "matrix-alert",
         disabled: true, error: "Matrix Alert push is disabled"
@@ -4089,6 +4103,66 @@ const server = http.createServer(async (req, res) => {
     try {
       const body = await readJsonBody(req, 10000);
       const result = await cloudAlertSettlement.appendEvent(body);
+      return send(res, result.ok ? 200 : 400, result);
+    } catch (error) {
+      return send(res, 400, { ok: false, error: String(error.message || error).slice(0, 180) });
+    }
+  }
+
+  if (url.pathname === "/api/matrix-alert/history" && req.method === "GET") {
+    try {
+      const result = await matrixAlertRuntime.listHistory(url.searchParams.get("limit"));
+      return send(res, result.persistent ? 200 : 503, result);
+    } catch (error) {
+      return send(res, 503, { persistent: false, error: String(error.message || error).slice(0, 180), signals: [], pushes: [] });
+    }
+  }
+
+  if (url.pathname === "/api/matrix-alert/settlements" && req.method === "GET") {
+    try {
+      const [result, current] = await Promise.all([
+        matrixAlertSettlement.list(url.searchParams.get("limit")),
+        matrixAlertSettlement.listCurrent(url.searchParams.get("limit"))
+      ]);
+      return send(res, result.persistent && current.persistent ? 200 : 503,
+        { persistent: result.persistent && current.persistent, events: result.events, settlements: current.settlements });
+    } catch (error) {
+      return send(res, 503, { persistent: false, error: String(error.message || error).slice(0, 180), events: [] });
+    }
+  }
+
+  if (url.pathname === "/api/matrix-alert/settlements/integrity" && req.method === "GET") {
+    try {
+      const result = await matrixAlertSettlement.integrity(url.searchParams.get("limit"));
+      return send(res, result.persistent ? 200 : 503, result);
+    } catch (error) {
+      return send(res, 503, { ok: false, persistent: false, error: String(error.message || error).slice(0, 180), issues: [] });
+    }
+  }
+
+  if (url.pathname === "/api/matrix-alert/settlements/export.csv" && req.method === "GET") {
+    try {
+      const result = await matrixAlertSettlement.exportCsv(url.searchParams.get("limit"));
+      if (!result.persistent) return send(res, 503, { error: "Matrix Alert settlement database unavailable" });
+      res.writeHead(200, {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="matrix-alert-settlements.csv"',
+        "X-Content-Type-Options": "nosniff"
+      });
+      return res.end(result.csv);
+    } catch (error) {
+      return send(res, 503, { error: String(error.message || error).slice(0, 180) });
+    }
+  }
+
+  if (url.pathname === "/api/matrix-alert/settlements" && req.method === "POST") {
+    const adminToken = String(process.env.MATRIX_ALERT_SETTLEMENT_TOKEN || "");
+    if (!adminToken || req.headers.authorization !== "Bearer " + adminToken) {
+      return send(res, 401, { error: "Matrix Alert settlement authorization required" });
+    }
+    try {
+      const body = await readJsonBody(req, 10000);
+      const result = await matrixAlertSettlement.appendEvent(body);
       return send(res, result.ok ? 200 : 400, result);
     } catch (error) {
       return send(res, 400, { ok: false, error: String(error.message || error).slice(0, 180) });
@@ -6903,9 +6977,10 @@ const server = http.createServer(async (req, res) => {
       // the read-only live-state recognizer and provider metrics collection.
       const highActivityOnly = url.searchParams.get("scope") === "high-activity";
       const cloudAlertOnly = url.searchParams.get("scope") === "cloud-alert";
-      const cachePrefix = cloudAlertOnly ? "cloud-alert-metrics:" : highActivityOnly ? "high-activity-metrics:" : "live-metrics:";
+      const matrixAlertOnly = url.searchParams.get("scope") === "matrix-alert";
+      const cachePrefix = cloudAlertOnly ? "cloud-alert-metrics:" : matrixAlertOnly ? "matrix-alert-metrics:" : highActivityOnly ? "high-activity-metrics:" : "live-metrics:";
       const cacheKey = cachePrefix + date;
-      // Single-flight collection: default, HI and Cloud scopes wait for and reuse
+      // Single-flight collection: default, HI, Cloud and Matrix scopes wait for and reuse
       // the same provider-normalized snapshot instead of spending separate quotas.
       const liveMetricsLease = await sharedLiveMetricsCoordinator.acquire(date);
       if (liveMetricsLease.role === "shared") {
@@ -7169,7 +7244,7 @@ const server = http.createServer(async (req, res) => {
       };
       const matches = [];
       let espnProviderDiagnosticSample = null;
-      const scannerScope = cloudAlertOnly ? "cloud-alert" : highActivityOnly ? "high-activity" : "default";
+      const scannerScope = cloudAlertOnly ? "cloud-alert" : matrixAlertOnly ? "matrix-alert" : highActivityOnly ? "high-activity" : "default";
       const sportScoreDetailDiagnostics = { ok: 0, notFound: 0, otherErrors: 0, localBudgetLimited: 0, provider429: 0, providerCooldownSkipped: 0, cachedDetailHits: 0, newRequests: 0, cacheHits: 0, inflightHits: 0, statuses: {}, slugSamples: [], minuteSamples: [], sample: null, unmatchedLabels: [] };
       const sportScoreCycleFixtureAudits = [];
       const espnSummaryDiagnostics = { attempted: 0, httpOk: 0, httpErrors: {}, timeoutErrors: 0, missingBoxscoreTeams: 0, teamsFound: 0, teamsWithShotStats: 0, unmatchedSportScoreLabels: [] };
@@ -8553,7 +8628,7 @@ const server = http.createServer(async (req, res) => {
         );
       })();
       const liveMetricsAudit = {
-        scope: cloudAlertOnly ? "cloud-alert" : highActivityOnly ? "high-activity" : "default",
+        scope: scannerScope,
         competitionCoverage,
 
         totalLiveEvents: liveEvents.length,
@@ -8835,7 +8910,8 @@ setTimeout(() => { runProtocolAnalyst().catch(() => {}); }, 15000).unref?.();
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log("Goal Pulse listening on " + PORT);
-  cloudAlertScanner.start();
+  if (CLOUD_ALERT_SCANNER_ENABLED) cloudAlertScanner.start();
+  matrixAlertScanner.start();
   liveIntelligenceRuntime.start();
   // Daily full-coupon Pre-Match preparation at/after 06:00 Greece time.
   // Per-league persisted freshness prevents duplicate season downloads.

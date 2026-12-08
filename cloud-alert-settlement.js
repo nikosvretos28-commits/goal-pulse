@@ -78,10 +78,10 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
     if (!(await ensureSignalSchema())) return false;
     if (!schemaReady) {
       schemaReady = pool.query(`
-        CREATE TABLE IF NOT EXISTS cloud_alert_settlement_events (
+        CREATE TABLE IF NOT EXISTS cloud_alert_v02_settlement_events (
           event_id TEXT PRIMARY KEY,
           event_seq BIGSERIAL,
-          signal_id TEXT NOT NULL REFERENCES cloud_alert_signals(signal_id),
+          signal_id TEXT NOT NULL REFERENCES cloud_alert_v02_signals(signal_id),
           target_period TEXT NOT NULL CHECK (target_period IN ('HT','FT')),
           state TEXT NOT NULL CHECK (state IN ('pending','settled_verified','unverifiable','disputed')),
           provider TEXT NOT NULL,
@@ -98,15 +98,15 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
           previous_event_id TEXT,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
-        ALTER TABLE cloud_alert_settlement_events
+        ALTER TABLE cloud_alert_v02_settlement_events
           ADD COLUMN IF NOT EXISTS event_seq BIGSERIAL;
-        CREATE INDEX IF NOT EXISTS cloud_alert_settlement_signal_idx
-          ON cloud_alert_settlement_events(signal_id,target_period,created_at DESC);
-        CREATE INDEX IF NOT EXISTS cloud_alert_settlement_created_idx
-          ON cloud_alert_settlement_events(created_at DESC);
-        CREATE UNIQUE INDEX IF NOT EXISTS cloud_alert_settlement_event_seq_idx
-          ON cloud_alert_settlement_events(event_seq);
-        CREATE OR REPLACE FUNCTION cloud_alert_reject_settlement_mutation()
+        CREATE INDEX IF NOT EXISTS cloud_alert_v02_settlement_signal_idx
+          ON cloud_alert_v02_settlement_events(signal_id,target_period,created_at DESC);
+        CREATE INDEX IF NOT EXISTS cloud_alert_v02_settlement_created_idx
+          ON cloud_alert_v02_settlement_events(created_at DESC);
+        CREATE UNIQUE INDEX IF NOT EXISTS cloud_alert_v02_settlement_event_seq_idx
+          ON cloud_alert_v02_settlement_events(event_seq);
+        CREATE OR REPLACE FUNCTION cloud_alert_v02_reject_settlement_mutation()
         RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
           RAISE EXCEPTION 'Cloud Alert settlement audit events are append-only';
@@ -116,13 +116,13 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
         BEGIN
           IF NOT EXISTS (
             SELECT 1 FROM pg_trigger
-            WHERE tgname='cloud_alert_settlement_append_only'
-              AND tgrelid='cloud_alert_settlement_events'::regclass
+            WHERE tgname='cloud_alert_v02_settlement_append_only'
+              AND tgrelid='cloud_alert_v02_settlement_events'::regclass
               AND NOT tgisinternal
           ) THEN
-            CREATE TRIGGER cloud_alert_settlement_append_only
-            BEFORE UPDATE OR DELETE ON cloud_alert_settlement_events
-            FOR EACH ROW EXECUTE FUNCTION cloud_alert_reject_settlement_mutation();
+            CREATE TRIGGER cloud_alert_v02_settlement_append_only
+            BEFORE UPDATE OR DELETE ON cloud_alert_v02_settlement_events
+            FOR EACH ROW EXECUTE FUNCTION cloud_alert_v02_reject_settlement_mutation();
           END IF;
         END;
         $cloudalert$;
@@ -130,13 +130,13 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
         BEGIN
           IF NOT EXISTS (
             SELECT 1 FROM pg_trigger
-            WHERE tgname='cloud_alert_settlement_no_truncate'
-              AND tgrelid='cloud_alert_settlement_events'::regclass
+            WHERE tgname='cloud_alert_v02_settlement_no_truncate'
+              AND tgrelid='cloud_alert_v02_settlement_events'::regclass
               AND NOT tgisinternal
           ) THEN
-            CREATE TRIGGER cloud_alert_settlement_no_truncate
-            BEFORE TRUNCATE ON cloud_alert_settlement_events
-            FOR EACH STATEMENT EXECUTE FUNCTION cloud_alert_reject_settlement_mutation();
+            CREATE TRIGGER cloud_alert_v02_settlement_no_truncate
+            BEFORE TRUNCATE ON cloud_alert_v02_settlement_events
+            FOR EACH STATEMENT EXECUTE FUNCTION cloud_alert_v02_reject_settlement_mutation();
           END IF;
         END;
         $cloudalert$;
@@ -159,7 +159,7 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
     try {
       await client.query("BEGIN");
       const signalResult = await client.query(
-        "SELECT period,payload FROM cloud_alert_signals WHERE signal_id=$1 FOR UPDATE",
+        "SELECT period,payload FROM cloud_alert_v02_signals WHERE signal_id=$1 FOR UPDATE",
         [value.signalId]
       );
       if (!signalResult.rows.length) {
@@ -169,7 +169,7 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
       const signal = signalResult.rows[0];
       const latestResult = await client.query(
         `SELECT event_id,state,provider,fixture_id,source,score_home,score_away,reason
-         FROM cloud_alert_settlement_events
+         FROM cloud_alert_v02_settlement_events
          WHERE signal_id=$1 AND target_period=$2
          ORDER BY event_seq DESC LIMIT 1 FOR UPDATE`,
         [value.signalId, value.targetPeriod]
@@ -211,7 +211,7 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
       }
       const eventId = crypto.randomUUID();
       await client.query(
-        `INSERT INTO cloud_alert_settlement_events
+        `INSERT INTO cloud_alert_v02_settlement_events
           (event_id,signal_id,target_period,state,provider,fixture_id,source,settled_at,
            score_home,score_away,signal_goals,over_line,result_goals,outcome,reason,previous_event_id)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
@@ -269,19 +269,20 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
     }
     const signals = await pool.query(
       `SELECT s.signal_id,s.match_id,s.fixture_id,s.period,s.payload
-       FROM cloud_alert_signals s
-       WHERE s.status IN ('shadow_qualified','qualified','recorded_no_push','awaiting_push_delivery','push_accepted')
+       FROM cloud_alert_v02_signals s
+       WHERE s.rule_version='cloud-alert-v0.2'
+         AND s.status IN ('shadow_qualified','qualified','recorded_no_push','awaiting_push_delivery','push_accepted')
          AND (
            s.created_at >= NOW() - INTERVAL '48 hours'
            OR (
              s.period='1H' AND (
                NOT EXISTS (
-                 SELECT 1 FROM cloud_alert_settlement_events h
+                 SELECT 1 FROM cloud_alert_v02_settlement_events h
                  WHERE h.signal_id=s.signal_id AND h.target_period='HT'
                    AND h.state IN ('settled_verified','unverifiable','disputed')
                )
                OR NOT EXISTS (
-                 SELECT 1 FROM cloud_alert_settlement_events f
+                 SELECT 1 FROM cloud_alert_v02_settlement_events f
                  WHERE f.signal_id=s.signal_id AND f.target_period='FT'
                    AND f.state IN ('settled_verified','unverifiable','disputed')
                )
@@ -289,7 +290,7 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
            )
            OR (
              s.period='2H' AND NOT EXISTS (
-               SELECT 1 FROM cloud_alert_settlement_events f
+               SELECT 1 FROM cloud_alert_v02_settlement_events f
                WHERE f.signal_id=s.signal_id AND f.target_period='FT'
                  AND f.state IN ('settled_verified','unverifiable','disputed')
              )
@@ -311,7 +312,7 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
       const signalScoreValid = Number.isInteger(signalSnapshot?.scoreHome) && Number.isInteger(signalSnapshot?.scoreAway);
       if (signal.period === "1H" && (fixture.halfTime || fixture.secondHalf || fixture.finished)) {
         const previous = await pool.query(
-          `SELECT state,score_home,score_away FROM cloud_alert_settlement_events
+          `SELECT state,score_home,score_away FROM cloud_alert_v02_settlement_events
            WHERE signal_id=$1 AND target_period='HT'
            ORDER BY event_seq DESC LIMIT 1`, [signal.signal_id]
         );
@@ -337,7 +338,7 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
       }
       if (fixture.finished) {
         const previous = await pool.query(
-          `SELECT state,score_home,score_away FROM cloud_alert_settlement_events
+          `SELECT state,score_home,score_away FROM cloud_alert_v02_settlement_events
            WHERE signal_id=$1 AND target_period='FT'
            ORDER BY event_seq DESC LIMIT 1`, [signal.signal_id]
         );
@@ -373,8 +374,9 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
       `SELECT e.*,s.match_id,s.fixture_id,s.league,s.rule_version,
               s.period AS signal_period,s.minute,s.home,s.away,
               s.home_sot,s.away_sot,s.recent_sot6,s.recent_sot10,s.payload AS signal_snapshot
-       FROM cloud_alert_settlement_events e
-       JOIN cloud_alert_signals s ON s.signal_id=e.signal_id
+       FROM cloud_alert_v02_settlement_events e
+       JOIN cloud_alert_v02_signals s ON s.signal_id=e.signal_id
+       WHERE s.rule_version='cloud-alert-v0.2'
        ORDER BY e.event_seq DESC LIMIT $1`, [safeLimit]
     );
     return { persistent: true, events: result.rows };
@@ -386,9 +388,9 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
     const safeLimit = Math.max(1, Math.min(500, Number(limit) || 250));
     const result = await pool.query(
       `WITH targets AS (
-         SELECT signal_id,'HT'::text AS target_period FROM cloud_alert_signals WHERE period='1H'
+         SELECT signal_id,'HT'::text AS target_period FROM cloud_alert_v02_signals WHERE period='1H' AND rule_version='cloud-alert-v0.2'
          UNION ALL
-         SELECT signal_id,'FT'::text AS target_period FROM cloud_alert_signals
+         SELECT signal_id,'FT'::text AS target_period FROM cloud_alert_v02_signals WHERE rule_version='cloud-alert-v0.2'
        )
        SELECT s.signal_id,s.match_id,s.fixture_id,s.league,s.rule_version,
               s.period AS signal_period,s.minute,s.home,s.away,
@@ -398,9 +400,9 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
               e.fixture_id,e.source,e.settled_at,e.score_home,e.score_away,e.over_line,
               e.result_goals,e.outcome,e.reason,e.previous_event_id
        FROM targets t
-       JOIN cloud_alert_signals s ON s.signal_id=t.signal_id
+       JOIN cloud_alert_v02_signals s ON s.signal_id=t.signal_id
        LEFT JOIN LATERAL (
-         SELECT * FROM cloud_alert_settlement_events x
+         SELECT * FROM cloud_alert_v02_settlement_events x
          WHERE x.signal_id=t.signal_id AND x.target_period=t.target_period
          ORDER BY x.event_seq DESC LIMIT 1
        ) e ON TRUE
@@ -434,8 +436,8 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
     const chain = await pool.query(
       `SELECT e.event_id,e.previous_event_id,e.state,p.state AS previous_state,
               e.event_seq,p.event_seq AS previous_event_seq
-       FROM cloud_alert_settlement_events e
-       LEFT JOIN cloud_alert_settlement_events p ON p.event_id=e.previous_event_id
+       FROM cloud_alert_v02_settlement_events e
+       LEFT JOIN cloud_alert_v02_settlement_events p ON p.event_id=e.previous_event_id
        WHERE e.previous_event_id IS NOT NULL
          AND (
            p.event_id IS NULL OR p.signal_id<>e.signal_id OR p.target_period<>e.target_period OR

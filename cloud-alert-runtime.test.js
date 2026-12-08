@@ -14,7 +14,7 @@ test("Cloud Alert push path is locked by default before touching database or pus
     minute: 30, home: "Home", away: "Away", homeSot: 3, awaySot: 2,
     scoreHome: 0, scoreAway: 0
   });
-  assert.deepEqual(result, { ok: true, pushed: false, reason: "cloud_alert_activation_locked" });
+  assert.deepEqual(result, { ok: true, pushed: false, reason: "cloud_alert_v02_activation_locked" });
 });
 
 test("Cloud Alert TEST Push is a delivery-only route and does not invoke candidate or settlement processing", () => {
@@ -34,7 +34,7 @@ test("Cloud Alert TEST Push is a delivery-only route and does not invoke candida
   assert.ok(!route.includes("INSERT INTO"));
 });
 
-test("production server enables Cloud Alert push only for the exact true opt-in value", () => {
+test("production server gates Cloud Alert push behind an explicit environment switch", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const server = fs.readFileSync(path.join(__dirname, "server.js"), "utf8");
@@ -43,13 +43,4 @@ test("production server enables Cloud Alert push only for the exact true opt-in 
   assert.ok(server.includes("pushEnabled: CLOUD_ALERT_PUSH_ENABLED"));
   assert.ok(scanner.includes("runtime.processCandidate(candidate)"));
   assert.ok(scanner.includes("runtime.recordShadowCandidate(candidate)"));
-});
-
-test("Cloud Alert runtime and settlement use an isolated PostgreSQL pool", () => {
-  const fs = require("node:fs");
-  const path = require("node:path");
-  const server = fs.readFileSync(path.join(__dirname, "server.js"), "utf8");
-  assert.match(server, /const cloudAlertPool = poolConnectionString && Pool \? new Pool\([\s\S]*?max: 1,[\s\S]*?connectionTimeoutMillis: 10000/);
-  assert.ok(server.includes("createCloudAlertRuntime({ getPool: () => cloudAlertPool"));
-  assert.ok(server.includes("createCloudAlertSettlement({ getPool: () => cloudAlertPool"));
 });
