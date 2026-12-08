@@ -14,7 +14,7 @@ const { getPeriodSettlementScore, parseOverLine, gradeOverMarket, canSettleOverW
 const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = require("./manual-settlement");
 const { normalizeLiveMinute } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
-const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDataTeamName, shouldRefreshSoccerDataStatsCache } = require("./soccer-data-live-stats");
+const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDataTeamName, shouldRefreshSoccerDataStatsCache, selectNextSoccerDataFixture } = require("./soccer-data-live-stats");
 const { createDailyRequestBudget } = require("./daily-request-budget");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
 const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, sortSportScoreRefreshCandidates, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
@@ -8443,9 +8443,7 @@ const server = http.createServer(async (req, res) => {
           ))
           .sort((a, b) => String(a.fixture.id).localeCompare(String(b.fixture.id)));
         // Rotate eligible fixtures so an empty response for one match cannot starve the rest.
-        const candidate = candidates.find(item =>
-          String(item.fixture.id).localeCompare(soccerDataLastStatsFixtureId) > 0
-        ) || candidates[0] || null;
+        const candidate = selectNextSoccerDataFixture(candidates, soccerDataLastStatsFixtureId);
         if (candidate && now - soccerDataLastStatsRequestAt >= SOCCER_DATA_STATS_REQUEST_GAP_MS) {
           const statsQuota = await soccerDataRequestBudget.consume({ day: utcDay });
           soccerDataBudget = { day: utcDay, requests: statsQuota.used ?? soccerDataBudget.requests };
