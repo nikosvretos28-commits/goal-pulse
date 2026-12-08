@@ -4108,6 +4108,66 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (url.pathname === "/api/matrix-alert/history" && req.method === "GET") {
+    try {
+      const result = await matrixAlertRuntime.listHistory(url.searchParams.get("limit"));
+      return send(res, result.persistent ? 200 : 503, result);
+    } catch (error) {
+      return send(res, 503, { persistent: false, error: String(error.message || error).slice(0, 180), signals: [], pushes: [] });
+    }
+  }
+
+  if (url.pathname === "/api/matrix-alert/settlements" && req.method === "GET") {
+    try {
+      const [result, current] = await Promise.all([
+        matrixAlertSettlement.list(url.searchParams.get("limit")),
+        matrixAlertSettlement.listCurrent(url.searchParams.get("limit"))
+      ]);
+      return send(res, result.persistent && current.persistent ? 200 : 503,
+        { persistent: result.persistent && current.persistent, events: result.events, settlements: current.settlements });
+    } catch (error) {
+      return send(res, 503, { persistent: false, error: String(error.message || error).slice(0, 180), events: [] });
+    }
+  }
+
+  if (url.pathname === "/api/matrix-alert/settlements/integrity" && req.method === "GET") {
+    try {
+      const result = await matrixAlertSettlement.integrity(url.searchParams.get("limit"));
+      return send(res, result.persistent ? 200 : 503, result);
+    } catch (error) {
+      return send(res, 503, { ok: false, persistent: false, error: String(error.message || error).slice(0, 180), issues: [] });
+    }
+  }
+
+  if (url.pathname === "/api/matrix-alert/settlements/export.csv" && req.method === "GET") {
+    try {
+      const result = await matrixAlertSettlement.exportCsv(url.searchParams.get("limit"));
+      if (!result.persistent) return send(res, 503, { error: "Matrix Alert settlement database unavailable" });
+      res.writeHead(200, {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="matrix-alert-settlements.csv"',
+        "X-Content-Type-Options": "nosniff"
+      });
+      return res.end(result.csv);
+    } catch (error) {
+      return send(res, 503, { error: String(error.message || error).slice(0, 180) });
+    }
+  }
+
+  if (url.pathname === "/api/matrix-alert/settlements" && req.method === "POST") {
+    const adminToken = String(process.env.MATRIX_ALERT_SETTLEMENT_TOKEN || "");
+    if (!adminToken || req.headers.authorization !== "Bearer " + adminToken) {
+      return send(res, 401, { error: "Matrix Alert settlement authorization required" });
+    }
+    try {
+      const body = await readJsonBody(req, 10000);
+      const result = await matrixAlertSettlement.appendEvent(body);
+      return send(res, result.ok ? 200 : 400, result);
+    } catch (error) {
+      return send(res, 400, { ok: false, error: String(error.message || error).slice(0, 180) });
+    }
+  }
+
   if (url.pathname === "/api/push/scan" && req.method === "POST") {
     if (!PUSH_SCAN_TOKEN || req.headers.authorization !== "Bearer " + PUSH_SCAN_TOKEN) {
       return send(res, 401, { error: "Unauthorized scanner" });
