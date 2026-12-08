@@ -57,7 +57,7 @@ const PRE_MATCH_OVER_LINES = Object.freeze(["0.5","1.5","2.5","3.5","4.5","5.5",
 // Free-plan guardrail: one fixture-list request per 10 minutes and at most one
 // per-fixture stats request globally every 5 minutes (~432 requests/day at most).
 const SPORTAPI_API_KEY = process.env.SPORTAPI_API_KEY || "";
-const soccerDataFixtureCatalog = { at: 0, date: "", rows: [] };
+let soccerDataFixtureCatalog = { at: 0, date: "", rows: [] };
 const soccerDataFixtureStatsCache = new Map();
 let soccerDataLastStatsRequestAt = 0;
 let soccerDataBudget = { day: "", requests: 0 };
@@ -8439,11 +8439,12 @@ const server = http.createServer(async (req, res) => {
                 dailyRequests: soccerDataBudget.requests
               }));
             } else {
-              soccerDataFixtureStatsCache.set(fixtureId, { at: now, stats: null });
+              // Do not negative-cache failures: transient errors and not-yet-live
+              // fixtures remain eligible for a later retry.
               console.warn("[SoccerData canary] live stats unavailable:", JSON.stringify({ fixtureId, status: response.status, dailyRequests: soccerDataBudget.requests }));
             }
             } catch (error) {
-              soccerDataFixtureStatsCache.set(fixtureId, { at: now, stats: null });
+              // Keep the fixture eligible for a later cycle after network/timeouts.
               console.warn("[SoccerData canary] live stats request failed:", JSON.stringify({ fixtureId, error: error.message || "request failed" }));
             }
           } else {
