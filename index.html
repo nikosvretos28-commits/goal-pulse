@@ -3294,10 +3294,10 @@ async function loadCloudAlertHistory(){
   const response=await fetch(ANALYTICS_API+'/api/cloud-alert/history?limit=100',{cache:'no-store'});
   const data=await response.json();if(!response.ok)throw new Error(data.error||'Cloud Alert history unavailable');
   const rows=Array.isArray(data.signals)?data.signals:[];
-  document.getElementById('cloudAlertStatus').textContent='CLOUD ALERT · '+rows.length+' SHADOW SIGNALS · '+(data.persistent?'DATABASE':'TEMPORARY');
+  document.getElementById('cloudAlertStatus').textContent='CLOUD ALERT · '+rows.length+' SIGNALS · '+(data.persistent?'DATABASE':'TEMPORARY');
   root.innerHTML=rows.length?rows.map(row=>{
    const triggers=Array.isArray(row.trigger_ids)?row.trigger_ids.join(', '):String(row.trigger_ids||'');
-   return '<div class="top-ai-alert-item"><strong>'+matrixAlertEscape(row.home||'')+' – '+matrixAlertEscape(row.away||'')+'</strong><span> '+matrixAlertEscape(row.minute||'')+'′ · '+matrixAlertEscape(triggers)+' · '+matrixAlertEscape(row.status||'shadow')+'</span></div>';
+   return '<div class="top-ai-alert-item"><strong>'+matrixAlertEscape(row.home||'')+' – '+matrixAlertEscape(row.away||'')+'</strong><span> '+matrixAlertEscape(row.minute||'')+'′ · '+matrixAlertEscape(row.league||'—')+' · '+matrixAlertEscape(row.payload?.country||'—')+' · '+matrixAlertEscape(triggers)+' · '+matrixAlertEscape(row.status||'shadow')+'</span></div>';
   }).join(''):'<div class="top-ai-alert-empty">Δεν υπάρχουν ακόμη qualifying Cloud Alert signals.</div>';
  }catch(error){root.innerHTML='<div class="top-ai-alert-empty">Cloud Alert history unavailable: '+matrixAlertEscape(error.message||error)+'</div>';}
 }
