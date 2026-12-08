@@ -35,6 +35,12 @@ const STAT_FIELDS = Object.freeze({
   finalThirdEntries: ["final_third_entries"]
 });
 
+function shouldRefreshSoccerDataStatsCache(entry, now, ttlMs) {
+  const hasValues = Boolean(entry?.stats) &&
+    (Object.keys(entry.stats.home || {}).length > 0 || Object.keys(entry.stats.away || {}).length > 0);
+  return !hasValues || !Number.isFinite(entry?.at) || now - entry.at >= ttlMs;
+}
+
 function extractSoccerDataLiveStats(payload) {
   const data = payload?.data;
   const stats = data?.stats;
@@ -112,5 +118,6 @@ function applySoccerDataLiveStats(match, fixture, normalizedStats) {
 module.exports = {
   normalizeSoccerDataTeamName,
   extractSoccerDataLiveStats,
-  applySoccerDataLiveStats
+  applySoccerDataLiveStats,
+  shouldRefreshSoccerDataStatsCache
 };
