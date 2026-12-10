@@ -1,0 +1,28 @@
+name: Top Trends historical backtest
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/top-trends-backtest.mjs"
+      - ".github/workflows/top-trends-backtest.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  historical-backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run chronological backtest against ESPN historical results
+        run: node scripts/top-trends-backtest.mjs | tee top-trends-backtest.json
+      - name: Upload backtest report
+        uses: actions/upload-artifact@v4
+        with:
+          name: top-trends-historical-backtest
+          path: top-trends-backtest.json
+          if-no-files-found: error
+          retention-days: 30
