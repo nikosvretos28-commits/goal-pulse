@@ -17,7 +17,7 @@ function extractFunction(name) {
     const ch = html[i];
     if (quote) {
       if (escaped) escaped = false;
-      else if (ch === '\\\\') escaped = true;
+      else if (ch === '\\') escaped = true;
       else if (ch === quote) quote = null;
       continue;
     }
@@ -36,7 +36,7 @@ const sameTeam = (a, b) => String(a || '').toLowerCase().replace(/[^a-z0-9]/g, '
 const context = { sameTeam, Math, Number, String, Array };
 vm.createContext(context);
 vm.runInContext(
-  extractFunction('poissonProbability') + '\\n' +
+  extractFunction('poissonProbability') + '\n' +
   extractFunction('competitionProbabilities') +
   '\\nthis.model = competitionProbabilities;',
   context
