@@ -83,7 +83,7 @@ test('insufficient competition history returns no prediction', () => {
 test('two appearances per team are required', () => {
   const tooSmall = [
     { state: 'post', home: { name: 'Home FC', score: '1' }, away: { name: 'Away FC', score: '0' } },
-    { state: 'post', home: { name: 'Other', score: '1' }, away: { name: 'Home FC', score: '0' } },
+    { state: 'post', home: { name: 'Other', score: '1' }, away: { name: 'Other 1', score: '0' } },
     { state: 'post', home: { name: 'Away FC', score: '1' }, away: { name: 'Other 2', score: '0' } },
     { state: 'post', home: { name: 'Other 3', score: '1' }, away: { name: 'Other 4', score: '0' } }
   ];
