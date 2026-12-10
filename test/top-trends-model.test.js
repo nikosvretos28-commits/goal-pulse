@@ -38,7 +38,7 @@ vm.createContext(context);
 vm.runInContext(
   extractFunction('poissonProbability') + '\n' +
   extractFunction('competitionProbabilities') +
-  '\\nthis.model = competitionProbabilities;',
+  '\nthis.model = competitionProbabilities;',
   context
 );
 
