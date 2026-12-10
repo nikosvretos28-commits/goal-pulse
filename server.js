@@ -32,6 +32,7 @@ const { buildUniversalSettlementQueue } = require("./universal-settlement-queue"
 const { validateTriggerAudit, buildTriggerAuditReversal } = require("./trigger-activation-audit");
 const { validateLedgerEvent, validateLedgerTransition, reduceLedgerEvents } = require("./universal-settlement-ledger");
 const { validateEvidence, resolveAlertSettlement, resolveGoalAfterSignal } = require("./universal-settlement");
+const { buildSettledAlertPayloadPatch } = require("./settlement-history-sync");
 const { isVerifiedSecondHalfMieRecord } = require("./mie-alert-verification");
 const { buildIndependentAiTriggers, sotTriggerConfirmationKey } = require("./ai-trigger-isolation");
 const { summarizeEliteDataAudit } = require("./elite-data-audit");
@@ -2903,8 +2904,17 @@ const server = http.createServer(async (req, res) => {
             );
             finalRow = inserted.rows[0]; previous = item.status;
           }
+          // Sync legacy alert history in the same transaction as ledger finalization.
+          if (["ai_alert", "vip_alert", "power_games", "power_ranking"].includes(sourceCategory)) {
+            const historyPatch = buildSettledAlertPayloadPatch(evidence, evaluated.settlement, new Date().toISOString());
+            const synced = await client.query(
+              "UPDATE alert_history SET payload = COALESCE(payload, '{}'::jsonb) || $3::jsonb WHERE alert_id=$1 AND event_id=$2 AND COALESCE(payload->>'betOutcome','') NOT IN ('won','lost','push','void') RETURNING alert_id",
+              [sourceRecordId, eventId, JSON.stringify(historyPatch)]
+            );
+            if (synced.rowCount !== 1) throw new Error("Canonical alert history could not be synchronized after ledger finalization");
+          }
           await client.query("COMMIT");
-          return send(res, 201, { ok: true, finalized: true, outcome: evaluated.settlement.outcome, evaluation: evaluated.settlement, ledgerEventsAppended: 3, event: finalRow });
+          return send(res, 201, { ok: true, finalized: true, outcome: evaluated.settlement.outcome, evaluation: evaluated.settlement, ledgerEventsAppended: 3, historySynced: ["ai_alert", "vip_alert", "power_games", "power_ranking"].includes(sourceCategory), event: finalRow });
         } catch (error) {
           await client.query("ROLLBACK").catch(() => {});
           console.error("[universal-settlement-ledger] evaluation failed:", error.message);
