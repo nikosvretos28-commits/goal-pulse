@@ -8,7 +8,7 @@ const AWAY_VALUE_KEYS = ["away", "away_value", "awayValue", "away_team", "awayTe
 
 function normalizeSportScoreTeam(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/\b(fc|cf|sc|afc|club|football|soccer)\b/g, " ")
+    .toLowerCase().replace(/\b(fc|cf|sc|afc|fk|kf|club|football|soccer)\b/g, " ")
     .replace(/[^a-z0-9]+/g, " ").trim();
 }
 function normalizeSportScoreLabel(value) {
@@ -107,7 +107,8 @@ function sortSportScoreRefreshCandidates(entries = []) {
   return [...(Array.isArray(entries) ? entries : [])].sort((a, b) => {
     if (Boolean(a.requestCandidate) !== Boolean(b.requestCandidate)) return a.requestCandidate ? -1 : 1;
     if (!a.requestCandidate) return Number(a.index || 0) - Number(b.index || 0);
-    return Number(b.overdueMs || 0) - Number(a.overdueMs || 0) ||
+    return Number(b.cyclesWaiting || 0) - Number(a.cyclesWaiting || 0) ||
+      Number(b.overdueMs || 0) - Number(a.overdueMs || 0) ||
       Number(a.priority || 0) - Number(b.priority || 0) ||
       Number(a.index || 0) - Number(b.index || 0);
   });

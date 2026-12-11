@@ -41,6 +41,14 @@ test("normalizes the common FK club suffix without relaxing team identity", () =
   }), [rows[0]]);
 });
 
+test("normalizes KF/FK club labels in PitchAPI fixture matching", () => {
+  const rows = [{ id: "m_123456", home_team: { name: "Drenica Skenderaj" },
+    away_team: { name: "Corum" }, start_time: kickoff }];
+  assert.deepEqual(findPitchApiFixtureCandidates(rows, {
+    homeName: "KF Drenica Skenderaj", awayName: "Corum FK", kickoff
+  }), [rows[0]]);
+});
+
 test("matches reversed home/away orientation only for the same fixture pair", () => {
   const rows = [{ id: "m_123456", home_team: { name: "Beitar Jerusalem" },
     away_team: { name: "Maccabi Haifa" }, start_time: kickoff }];

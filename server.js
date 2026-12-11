@@ -7287,8 +7287,10 @@ const server = http.createServer(async (req, res) => {
         const budgetParticipant = Boolean(slug) && !(directSot && directSot.available);
         const requestCandidate = budgetParticipant && !cacheStillFresh;
         const lastRequestAt = slug ? (sportScoreFixtureRequestState.get(slug) || 0) : 0;
+        const cyclesWaiting = sportScoreDetailCycleWaits.get(eventId)?.cycles || 0;
         return {
           item, index, budgetParticipant, requestCandidate, slug, parsed, lastRequestAt,
+          cyclesWaiting: requestCandidate ? cyclesWaiting : 0,
           priority: getSportScoreSotPriority(parsed),
           overdueMs: Number.NEGATIVE_INFINITY
         };
