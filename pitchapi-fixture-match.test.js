@@ -4,7 +4,9 @@ const assert = require("node:assert/strict");
 const {
   findPitchApiFixtureCandidates,
   parsePitchApiKickoff,
-  getPitchApiFixtureOrientation
+  getPitchApiFixtureOrientation,
+  findPitchApiLeagueCandidates,
+  findPitchApiLeaguesByCountry
 } = require("./pitchapi-fixture-match");
 
 const kickoff = "2026-12-02T17:00:00Z";
@@ -124,4 +126,15 @@ test("normalizes leading numeric club prefixes such as 1. FC", () => {
   assert.deepEqual(findPitchApiFixtureCandidates(rows, {
     homeName: "1. FC Magdeburg", awayName: "1. FC Nürnberg"
   }), [rows[0]]);
+});
+
+test("lists same-country PitchAPI leagues for diagnosing missing competition coverage", () => {
+  const leagues = [
+    { id: "l_123456", name: "Premier League", country: { name: "Jordan", code: "JOR" } },
+    { id: "l_654321", name: "Stars League", country: { name: "Iraq", code: "IRQ" } },
+    { id: "l_777777", name: "Premier League", country: { name: "Libya", code: "LBY" } }
+  ];
+  assert.deepEqual(findPitchApiLeaguesByCountry(leagues, "Jordan").map(x => x.name), ["Premier League"]);
+  assert.deepEqual(findPitchApiLeagueCandidates(leagues, { name: "Premier League", country: "Jordan" }), [leagues[0]]);
+  assert.deepEqual(findPitchApiLeagueCandidates(leagues, { name: "Premier League", country: "Iraq" }), []);
 });
