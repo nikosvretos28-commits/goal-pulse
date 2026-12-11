@@ -19,10 +19,14 @@ function createFairRequestScheduler(options = {}) {
   }
 
   function nextScope() {
-    const available = orderedScopes().filter(scope => (queues.get(scope) || []).length > 0);
-    if (!available.length) return "";
-    const previousIndex = available.indexOf(lastServedScope);
-    return available[(previousIndex + 1 + available.length) % available.length];
+    const scopes = orderedScopes();
+    if (!scopes.some(scope => (queues.get(scope) || []).length > 0)) return "";
+    const previousIndex = scopes.indexOf(lastServedScope);
+    for (let offset = 1; offset <= scopes.length; offset++) {
+      const candidate = scopes[(previousIndex + offset + scopes.length) % scopes.length];
+      if ((queues.get(candidate) || []).length > 0) return candidate;
+    }
+    return "";
   }
 
   function pump() {
