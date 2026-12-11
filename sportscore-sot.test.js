@@ -25,6 +25,14 @@ test("parses exact SOT labels from direct feed and nested detail payloads", () =
   });
 });
 
+test("normalizes FK and KF club labels in SportScore team matching", () => {
+  const parsed = parseSportScoreSot({
+    home: { name: "KF Drenica Skenderaj" }, away: { name: "Corum FK" },
+    stats: [{ key: "sot", home: 3, away: 1 }]
+  }, "Drenica Skenderaj", "Corum");
+  assert.deepEqual(parsed, { home: 3, away: 1, available: true, orientation: "same" });
+});
+
 test("rejects qualified SOT labels and total shots", () => {
   const payload = { home: { name: home }, away: { name: away }, stats: [
     { key: "shots_on_target_inside_box", home: 4, away: 2 },
@@ -142,16 +150,17 @@ test("adaptive scheduling never reduces the configured 75s/180s base intervals",
 });
 
 
-test("refresh candidate ordering prevents starvation while retaining SOT tie-break priority", () => {
+test("refresh candidate ordering prioritizes longest cycle wait before overdue age and SOT", () => {
   const entries = [
     { item: "not-due", index: 0, requestCandidate: false, overdueMs: -1000, priority: 0 },
-    { item: "recent-positive", index: 1, requestCandidate: true, overdueMs: 1000, priority: 0 },
-    { item: "old-unknown", index: 2, requestCandidate: true, overdueMs: 30_000, priority: 2 },
-    { item: "old-positive", index: 3, requestCandidate: true, overdueMs: 30_000, priority: 0 }
+    { item: "recent-positive", index: 1, requestCandidate: true, cyclesWaiting: 1, overdueMs: 1000, priority: 0 },
+    { item: "old-unknown", index: 2, requestCandidate: true, cyclesWaiting: 4, overdueMs: 30000, priority: 2 },
+    { item: "old-positive", index: 3, requestCandidate: true, cyclesWaiting: 4, overdueMs: 30000, priority: 0 },
+    { item: "longest-wait", index: 4, requestCandidate: true, cyclesWaiting: 7, overdueMs: 0, priority: 3 }
   ];
   const sorted = sortSportScoreRefreshCandidates(entries);
   assert.deepEqual(sorted.map(entry => entry.item), [
-    "old-positive", "old-unknown", "recent-positive", "not-due"
+    "longest-wait", "old-positive", "old-unknown", "recent-positive", "not-due"
   ]);
   assert.equal(entries[0].item, "not-due", "sorting must not mutate the caller's array");
 });
