@@ -42,6 +42,7 @@ const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow } = require(
 const { createLiveIntelligenceRuntime } = require("./live-intelligence-runtime");
 const { createSharedLiveMetricsCoordinator } = require("./shared-live-metrics-coordinator");
 const { extractApiFootballLiveFixtures, extractApiFootballFixtureStats, matchApiFootballFixture, applyApiFootballFixtureStats } = require("./api-football-live-stats");
+const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, matchGoalApiFixture, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
 let Pool = null;
 try { ({ Pool } = require("pg")); } catch {}
@@ -71,6 +72,18 @@ let apiFootballLiveCatalog = { at: 0, rows: [] };
 const apiFootballLiveStatsCache = new Map();
 let apiFootballLastStatsRequestAt = 0;
 let apiFootballLastStatsFixtureId = "";
+const GOAL_API_DAILY_REQUEST_LIMIT = 300;
+const GOAL_API_CATALOG_REFRESH_MS = 60 * 60 * 1000;
+const GOAL_API_EMPTY_CATALOG_RETRY_MS = 15 * 60 * 1000;
+const GOAL_API_STATS_CACHE_MS = 3 * 60 * 1000;
+const GOAL_API_STATS_REQUEST_GAP_MS = 3 * 60 * 1000;
+let goalApiLiveCatalog = { at: 0, rows: [] };
+const goalApiLiveStatsCache = new Map();
+let goalApiLastStatsRequestAt = 0;
+let goalApiLastStatsFixtureId = "";
+let goalApiBackoffUntil = 0;
+let goalApiConsecutiveFailures = 0;
+
 const SOCCER_DATA_CATALOG_REFRESH_MS = 2 * 60 * 60 * 1000;
 const SOCCER_DATA_CATALOG_EMPTY_RETRY_MS = 15 * 60 * 1000;
 const SOCCER_DATA_STATS_REQUEST_GAP_MS = 20 * 60 * 1000;
@@ -1483,6 +1496,9 @@ const soccerDataRequestBudget = createDailyRequestBudget({
 });
 const apiFootballStatsRequestBudget = createDailyRequestBudget({
   pool: analyticsPool, provider: "api-football-live-stats", limit: API_FOOTBALL_STATS_DAILY_REQUEST_LIMIT
+});
+const goalApiRequestBudget = createDailyRequestBudget({
+  pool: analyticsPool, provider: "goal-api-live-stats", limit: GOAL_API_DAILY_REQUEST_LIMIT
 });
 // Keep Cloud Alert persistence isolated from the shared analytics pool.
 // This prevents unrelated history/analytics queries from starving live alert
@@ -8633,6 +8649,145 @@ const server = http.createServer(async (req, res) => {
       } else if (process.env.API_FOOTBALL_STATS_CANARY_ENABLED === "true" && !apiFootballStatsKey) {
         console.warn("[API-Football canary] enabled but API_FOOTBALL_STATS_API_KEY is missing");
       }
+
+      // GOAL API is an independent, budget-capped source for measured live match stats.
+      // It fills missing fields only; absent SOT stays null and no alert protocol is changed.
+      const goalApiKey = process.env.GOAL_API_KEY || "";
+      if (goalApiKey && matches.length) {
+        const now = Date.now();
+        const utcDay = new Date(now).toISOString().slice(0, 10);
+        if ((!goalApiLiveCatalog.at || now - goalApiLiveCatalog.at >= GOAL_API_CATALOG_REFRESH_MS) &&
+            now >= goalApiBackoffUntil) {
+          const quota = await goalApiRequestBudget.consume({ day: utcDay });
+          if (quota.allowed) {
+            try {
+              const response = await fetch("https://api.goal-api.com/v1/fixtures/live", {
+                headers: { "Accept": "application/json", "Authorization": "Bearer " + goalApiKey },
+                signal: AbortSignal.timeout(10000)
+              });
+              if (response.ok) {
+                const payload = await response.json();
+                const rows = extractGoalApiLiveFixtures(payload);
+                goalApiLiveCatalog = {
+                  at: rows.length ? now : now - GOAL_API_CATALOG_REFRESH_MS + GOAL_API_EMPTY_CATALOG_RETRY_MS,
+                  rows
+                };
+                goalApiConsecutiveFailures = 0;
+                goalApiBackoffUntil = 0;
+                console.log("[GOAL API] live catalogue:", JSON.stringify({
+                  httpStatus: response.status, fixtures: rows.length,
+                  dailyRequests: quota.used, dailyLimit: GOAL_API_DAILY_REQUEST_LIMIT
+                }));
+              } else {
+                const delay = getGoalApiRetryDelayMs(response.headers.get("retry-after"), ++goalApiConsecutiveFailures);
+                if (response.status === 429 || response.status >= 500) goalApiBackoffUntil = now + delay;
+                goalApiLiveCatalog = { at: now, rows: [] };
+                console.warn("[GOAL API] live catalogue unavailable:", JSON.stringify({
+                  status: response.status, backoffMs: goalApiBackoffUntil > now ? delay : 0,
+                  dailyRequests: quota.used
+                }));
+              }
+            } catch (error) {
+              const delay = getGoalApiRetryDelayMs("", ++goalApiConsecutiveFailures);
+              goalApiBackoffUntil = now + delay;
+              goalApiLiveCatalog = { at: now, rows: [] };
+              console.warn("[GOAL API] live catalogue failed:", JSON.stringify({
+                error: error.message || "request failed", backoffMs: delay
+              }));
+            }
+          } else {
+            console.warn("[GOAL API] catalogue blocked by durable quota:", JSON.stringify({
+              reason: quota.reason, used: quota.used, dailyLimit: GOAL_API_DAILY_REQUEST_LIMIT
+            }));
+          }
+        }
+
+        const matched = matches.map(match => {
+          const result = matchGoalApiFixture(match, goalApiLiveCatalog.rows);
+          return { match, fixture: result.fixture, ambiguous: result.ambiguous };
+        }).filter(item => item.fixture);
+
+        for (const item of matched) {
+          const cached = goalApiLiveStatsCache.get(String(item.fixture.id));
+          if (cached?.stats) applyGoalApiFixtureStats(item.match, item.fixture, cached.stats);
+        }
+
+        const candidates = matched.filter(item => {
+          const sides = item.match.teams || [];
+          const missingSot = sides.length >= 2 && sides.slice(0, 2).some(team => team.shotsOnTarget == null);
+          const cached = goalApiLiveStatsCache.get(String(item.fixture.id));
+          return missingSot && (!cached || now - cached.at >= GOAL_API_STATS_CACHE_MS);
+        }).sort((a, b) => {
+          const aAt = goalApiLiveStatsCache.get(String(a.fixture.id))?.at ?? 0;
+          const bAt = goalApiLiveStatsCache.get(String(b.fixture.id))?.at ?? 0;
+          return aAt - bAt || String(a.fixture.id).localeCompare(String(b.fixture.id));
+        });
+
+        const candidate = candidates.find(item =>
+          String(item.fixture.id).localeCompare(goalApiLastStatsFixtureId) > 0
+        ) || candidates[0] || null;
+
+        if (candidate && now - goalApiLastStatsRequestAt >= GOAL_API_STATS_REQUEST_GAP_MS &&
+            now >= goalApiBackoffUntil) {
+          const quota = await goalApiRequestBudget.consume({ day: utcDay });
+          if (quota.allowed) {
+            const fixtureId = String(candidate.fixture.id);
+            goalApiLastStatsRequestAt = now;
+            goalApiLastStatsFixtureId = fixtureId;
+            try {
+              const response = await fetch("https://api.goal-api.com/v1/fixtures/" +
+                encodeURIComponent(fixtureId) + "/statistics", {
+                headers: { "Accept": "application/json", "Authorization": "Bearer " + goalApiKey },
+                signal: AbortSignal.timeout(10000)
+              });
+              if (response.ok) {
+                const payload = await response.json();
+                const stats = extractGoalApiFixtureStats(payload);
+                goalApiLiveStatsCache.set(fixtureId, { at: now, stats });
+                goalApiConsecutiveFailures = 0;
+                goalApiBackoffUntil = 0;
+                const supplied = stats ? applyGoalApiFixtureStats(candidate.match, candidate.fixture, stats) :
+                  { suppliedFields: 0, suppliedSot: false };
+                console.log("[GOAL API] fixture statistics:", JSON.stringify({
+                  fixtureId, home: candidate.match.home, away: candidate.match.away,
+                  statsPresent: Boolean(stats), suppliedFields: supplied.suppliedFields,
+                  suppliedSot: supplied.suppliedSot, dailyRequests: quota.used,
+                  dailyLimit: GOAL_API_DAILY_REQUEST_LIMIT
+                }));
+              } else {
+                const delay = getGoalApiRetryDelayMs(response.headers.get("retry-after"), ++goalApiConsecutiveFailures);
+                if (response.status === 429 || response.status >= 500) goalApiBackoffUntil = now + delay;
+                console.warn("[GOAL API] fixture statistics unavailable:", JSON.stringify({
+                  fixtureId, status: response.status, backoffMs: goalApiBackoffUntil > now ? delay : 0,
+                  dailyRequests: quota.used
+                }));
+              }
+            } catch (error) {
+              const delay = getGoalApiRetryDelayMs("", ++goalApiConsecutiveFailures);
+              goalApiBackoffUntil = now + delay;
+              console.warn("[GOAL API] fixture statistics failed:", JSON.stringify({
+                fixtureId, error: error.message || "request failed", backoffMs: delay
+              }));
+            }
+          } else {
+            console.warn("[GOAL API] stats blocked by durable quota:", JSON.stringify({
+              reason: quota.reason, used: quota.used, dailyLimit: GOAL_API_DAILY_REQUEST_LIMIT
+            }));
+          }
+        }
+
+        console.log("[GOAL API] cycle diagnostic:", JSON.stringify({
+          keyConfigured: true, catalogueFixtures: goalApiLiveCatalog.rows.length,
+          matchedFixtures: matched.length,
+          ambiguousMatches: matches.filter(match => matchGoalApiFixture(match, goalApiLiveCatalog.rows).ambiguous).length,
+          statsCached: goalApiLiveStatsCache.size,
+          candidate: candidate ? { home: candidate.match.home, away: candidate.match.away } : null,
+          dailyLimit: GOAL_API_DAILY_REQUEST_LIMIT
+        }));
+      } else if (!goalApiKey) {
+        // Do not log or expose the secret; only report configuration state.
+      }
+
       // SportAPI canary: supplement only missing cumulative match statistics.
       // It deliberately does not replace the scoreboard/clock and does not change
       // rolling-window, AI Alert, HI Activity, VIP, or settlement protocol logic.
