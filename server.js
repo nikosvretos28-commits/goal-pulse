@@ -7117,6 +7117,7 @@ const server = http.createServer(async (req, res) => {
       const normalizeCrossFeedName = value => String(value || "").normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "").toLowerCase()
         .replace(/\b(fc|cf|sc|afc|club|football|soccer|the)\b/g, " ")
+        .replace(/^\d+\s+/, "")
         .replace(/[^a-z0-9]+/g, " ").trim();
       const leagueTokens = value => normalizeCrossFeedName(value).split(" ")
         .filter(token => token && !["league","cup","championship","division","premier","national"].includes(token));
