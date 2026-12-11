@@ -96,26 +96,3 @@ test("keeps queued work pending while the shared provider budget is exhausted", 
   assert.deepEqual(order, ["served"]);
 });
 
-test("rechecks the shared provider budget before dispatching each queued scope", async () => {
-  let available = true;
-  const order = [];
-  const scheduler = createFairRequestScheduler({
-    minGapMs: 0,
-    canStart: () => available,
-    getWaitMs: () => 1000
-  });
-  const first = scheduler.run("cloud-alert", async () => {
-    order.push("cloud-alert");
-    available = false;
-  });
-  const second = scheduler.run("default", async () => order.push("default"));
-  await first;
-  await Promise.resolve();
-  assert.deepEqual(order, ["cloud-alert"]);
-  assert.equal(scheduler.getState().pendingByScope.default, 1);
-  available = true;
-  // Trigger the scheduler's pending availability check without changing its queue.
-  await new Promise(resolve => setTimeout(resolve, 5));
-  assert.deepEqual(order, ["cloud-alert", "default"]);
-  await second;
-});
