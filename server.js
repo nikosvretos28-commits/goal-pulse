@@ -41,7 +41,7 @@ const { addRollingTrends } = require("./rolling-trend-history");
 const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow } = require("./live-intelligence");
 const { createLiveIntelligenceRuntime } = require("./live-intelligence-runtime");
 const { createSharedLiveMetricsCoordinator } = require("./shared-live-metrics-coordinator");
-const { extractApiFootballLiveFixtures, extractApiFootballFixtureStats, matchApiFootballFixture, applyApiFootballFixtureStats } = require("./api-football-live-stats");
+const { extractApiFootballLiveFixtures, extractApiFootballFixtureStats, matchApiFootballFixture, applyApiFootballFixtureStats, getApiFootballAccountAccessError } = require("./api-football-live-stats");
 const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
 let Pool = null;
@@ -72,6 +72,9 @@ let apiFootballLiveCatalog = { at: 0, rows: [] };
 const apiFootballLiveStatsCache = new Map();
 let apiFootballLastStatsRequestAt = 0;
 let apiFootballLastStatsFixtureId = "";
+// Stop spending daily quota when API-Football explicitly reports a suspended account.
+const API_FOOTBALL_ACCESS_BLOCK_MS = 6 * 60 * 60 * 1000;
+let apiFootballAccessBlockedUntil = 0;
 const GOAL_API_DAILY_REQUEST_LIMIT = 300;
 const GOAL_API_CATALOG_REFRESH_MS = 60 * 60 * 1000;
 const GOAL_API_EMPTY_CATALOG_RETRY_MS = 15 * 60 * 1000;
@@ -8541,7 +8544,7 @@ const server = http.createServer(async (req, res) => {
       if (process.env.API_FOOTBALL_STATS_CANARY_ENABLED === "true" && apiFootballStatsKey && matches.length) {
         const now = Date.now();
         const utcDay = new Date(now).toISOString().slice(0, 10);
-        if (!apiFootballLiveCatalog.at || now - apiFootballLiveCatalog.at >= API_FOOTBALL_STATS_CATALOG_REFRESH_MS) {
+        if (now >= apiFootballAccessBlockedUntil && (!apiFootballLiveCatalog.at || now - apiFootballLiveCatalog.at >= API_FOOTBALL_STATS_CATALOG_REFRESH_MS)) {
           const quota = await apiFootballStatsRequestBudget.consume({ day: utcDay });
           if (quota.allowed) {
             try {
@@ -8551,6 +8554,14 @@ const server = http.createServer(async (req, res) => {
               });
               if (response.ok) {
                 const payload = await response.json();
+                const accessError = getApiFootballAccountAccessError(payload);
+                if (accessError) {
+                  apiFootballLiveCatalog = { at: now, rows: [] };
+                  apiFootballAccessBlockedUntil = now + API_FOOTBALL_ACCESS_BLOCK_MS;
+                  console.warn("[API-Football canary] account access blocked; pausing requests:", JSON.stringify({
+                    error: accessError.slice(0, 240), blockedForMs: API_FOOTBALL_ACCESS_BLOCK_MS
+                  }));
+                } else {
                 apiFootballLiveCatalog = { at: now, rows: extractApiFootballLiveFixtures(payload) };
                 // HTTP 200 does not guarantee that the provider returned usable data.
                 // Keep the response diagnostics sanitized: never log request headers or API keys.
@@ -8572,6 +8583,7 @@ const server = http.createServer(async (req, res) => {
                   rateLimit: providerRateLimit,
                   dailyRequests: quota.used, dailyLimit: API_FOOTBALL_STATS_DAILY_REQUEST_LIMIT
                 }));
+                }
               } else {
                 apiFootballLiveCatalog = { at: now, rows: [] };
                 console.warn("[API-Football canary] live catalogue unavailable:", JSON.stringify({ status: response.status }));
@@ -8641,7 +8653,8 @@ const server = http.createServer(async (req, res) => {
           }
         }
         console.log("[API-Football canary] cycle diagnostic:", JSON.stringify({
-          keyConfigured: true, catalogueFixtures: apiFootballLiveCatalog.rows.length,
+          keyConfigured: true, accountAccessBlocked: now < apiFootballAccessBlockedUntil,
+          catalogueFixtures: apiFootballLiveCatalog.rows.length,
           matchedFixtures: matched.length, ambiguousMatches: matches.filter(match => matchApiFootballFixture(match, apiFootballLiveCatalog.rows).ambiguous).length,
           statsCached: apiFootballLiveStatsCache.size,
           candidate: candidate ? { home: candidate.match.home, away: candidate.match.away } : null

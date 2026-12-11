@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
-  normalizeApiFootballTeamName, extractApiFootballLiveFixtures,
+  normalizeApiFootballTeamName, extractApiFootballLiveFixtures, getApiFootballAccountAccessError,
   extractApiFootballFixtureStats, matchApiFootballFixture, applyApiFootballFixtureStats
 } = require("./api-football-live-stats");
 
@@ -53,4 +53,10 @@ test("does not invent values or overwrite verified zeros", () => {
   const fixture = { teams: { home: { name: "A" }, away: { name: "B" } } };
   const stats = { home: { values: { shotsOnTarget: 8 } }, away: { values: {} } };
   assert.deepEqual(applyApiFootballFixtureStats(match, fixture, stats), { suppliedFields: 0, suppliedSot: false });
+});
+
+test("detects provider account suspension in HTTP-200 error envelopes", () => {
+  assert.match(getApiFootballAccountAccessError({ errors: { access: "Your account is suspended" } }), /suspended/i);
+  assert.equal(getApiFootballAccountAccessError({ errors: {} }), "");
+  assert.equal(getApiFootballAccountAccessError({ errors: { timezone: "Invalid timezone" } }), "");
 });

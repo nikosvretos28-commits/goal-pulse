@@ -87,7 +87,7 @@ function extractGoalApiFixtureStats(payload) {
     for (const key of labelKeys) {
       if (row?.[key] != null) { rawType = row[key]; break; }
     }
-    const type = String(rawType).trim().toLowerCase().replace(/[-_]+/g, " ").replace(/\\s+/g, " ");
+    const type = String(rawType).trim().toLowerCase().replace(/[-_]+/g, " ").replace(/\s+/g, " ");
     for (const [field, aliases] of Object.entries(fields)) {
       if (!aliases.includes(type)) continue;
       const home = numericOrNull(row?.home ?? row?.homeValue ?? row?.home_value ?? row?.homeTeamValue);

@@ -26,6 +26,13 @@ const STAT_FIELDS = Object.freeze({
   goalkeeperSaves: ["Goalkeeper Saves"]
 });
 
+function getApiFootballAccountAccessError(payload) {
+  const errors = payload?.errors;
+  if (!errors || typeof errors !== "object") return "";
+  const message = String(errors.access || errors.account || "").trim();
+  return /suspend|access denied|account inactive/i.test(message) ? message : "";
+}
+
 function extractApiFootballLiveFixtures(payload) {
   return Array.isArray(payload?.response) ? payload.response : [];
 }
@@ -114,6 +121,7 @@ function applyApiFootballFixtureStats(match, fixture, stats) {
 module.exports = {
   normalizeApiFootballTeamName,
   extractApiFootballLiveFixtures,
+  getApiFootballAccountAccessError,
   extractApiFootballFixtureStats,
   matchApiFootballFixture,
   applyApiFootballFixtureStats
