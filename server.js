@@ -42,7 +42,7 @@ const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow } = require(
 const { createLiveIntelligenceRuntime } = require("./live-intelligence-runtime");
 const { createSharedLiveMetricsCoordinator } = require("./shared-live-metrics-coordinator");
 const { extractApiFootballLiveFixtures, extractApiFootballFixtureStats, matchApiFootballFixture, applyApiFootballFixtureStats } = require("./api-football-live-stats");
-const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, matchGoalApiFixture, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
+const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
 let Pool = null;
 try { ({ Pool } = require("pg")); } catch {}
@@ -8751,7 +8751,9 @@ const server = http.createServer(async (req, res) => {
                 console.log("[GOAL API] fixture statistics:", JSON.stringify({
                   fixtureId, home: candidate.match.home, away: candidate.match.away,
                   statsPresent: Boolean(stats), suppliedFields: supplied.suppliedFields,
-                  suppliedSot: supplied.suppliedSot, dailyRequests: quota.used,
+                  suppliedSot: supplied.suppliedSot,
+                  responseShape: describeGoalApiFixtureStatsPayload(payload),
+                  dailyRequests: quota.used,
                   dailyLimit: GOAL_API_DAILY_REQUEST_LIMIT
                 }));
               } else {

@@ -6,6 +6,7 @@ const {
   normalizeGoalApiTeamName,
   extractGoalApiLiveFixtures,
   extractGoalApiFixtureStats,
+  describeGoalApiFixtureStatsPayload,
   matchGoalApiFixture,
   applyGoalApiFixtureStats,
   getGoalApiRetryDelayMs
@@ -78,4 +79,17 @@ test("honours Retry-After seconds and uses capped exponential backoff", () => {
   assert.equal(getGoalApiRetryDelayMs("", 1), 60000);
   assert.equal(getGoalApiRetryDelayMs("", 3), 240000);
   assert.equal(getGoalApiRetryDelayMs("", 20), 900000);
+});
+
+test("extracts stats from alternate documented-envelope placements and row aliases", () => {
+  const payload = { data: { statistics: [
+    { stat_name: "Shots on Target", home_value: "4", away_value: "2" },
+    { stat_type: "corners", home_value: "3", away_value: "1" }
+  ] } };
+  assert.deepEqual(extractGoalApiFixtureStats(payload), {
+    home: { shotsOnTarget: 4, corners: 3 },
+    away: { shotsOnTarget: 2, corners: 1 }
+  });
+  assert.equal(describeGoalApiFixtureStatsPayload(payload).statsPath, "data.statistics");
+  assert.deepEqual(extractGoalApiFixtureStats({ data: { stats: [] } }), null);
 });

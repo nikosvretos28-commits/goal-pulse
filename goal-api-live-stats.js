@@ -33,25 +33,65 @@ function extractGoalApiLiveFixtures(payload) {
   return [];
 }
 
+function goalApiStatsRows(payload) {
+  const candidates = [
+    ["data.match.fullTime", payload?.data?.match?.fullTime],
+    ["data.match.statistics", payload?.data?.match?.statistics],
+    ["data.statistics", payload?.data?.statistics],
+    ["data.stats", payload?.data?.stats],
+    ["data.fullTime", payload?.data?.fullTime],
+    ["statistics", payload?.statistics],
+    ["stats", payload?.stats],
+    ["data", payload?.data]
+  ];
+  return candidates.find(([, value]) => Array.isArray(value)) || ["", []];
+}
+
+function describeGoalApiFixtureStatsPayload(payload) {
+  const [path, rows] = goalApiStatsRows(payload);
+  const labelKeys = ["type", "name", "label", "stat", "statName", "stat_name", "statType", "stat_type"];
+  const labels = [...new Set(rows.slice(0, 40).map(row => {
+    for (const key of labelKeys) {
+      const value = row?.[key];
+      if (typeof value === "string" || typeof value === "number") return String(value).slice(0, 80);
+    }
+    return "";
+  }).filter(Boolean))].slice(0, 30);
+  return {
+    rootKeys: Object.keys(payload || {}).slice(0, 20),
+    dataKeys: Object.keys(payload?.data || {}).slice(0, 30),
+    matchKeys: Object.keys(payload?.data?.match || {}).slice(0, 30),
+    statsPath: path || null,
+    rowCount: rows.length,
+    sampleRowKeys: rows[0] && typeof rows[0] === "object" ? Object.keys(rows[0]).slice(0, 30) : [],
+    labels
+  };
+}
+
 function extractGoalApiFixtureStats(payload) {
-  const rows = payload?.data?.match?.fullTime;
-  if (!Array.isArray(rows)) return null;
+  const [, rows] = goalApiStatsRows(payload);
+  if (!rows.length) return null;
   const values = { home: {}, away: {} };
   const fields = {
-    shotsOnTarget: ["shots on target", "shots on goal", "shotsontarget", "shots_on_target"],
-    totalShots: ["total shots", "totalshots", "total_shots"],
+    shotsOnTarget: ["shots on target", "shots on goal", "shotsontarget", "shots_on_target", "sot", "on target"],
+    totalShots: ["total shots", "totalshots", "total_shots", "shots"],
     shotsOffTarget: ["shots off target", "shots off goal", "shotsofftarget", "shots_off_target"],
     blockedShots: ["blocked shots", "blockedshots", "blocked_shots"],
     corners: ["corner kicks", "corners", "cornerkicks"],
     possession: ["ball possession", "possession", "ballpossession"],
     goalkeeperSaves: ["goalkeeper saves", "saves", "goalkeepersaves"]
   };
+  const labelKeys = ["type", "name", "label", "stat", "statName", "stat_name", "statType", "stat_type"];
   for (const row of rows) {
-    const type = String(row?.type || row?.name || "").trim().toLowerCase();
+    let rawType = "";
+    for (const key of labelKeys) {
+      if (row?.[key] != null) { rawType = row[key]; break; }
+    }
+    const type = String(rawType).trim().toLowerCase().replace(/[-_]+/g, " ").replace(/\\s+/g, " ");
     for (const [field, aliases] of Object.entries(fields)) {
       if (!aliases.includes(type)) continue;
-      const home = numericOrNull(row?.home);
-      const away = numericOrNull(row?.away);
+      const home = numericOrNull(row?.home ?? row?.homeValue ?? row?.home_value ?? row?.homeTeamValue);
+      const away = numericOrNull(row?.away ?? row?.awayValue ?? row?.away_value ?? row?.awayTeamValue);
       if (home !== null) values.home[field] = home;
       if (away !== null) values.away[field] = away;
       break;
@@ -143,6 +183,7 @@ module.exports = {
   normalizeGoalApiTeamName,
   extractGoalApiLiveFixtures,
   extractGoalApiFixtureStats,
+  describeGoalApiFixtureStatsPayload,
   goalApiFixtureTeams,
   matchGoalApiFixture,
   applyGoalApiFixtureStats,
