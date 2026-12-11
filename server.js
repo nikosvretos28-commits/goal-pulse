@@ -18,6 +18,7 @@ const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDat
 const { createDailyRequestBudget } = require("./daily-request-budget");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
 const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, sortSportScoreRefreshCandidates, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
+const { normalizeCrossFeedTeamName } = require("./cross-feed-team-name");
 const { findPitchApiFixtureCandidates, normalizePitchApiTeamName, getPitchApiFixtureOrientation, findPitchApiLeagueCandidates, findPitchApiLeaguesByCountry } = require("./pitchapi-fixture-match");
 const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirstHalfEightSotMinute } = require("./ai-minute-window");
 const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth } = require("./competition-history");
@@ -7114,11 +7115,7 @@ const server = http.createServer(async (req, res) => {
       // Conservative SportScore -> ESPN live-event linking. Require exact normalized
       // home/away teams, a close kickoff timestamp, compatible competition names,
       // and one unique ESPN candidate. No fuzzy team-only links are accepted.
-      const normalizeCrossFeedName = value => String(value || "").normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "").toLowerCase()
-        .replace(/\b(fc|cf|sc|afc|club|football|soccer|the)\b/g, " ")
-        .replace(/^\d+\s+/, "")
-        .replace(/[^a-z0-9]+/g, " ").trim();
+      const normalizeCrossFeedName = normalizeCrossFeedTeamName;
       const leagueTokens = value => normalizeCrossFeedName(value).split(" ")
         .filter(token => token && !["league","cup","championship","division","premier","national"].includes(token));
       const compatibleCompetitions = (left, right) => {
