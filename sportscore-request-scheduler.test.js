@@ -67,3 +67,55 @@ test("failed requests release the scheduler for the next scope", async () => {
   await assert.rejects(failed, /provider failure/);
   assert.equal(await next, "continued");
 });
+
+
+test("keeps queued work pending while the shared provider budget is exhausted", async () => {
+  let available = false;
+  let clock = 1000;
+  const scheduled = [];
+  const order = [];
+  const scheduler = createFairRequestScheduler({
+    minGapMs: 0,
+    now: () => clock,
+    canStart: () => available,
+    getWaitMs: () => 60000,
+    setTimeout: (callback, delay) => {
+      scheduled.push({ callback, delay });
+      return scheduled.length;
+    }
+  });
+  const pending = scheduler.run("default", async () => { order.push("served"); });
+  await Promise.resolve();
+  assert.equal(order.length, 0);
+  assert.equal(scheduler.getState().pendingByScope.default, 1);
+  assert.equal(scheduled[0].delay, 60000);
+  available = true;
+  clock += 60000;
+  scheduled[0].callback();
+  await pending;
+  assert.deepEqual(order, ["served"]);
+});
+
+test("rechecks the shared provider budget before dispatching each queued scope", async () => {
+  let available = true;
+  const order = [];
+  const scheduler = createFairRequestScheduler({
+    minGapMs: 0,
+    canStart: () => available,
+    getWaitMs: () => 1000
+  });
+  const first = scheduler.run("cloud-alert", async () => {
+    order.push("cloud-alert");
+    available = false;
+  });
+  const second = scheduler.run("default", async () => order.push("default"));
+  await first;
+  await Promise.resolve();
+  assert.deepEqual(order, ["cloud-alert"]);
+  assert.equal(scheduler.getState().pendingByScope.default, 1);
+  available = true;
+  // Trigger the scheduler's pending availability check without changing its queue.
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(order, ["cloud-alert", "default"]);
+  await second;
+});
