@@ -18,6 +18,7 @@ const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDat
 const { createDailyRequestBudget } = require("./daily-request-budget");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
 const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, sortSportScoreRefreshCandidates, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
+const { createFairRequestScheduler } = require("./sportscore-request-scheduler");
 const { normalizeCrossFeedTeamName } = require("./cross-feed-team-name");
 const { findPitchApiFixtureCandidates, normalizePitchApiTeamName, getPitchApiFixtureOrientation, findPitchApiLeagueCandidates, findPitchApiLeaguesByCountry } = require("./pitchapi-fixture-match");
 const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirstHalfEightSotMinute } = require("./ai-minute-window");
@@ -1244,27 +1245,14 @@ function getSportScoreRetryAfterMs(response, now = Date.now()) {
   return Number.isFinite(retryAt) && retryAt > now ? retryAt - now : null;
 }
 const sportScoreMatchDetailInflight = new Map();
-let sportScoreDetailActiveRequests = 0;
-const sportScoreDetailWaiters = [];
-async function withSportScoreDetailSlot(task) {
-  // Serialize detail requests and spread them out to avoid provider burst throttling.
-  if (sportScoreDetailActiveRequests >= 1) await new Promise(resolve => sportScoreDetailWaiters.push(resolve));
-  sportScoreDetailActiveRequests++;
-  try {
-    const now = Date.now();
-    const requestsInWindow = sportScoreDetailRequestTimes.filter(at => now - at < SPORT_SCORE_DETAIL_RATE_WINDOW_MS).length;
-    // Do not make already-blocked work wait through the pacing delay during a 429 cooldown
-    // or after the 12-per-60-second budget is exhausted.
-    if (now >= sportScoreDetailCooldownUntil && requestsInWindow < SPORT_SCORE_DETAIL_MAX_REQUESTS_PER_WINDOW) {
-      const waitMs = Math.max(0, SPORT_SCORE_DETAIL_MIN_GAP_MS - (now - sportScoreDetailLastOutboundAt));
-      if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
-    }
-    return await task();
-  } finally {
-    sportScoreDetailActiveRequests--;
-    const next = sportScoreDetailWaiters.shift();
-    if (next) next();
-  }
+const sportScoreDetailScheduler = createFairRequestScheduler({
+  scopeOrder: ["cloud-alert", "matrix-alert", "high-activity", "default"],
+  minGapMs: SPORT_SCORE_DETAIL_MIN_GAP_MS
+});
+function withSportScoreDetailSlot(task, scope = "default") {
+  // One shared round-robin queue prevents any scanner scope from monopolizing
+  // the global rolling request budget when multiple scopes have pending work.
+  return sportScoreDetailScheduler.run(scope, task);
 }
 // Share ESPN's per-match summary between AI/VIP, HI Activity, and push scans.
 // A short TTL limits duplicate provider calls while keeping live stats reasonably fresh.
@@ -1309,7 +1297,7 @@ async function fetchEspnSoccerSummary(leagueCode, eventId) {
   }
 }
 
-async function fetchSportScoreMatchDetail(slug, cycleAudit = null) {
+async function fetchSportScoreMatchDetail(slug, cycleAudit = null, scope = "default") {
   const key = String(slug || "");
   const now = Date.now();
   const cached = sportScoreMatchDetailCache.get(key);
@@ -1352,7 +1340,7 @@ async function fetchSportScoreMatchDetail(slug, cycleAudit = null) {
             headers: { "Accept": "application/json" },
             signal: AbortSignal.timeout(10000)
           });
-        });
+        }, scope);
         if (response?.blocked) {
           return {
             ok: false,
@@ -7405,13 +7393,13 @@ const server = http.createServer(async (req, res) => {
                 } else {
                   const fixtureCycleAudit = { newRequests: 0, cacheHits: 0, inflightHits: 0 };
                 sportScoreCycleFixtureAudits.push({ eventId, slug, home: homeName, away: awayName, audit: fixtureCycleAudit });
-                let detailResult = await fetchSportScoreMatchDetail(slug, fixtureCycleAudit);
+                let detailResult = await fetchSportScoreMatchDetail(slug, fixtureCycleAudit, scannerScope);
                 if (detailResult.cooldown || detailResult.rateLimited || detailResult.provider429) markRotationBlocked(itemIndex);
                 if (detailResult.status === 404 && slug.includes("-vs-")) {
                   const parts = slug.split("-vs-");
                   if (parts.length === 2) {
                     const reverseSlug = parts[1] + "-vs-" + parts[0];
-                    const reverseResult = await fetchSportScoreMatchDetail(reverseSlug, fixtureCycleAudit);
+                    const reverseResult = await fetchSportScoreMatchDetail(reverseSlug, fixtureCycleAudit, scannerScope);
                     if (reverseResult.cooldown || reverseResult.rateLimited || reverseResult.provider429) markRotationBlocked(itemIndex);
                     if (reverseResult.ok) { slug = reverseSlug; detailResult = reverseResult; }
                     else {
