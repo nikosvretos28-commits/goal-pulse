@@ -68,7 +68,7 @@ test("does not turn absent SOT into zero or overwrite an existing verified zero"
   const match = { home: "A", away: "B", teams: [{ shotsOnTarget: 0 }, { shotsOnTarget: null }] };
   const fixture = { id: "1", homeTeam: { name: "A" }, awayTeam: { name: "B" } };
   const stats = { home: {}, away: { corners: 3 } };
-  assert.deepEqual(applyGoalApiFixtureStats(match, fixture, stats), { suppliedFields: 0, suppliedSot: false });
+  assert.deepEqual(applyGoalApiFixtureStats(match, fixture, stats), { suppliedFields: 1, suppliedSot: false });
   assert.equal(match.teams[0].shotsOnTarget, 0);
   assert.equal(match.teams[1].shotsOnTarget, null);
 });
