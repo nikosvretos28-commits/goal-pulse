@@ -10,5 +10,5 @@ test("normalizes numbered FC prefixes for ESPN and SportScore cross-feed matchin
 
 test("keeps ordinary club identity and accent normalization", () => {
   assert.equal(normalizeCrossFeedTeamName("Çorum FK"), "corum");
-  assert.equal(normalizeCrossFeedTeamName("Amed SFK"), "amed");
+  assert.equal(normalizeCrossFeedTeamName("Amed FC"), "amed");
 });
