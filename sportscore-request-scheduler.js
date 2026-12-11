@@ -29,7 +29,7 @@ function createFairRequestScheduler(options = {}) {
     if (active || timer) return;
     const scope = nextScope();
     if (!scope) return;
-    const waitMs = Math.max(0, minGapMs - (now() - lastStartedAt));
+    const waitMs = lastStartedAt ? Math.max(0, minGapMs - (now() - lastStartedAt)) : 0;
     if (waitMs > 0) {
       timer = schedule(() => {
         timer = null;
