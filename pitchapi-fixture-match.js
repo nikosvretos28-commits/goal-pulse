@@ -2,7 +2,7 @@
 
 function normalizePitchApiTeamName(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/\b(fc|cf|sc|afc|fk|kf|club|football|soccer)\b/g, " ")
+    .toLowerCase().replace(/ł/g, "l").replace(/\b(fc|cf|sc|afc|fk|kf|club|football|soccer)\b/g, " ")
     .replace(/[^a-z0-9]+/g, " ").trim();
 }
 
@@ -37,7 +37,7 @@ function findPitchApiFixtureCandidates(fixtures, {
   const home = normalizePitchApiTeamName(homeName);
   const away = normalizePitchApiTeamName(awayName);
   const expectedKickoff = parsePitchApiKickoff(kickoff);
-  if (!home || !away || !Number.isFinite(expectedKickoff) || !Array.isArray(fixtures)) return [];
+  if (!home || !away || !Array.isArray(fixtures)) return [];
   return fixtures.filter(match => {
     const orientation = getPitchApiFixtureOrientation(
       match?.home_team?.name || match?.home_team || match?.home,
@@ -52,7 +52,7 @@ function findPitchApiFixtureCandidates(fixtures, {
     const pitchKickoff = parsePitchApiKickoff(rawPitchKickoff);
     // Some catalogue rows omit kickoff entirely. Keep an exact, unique
     // team-pair candidate; the fixture-specific /live endpoint remains the final gate.
-    if (!Number.isFinite(pitchKickoff)) return true;
+    if (!Number.isFinite(expectedKickoff) || !Number.isFinite(pitchKickoff)) return true;
     return Math.abs(pitchKickoff - expectedKickoff) <= maxKickoffDeltaMs;
   });
 }

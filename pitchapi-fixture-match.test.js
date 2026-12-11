@@ -99,3 +99,21 @@ test("keeps the correct home/away orientation when only one provider includes FK
 test("does not infer an orientation for a different team pair", () => {
   assert.equal(getPitchApiFixtureOrientation("Iğdır", "Fenerbahçe", "Iğdır FK", "Sivasspor"), null);
 });
+
+test("matches a unique exact team pair when SportScore omits its kickoff timestamp", () => {
+  const rows = [{ id: "m_123456", home_team: { name: "Wisła Płock" },
+    away_team: { name: "Raków Częstochowa" }, status: "not_started" }];
+  assert.deepEqual(findPitchApiFixtureCandidates(rows, {
+    homeName: "Wisla Plock", awayName: "Rakow Czestochowa"
+  }), [rows[0]]);
+});
+
+test("keeps duplicate exact team pairs ambiguous when kickoff is unavailable", () => {
+  const rows = [
+    { id: "m_123456", home_team: { name: "Wisła Płock" }, away_team: { name: "Raków Częstochowa" } },
+    { id: "m_654321", home_team: { name: "Wisla Plock" }, away_team: { name: "Rakow Czestochowa" } }
+  ];
+  assert.equal(findPitchApiFixtureCandidates(rows, {
+    homeName: "Wisla Plock", awayName: "Rakow Czestochowa"
+  }).length, 2);
+});
