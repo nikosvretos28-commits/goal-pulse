@@ -67,28 +67,26 @@ function normalizePitchApiCountryName(value) {
   return normalizePitchApiLeagueName(value);
 }
 
-function findPitchApiLeagueCandidates(leagues, { name, country } = {}) {
-  const expectedName = normalizePitchApiLeagueName(name);
+function findPitchApiLeaguesByCountry(leagues, country) {
   const expectedCountry = normalizePitchApiCountryName(country);
-  if (!expectedName || !Array.isArray(leagues)) return [];
-  const nameMatches = leagues.filter(league =>
-    normalizePitchApiLeagueName(league?.name) === expectedName
-  );
-  if (!expectedCountry) return nameMatches;
+  if (!expectedCountry || !Array.isArray(leagues)) return [];
   const countryAliases = {
     england:["eng","gb","gbr","uk"], scotland:["sco","gb","gbr","uk"],
     spain:["esp"], italy:["ita"], germany:["deu","ger","de"],
-    france:["fra"], portugal:["prt","por","pt"], netherlands:["nld","ned","nl"], greece:["grc","gre","gr"],
-    greece:["grc","gre","gr"], turkey:["tur"], egypt:["egy"], brazil:["bra"],
+    france:["fra"], portugal:["prt","por","pt"], netherlands:["nld","ned","nl"],
+    greece:["grc","gre","gr"], turkey:["tur","turkiye"], egypt:["egy"], brazil:["bra"],
     argentina:["arg"], usa:["usa"], "united states":["usa"],
     mexico:["mex"], australia:["aus"], belgium:["bel"], austria:["aut"],
     switzerland:["che","sui","ch"], denmark:["dnk","den","dk"],
     norway:["nor"], sweden:["swe"], poland:["pol"], japan:["jpn"],
-    "south korea":["kor"], "saudi arabia":["sau"], "south africa":["zaf","rsa"], iran:["irn","ir"],
-    iraq:["irq","iq"], ukraine:["ukr","ua"], international:["int"]
+    "south korea":["kor"], "saudi arabia":["sau"], "south africa":["zaf","rsa"],
+    iran:["irn","ir"], iraq:["irq","iq"], jordan:["jor","jo"],
+    "united arab emirates":["are","uae"], libya:["lby","lib"], syria:["syr","sy"],
+    algeria:["dza","alg"], uganda:["uga","ug"], malta:["mlt","mt"],
+    international:["int"]
   };
   const expectedCodes = new Set(countryAliases[expectedCountry] || []);
-  return nameMatches.filter(league => {
+  return leagues.filter(league => {
     const rawCountry = league?.country;
     const countryValues = [
       typeof rawCountry === "string" ? rawCountry : rawCountry?.name,
@@ -103,11 +101,22 @@ function findPitchApiLeagueCandidates(leagues, { name, country } = {}) {
   });
 }
 
+function findPitchApiLeagueCandidates(leagues, { name, country } = {}) {
+  const expectedName = normalizePitchApiLeagueName(name);
+  if (!expectedName || !Array.isArray(leagues)) return [];
+  const scopedLeagues = country ? findPitchApiLeaguesByCountry(leagues, country) : leagues;
+  return scopedLeagues.filter(league =>
+    normalizePitchApiLeagueName(league?.name) === expectedName
+  );
+}
+
+
 module.exports = {
   normalizePitchApiTeamName,
   normalizePitchApiLeagueName,
   normalizePitchApiCountryName,
   findPitchApiLeagueCandidates,
+  findPitchApiLeaguesByCountry,
   parsePitchApiKickoff,
   getPitchApiFixtureOrientation,
   findPitchApiFixtureCandidates
