@@ -20,6 +20,7 @@ const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./so
 const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, sortSportScoreRefreshCandidates, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
 const { createFairRequestScheduler } = require("./sportscore-request-scheduler");
 const { normalizeCrossFeedTeamName } = require("./cross-feed-team-name");
+const { findUniqueEspnLiveCandidate } = require("./espn-live-match");
 const { findPitchApiFixtureCandidates, normalizePitchApiTeamName, getPitchApiFixtureOrientation, findPitchApiLeagueCandidates, findPitchApiLeaguesByCountry } = require("./pitchapi-fixture-match");
 const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirstHalfEightSotMinute } = require("./ai-minute-window");
 const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth } = require("./competition-history");
@@ -7142,19 +7143,18 @@ const server = http.createServer(async (req, res) => {
         const away = normalizeCrossFeedName((sides.find(side => side.homeAway === "away") || sides[1])?.team?.displayName || "");
         const sportLeague = event.leagueName || event.competitions?.[0]?.name || event.league?.name || "";
         const kickoff = Date.parse(event.date || "");
-        if (!home || !away || !Number.isFinite(kickoff) || !sportLeague) { espnLinkAudit.noCandidate++; continue; }
-        const candidates = espnLiveCandidates.filter(candidate =>
-          candidate.home === home && candidate.away === away &&
-          Number.isFinite(candidate.kickoff) && Math.abs(candidate.kickoff - kickoff) <= 8 * 60 * 60 * 1000 &&
-          compatibleCompetitions(sportLeague, candidate.league) &&
-          !usedEspnEvents.has(candidate.feedCode + ":" + String(candidate.event.id))
-        );
-        if (candidates.length === 1) {
-          event.espnEventId = String(candidates[0].event.id);
-          event.espnLeagueCode = candidates[0].feedCode;
-          usedEspnEvents.add(candidates[0].feedCode + ":" + String(candidates[0].event.id));
+        if (!home || !away || !sportLeague) { espnLinkAudit.noCandidate++; continue; }
+        const match = findUniqueEspnLiveCandidate({
+          home, away, league: sportLeague, kickoff, candidates: espnLiveCandidates,
+          used: usedEspnEvents, normalizeTeam: normalizeCrossFeedName,
+          compatibleCompetitions, maxKickoffDeltaMs: 8 * 60 * 60 * 1000
+        });
+        if (match.candidate) {
+          event.espnEventId = String(match.candidate.event.id);
+          event.espnLeagueCode = match.candidate.feedCode;
+          usedEspnEvents.add(match.candidate.feedCode + ":" + String(match.candidate.event.id));
           espnLinkAudit.linked++;
-        } else if (candidates.length > 1) espnLinkAudit.ambiguous++;
+        } else if (match.reason === "ambiguous") espnLinkAudit.ambiguous++;
         else espnLinkAudit.noCandidate++;
       }
       console.log("[GoalMatrix SportScore-ESPN fixture link]", JSON.stringify(espnLinkAudit));
