@@ -1,0 +1,81 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  normalizeGoalApiTeamName,
+  extractGoalApiLiveFixtures,
+  extractGoalApiFixtureStats,
+  matchGoalApiFixture,
+  applyGoalApiFixtureStats,
+  getGoalApiRetryDelayMs
+} = require("./goal-api-live-stats");
+
+test("normalizes accents and common team suffixes", () => {
+  assert.equal(normalizeGoalApiTeamName("FC Zürich"), "zurich");
+  assert.equal(normalizeGoalApiTeamName("Altach Women"), "altach");
+});
+
+test("extracts GOAL API live fixtures from the documented envelope", () => {
+  const fixtures = [{ id: "fixture-1", homeTeam: { name: "Home" }, awayTeam: { name: "Away" } }];
+  assert.deepEqual(extractGoalApiLiveFixtures({ data: fixtures }), fixtures);
+  assert.deepEqual(extractGoalApiLiveFixtures({ data: { fixtures } }), fixtures);
+  assert.deepEqual(extractGoalApiLiveFixtures({ data: null }), []);
+});
+
+test("extracts exact match statistics and preserves numeric zero", () => {
+  const stats = extractGoalApiFixtureStats({ data: { match: { fullTime: [
+    { type: "Shots on Target", home: 0, away: 3 },
+    { type: "Total Shots", home: 7, away: 9 },
+    { type: "Ball Possession", home: "54%", away: "46%" },
+    { type: "Expected Goals", home: 1.4, away: 0.8 }
+  ] } } });
+  assert.deepEqual(stats, {
+    home: { shotsOnTarget: 0, totalShots: 7, possession: 54 },
+    away: { shotsOnTarget: 3, totalShots: 9, possession: 46 }
+  });
+  assert.equal(extractGoalApiFixtureStats({ data: { match: { fullTime: [] } } }), null);
+});
+
+test("matches only unique home-away pairs and rejects ambiguous matches", () => {
+  const fixture = { id: "1", homeTeam: { name: "FC Zürich" }, awayTeam: { name: "Basel" } };
+  assert.equal(matchGoalApiFixture({ home: "Zurich", away: "Basel" }, [fixture]).fixture, fixture);
+  assert.equal(matchGoalApiFixture({ home: "Zurich", away: "Basel" }, [fixture, { ...fixture, id: "2" }]).ambiguous, true);
+});
+
+test("fills only missing values and correctly reverses provider orientation", () => {
+  const match = {
+    home: "Basel", away: "Zurich", statsSource: "SportScore",
+    teams: [
+      { homeAway: "home", shotsOnTarget: null, corners: 1 },
+      { homeAway: "away", shotsOnTarget: 2, corners: null }
+    ]
+  };
+  const fixture = { id: "1", homeTeam: { name: "Zurich" }, awayTeam: { name: "Basel" } };
+  const stats = {
+    home: { shotsOnTarget: 5, corners: 4 },
+    away: { shotsOnTarget: 3, corners: 7 }
+  };
+  assert.deepEqual(applyGoalApiFixtureStats(match, fixture, stats), { suppliedFields: 2, suppliedSot: true });
+  assert.equal(match.teams[0].shotsOnTarget, 3);
+  assert.equal(match.teams[0].corners, 1);
+  assert.equal(match.teams[1].shotsOnTarget, 2);
+  assert.equal(match.teams[1].corners, 4);
+  assert.equal(match.statsSource, "SportScore+GOALAPI");
+});
+
+test("does not turn absent SOT into zero or overwrite an existing verified zero", () => {
+  const match = { home: "A", away: "B", teams: [{ shotsOnTarget: 0 }, { shotsOnTarget: null }] };
+  const fixture = { id: "1", homeTeam: { name: "A" }, awayTeam: { name: "B" } };
+  const stats = { home: {}, away: { corners: 3 } };
+  assert.deepEqual(applyGoalApiFixtureStats(match, fixture, stats), { suppliedFields: 1, suppliedSot: false });
+  assert.equal(match.teams[0].shotsOnTarget, 0);
+  assert.equal(match.teams[1].shotsOnTarget, null);
+});
+
+test("honours Retry-After seconds and uses capped exponential backoff", () => {
+  assert.equal(getGoalApiRetryDelayMs("30", 1), 30000);
+  assert.equal(getGoalApiRetryDelayMs("", 1), 60000);
+  assert.equal(getGoalApiRetryDelayMs("", 3), 240000);
+  assert.equal(getGoalApiRetryDelayMs("", 20), 900000);
+});
