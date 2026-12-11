@@ -8536,8 +8536,24 @@ const server = http.createServer(async (req, res) => {
               if (response.ok) {
                 const payload = await response.json();
                 apiFootballLiveCatalog = { at: now, rows: extractApiFootballLiveFixtures(payload) };
-                console.log("[API-Football canary] live catalogue:", JSON.stringify({
+                // HTTP 200 does not guarantee that the provider returned usable data.
+                // Keep the response diagnostics sanitized: never log request headers or API keys.
+                const providerErrors = payload?.errors && typeof payload.errors === "object"
+                  ? Object.entries(payload.errors).slice(0, 8).map(([key, value]) => [key, String(value).slice(0, 240)])
+                  : [];
+                const providerRateLimit = {
+                  dailyLimit: response.headers.get("x-ratelimit-requests-limit"),
+                  dailyRemaining: response.headers.get("x-ratelimit-requests-remaining"),
+                  minuteLimit: response.headers.get("x-ratelimit-limit"),
+                  minuteRemaining: response.headers.get("x-ratelimit-remaining")
+                };
+                console.log("[API-Football canary] live catalogue diagnostic:", JSON.stringify({
+                  httpStatus: response.status,
                   fixtures: apiFootballLiveCatalog.rows.length,
+                  results: Number.isFinite(Number(payload?.results)) ? Number(payload.results) : null,
+                  errors: providerErrors,
+                  paging: payload?.paging && typeof payload.paging === "object" ? payload.paging : null,
+                  rateLimit: providerRateLimit,
                   dailyRequests: quota.used, dailyLimit: API_FOOTBALL_STATS_DAILY_REQUEST_LIMIT
                 }));
               } else {
