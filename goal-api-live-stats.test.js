@@ -93,3 +93,11 @@ test("extracts stats from alternate documented-envelope placements and row alias
   assert.equal(describeGoalApiFixtureStatsPayload(payload).statsPath, "data.statistics");
   assert.deepEqual(extractGoalApiFixtureStats({ data: { stats: [] } }), null);
 });
+
+test("normalizes repeated whitespace in exact SOT labels", () => {
+  const stats = extractGoalApiFixtureStats({ data: { match: { fullTime: [
+    { type: "On   Target", home: 4, away: 2 }
+  ] } } });
+  assert.equal(stats.home.shotsOnTarget, 4);
+  assert.equal(stats.away.shotsOnTarget, 2);
+});
