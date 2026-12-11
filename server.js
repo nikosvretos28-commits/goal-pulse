@@ -18,7 +18,7 @@ const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDat
 const { createDailyRequestBudget } = require("./daily-request-budget");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
 const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, sortSportScoreRefreshCandidates, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
-const { findPitchApiFixtureCandidates, normalizePitchApiTeamName, getPitchApiFixtureOrientation, findPitchApiLeagueCandidates } = require("./pitchapi-fixture-match");
+const { findPitchApiFixtureCandidates, normalizePitchApiTeamName, getPitchApiFixtureOrientation, findPitchApiLeagueCandidates, findPitchApiLeaguesByCountry } = require("./pitchapi-fixture-match");
 const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirstHalfEightSotMinute } = require("./ai-minute-window");
 const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth } = require("./competition-history");
 const { createCompetitionHistoryStore } = require("./competition-history-store");
@@ -2394,7 +2394,10 @@ async function getPitchApiLeagueFixtureRows(leagueName, countryName) {
   }
   const matches = findPitchApiLeagueCandidates(leagues, { name: leagueName, country: countryName });
   if (matches.length !== 1) {
-    return { rows: [], reason: matches.length ? "ambiguousLeague" : "leagueNotCovered", leagueCandidates: matches.length };
+    const sameCountryLeagueNames = findPitchApiLeaguesByCountry(leagues, countryName)
+      .map(league => String(league?.name || "").trim()).filter(Boolean).slice(0, 20);
+    return { rows: [], reason: matches.length ? "ambiguousLeague" : "leagueNotCovered",
+      leagueCandidates: matches.length, sameCountryLeagueNames };
   }
   const leagueId = String(matches[0]?.id || "");
   if (!/^l_[A-Za-z0-9]{6}$/.test(leagueId)) return { rows: [], reason: "invalidLeagueId" };
@@ -7584,9 +7587,11 @@ const server = http.createServer(async (req, res) => {
                   });
                   let catalogueSource = "date";
                   let leagueLookupReason = "";
+                  let sameCountryLeagueNames = [];
                   if (candidates.length === 0 && sportLeagueName) {
                     const leagueResult = await getPitchApiLeagueFixtureRows(sportLeagueName, sportCountryName);
                     leagueLookupReason = leagueResult.reason || "";
+                    sameCountryLeagueNames = leagueResult.sameCountryLeagueNames || [];
                     if (leagueResult.rows.length) {
                       pitchRows = leagueResult.rows;
                       candidates = findPitchApiFixtureCandidates(pitchRows, {
@@ -7607,7 +7612,8 @@ const server = http.createServer(async (req, res) => {
                       if (pitchApiSportScoreFallbackDiagnostics.unmatchedSamples.length < 10) {
                         const sample = {
                           home: String(homeName).slice(0, 40), away: String(awayName).slice(0, 40),
-                          reason: unmatchedReason, candidates: candidates.length, catalogueSource, leagueLookupReason
+                          reason: unmatchedReason, candidates: candidates.length, catalogueSource, leagueLookupReason,
+                          sameCountryLeagueNames
                         };
                         if (unmatchedReason === "noCandidate") {
                           // Observability only: rank names from the already-loaded daily catalogue.
