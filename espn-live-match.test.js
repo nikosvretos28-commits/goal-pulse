@@ -2,8 +2,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { findUniqueEspnLiveCandidate } = require("./espn-live-match");
+const { normalizeCrossFeedTeamName } = require("./cross-feed-team-name");
 
-const normalize = value => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const normalize = normalizeCrossFeedTeamName;
 const compatible = (a, b) => normalize(a) === normalize(b);
 const base = {
   home: "FC Universitatea Cluj", away: "CFR Cluj", league: "Liga I",
