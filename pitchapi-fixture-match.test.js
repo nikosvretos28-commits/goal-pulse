@@ -117,3 +117,11 @@ test("keeps duplicate exact team pairs ambiguous when kickoff is unavailable", (
     homeName: "Wisla Plock", awayName: "Rakow Czestochowa"
   }).length, 2);
 });
+
+test("normalizes leading numeric club prefixes such as 1. FC", () => {
+  const rows = [{ id: "m_123456", home_team: { name: "Magdeburg" },
+    away_team: { name: "1. FC Nürnberg" } }];
+  assert.deepEqual(findPitchApiFixtureCandidates(rows, {
+    homeName: "1. FC Magdeburg", awayName: "1. FC Nürnberg"
+  }), [rows[0]]);
+});
