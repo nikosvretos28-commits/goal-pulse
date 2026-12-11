@@ -38,6 +38,7 @@ jobs:
           sed -i 's|/goalmatrix-icon.svg|/goal-pulse/goalmatrix-icon.svg|g' _site/sw.js
           touch _site/.nojekyll
       - name: Upload static site
+        if: github.run_attempt == 1
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
