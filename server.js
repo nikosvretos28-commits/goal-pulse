@@ -44,7 +44,6 @@ const { addRollingTrends } = require("./rolling-trend-history");
 const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow } = require("./live-intelligence");
 const { createLiveIntelligenceRuntime } = require("./live-intelligence-runtime");
 const { createSharedLiveMetricsCoordinator } = require("./shared-live-metrics-coordinator");
-const { extractApiFootballLiveFixtures, extractApiFootballFixtureStats, matchApiFootballFixture, applyApiFootballFixtureStats, getApiFootballAccountAccessError } = require("./api-football-live-stats");
 const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
 let Pool = null;
@@ -66,18 +65,6 @@ const SPORTAPI_API_KEY = process.env.SPORTAPI_API_KEY || "";
 // Soccer Data free-tier canary: 40/day hard cap. Refresh the live-only
 // catalogue every two hours (12/day), leaving up to 28 stats calls/day.
 const SOCCER_DATA_DAILY_REQUEST_LIMIT = 40;
-// API-Football free plan: keep an 80/day ceiling (20-call safety margin).
-const API_FOOTBALL_STATS_DAILY_REQUEST_LIMIT = 80;
-const API_FOOTBALL_STATS_CATALOG_REFRESH_MS = 30 * 60 * 1000;
-const API_FOOTBALL_STATS_CACHE_MS = 3 * 60 * 1000;
-const API_FOOTBALL_STATS_REQUEST_GAP_MS = 2 * 60 * 1000;
-let apiFootballLiveCatalog = { at: 0, rows: [] };
-const apiFootballLiveStatsCache = new Map();
-let apiFootballLastStatsRequestAt = 0;
-let apiFootballLastStatsFixtureId = "";
-// Stop spending daily quota when API-Football explicitly reports a suspended account.
-const API_FOOTBALL_ACCESS_BLOCK_MS = 6 * 60 * 60 * 1000;
-let apiFootballAccessBlockedUntil = 0;
 const GOAL_API_DAILY_REQUEST_LIMIT = 300;
 const GOAL_API_CATALOG_REFRESH_MS = 60 * 60 * 1000;
 const GOAL_API_EMPTY_CATALOG_RETRY_MS = 15 * 60 * 1000;
@@ -1506,9 +1493,6 @@ const analyticsPool = poolConnectionString && Pool ? new Pool({
 const soccerDataRequestBudget = createDailyRequestBudget({
   pool: analyticsPool, provider: "soccer-data", limit: SOCCER_DATA_DAILY_REQUEST_LIMIT
 });
-const apiFootballStatsRequestBudget = createDailyRequestBudget({
-  pool: analyticsPool, provider: "api-football-live-stats", limit: API_FOOTBALL_STATS_DAILY_REQUEST_LIMIT
-});
 const goalApiRequestBudget = createDailyRequestBudget({
   pool: analyticsPool, provider: "goal-api-live-stats", limit: GOAL_API_DAILY_REQUEST_LIMIT
 });
@@ -2584,101 +2568,8 @@ async function getVerifiedOverOddsPapi(match, targetLine, period = "first_half")
 }
 
 
-const API_FOOTBALL_BASE = "https://apiv3.apifootball.com/";
-const apiFootballOddsCache = { at: 0, body: null };
-function getApiFootballKey() {
-  return process.env.APIFOOTBALL_API_KEY || process.env.API_FOOTBALL_API_KEY || "";
-}
-async function getVerifiedOverApiFootball(match, targetLine, period = "first_half") {
-  const apiKey = getApiFootballKey();
-  const line = Number(targetLine);
-  if (!apiKey || !Number.isFinite(line) || line < 0.5) return null;
-  try {
-    let events = apiFootballOddsCache.body;
-    if (!events || Date.now() - apiFootballOddsCache.at > 12000) {
-      const url = new URL(API_FOOTBALL_BASE);
-      url.searchParams.set("action", "get_live_odds_commnets");
-      url.searchParams.set("APIkey", apiKey);
-      const response = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(9000) });
-      if (!response.ok) throw new Error("APIfootball live odds HTTP " + response.status);
-      events = await response.json();
-      apiFootballOddsCache.at = Date.now();
-      apiFootballOddsCache.body = events;
-      const sample = Array.isArray(events) ? events[0] : Object.values(events || {})[0];
-      console.info("APIfootball live odds feed fetched:", JSON.stringify({
-        responseType: Array.isArray(events) ? "array" : typeof events,
-        eventCount: Array.isArray(events) ? events.length : Object.keys(events || {}).length,
-        sampleFields: sample && typeof sample === "object" ? Object.keys(sample).slice(0, 24) : [],
-        sampleHasLiveOdds: Array.isArray(sample?.live_odds),
-        sampleLeague: sample?.league_name || sample?.country_name || null,
-        sampleOdds: Array.isArray(sample?.live_odds) ? sample.live_odds.slice(0, 4).map(odd => ({
-          keys: Object.keys(odd || {}).slice(0, 20),
-          odd_name: odd?.odd_name || null,
-          type: odd?.type || null,
-          handicap: odd?.handicap || null,
-          valuePresent: odd?.value != null || odd?.odds != null || odd?.price != null,
-          updatedFieldPresent: odd?.upd != null || odd?.updated_at != null || odd?.odd_date != null,
-          bookmakerPresent: odd?.bookmaker != null || odd?.odd_bookmakers != null
-        })) : []
-      }));
-    }
-    const rows = Array.isArray(events) ? events : Object.values(events || {});
-    const norm = value => normalizeOddsTeam(value);
-    const tokens = value => norm(value).split(/\s+/).filter(t => t && !/^(fc|fk|sc|ac|cf|cd|ud|afc|club|football|the)$/.test(t));
-    const namesMatch = (a, b) => {
-      const x = tokens(a), y = tokens(b);
-      if (!x.length || !y.length) return false;
-      if (x.join(" ") === y.join(" ")) return true;
-      const short = x.length <= y.length ? x : y, long = x.length <= y.length ? y : x;
-      return !short.some(t => t.length < 4) && !(short.length === 1 && short[0].length < 7) && short.every(t => long.includes(t));
-    };
-    const home = match.home || match.homeTeam || match.teams?.[0]?.name;
-    const away = match.away || match.awayTeam || match.teams?.[1]?.name;
-    const fixture = rows.find(row =>
-      namesMatch(home, row.match_hometeam_name || row.home_team) &&
-      namesMatch(away, row.match_awayteam_name || row.away_team)
-    );
-    if (!fixture || !Array.isArray(fixture.live_odds)) return null;
-    const firstHalf = period !== "second_half";
-    const candidates = fixture.live_odds.filter(odd => {
-      const market = String(odd.odd_name || odd.market || "").toLowerCase();
-      const type = String(odd.type || odd.name || "").toLowerCase();
-      const label = market + " " + type;
-      if (!/over|total goals|total.*goal|goals total/.test(label)) return false;
-      if (!/^over\b/.test(type) && !/\bover\s*\d/.test(market)) return false;
-      const periodMarked = /first half|1st half|half 1|half-time|halftime/.test(label);
-      if (firstHalf !== periodMarked) return false;
-      const handicapText = String(odd.handicap ?? "").trim();
-      const parsed = handicapText ? Number(handicapText.replace(/^over\s*/i, "")) : NaN;
-      const typeLine = type.match(/over\s*(\d+(?:\.\d+)?)/i);
-      const marketLine = market.match(/over\s*(\d+(?:\.\d+)?)/i);
-      const actualLine = Number.isFinite(parsed) ? parsed : Number(typeLine?.[1] || marketLine?.[1]);
-      if (!Number.isFinite(actualLine) || Math.abs(actualLine - line) > 0.001) return false;
-      if (/yes|suspend|inactive/.test(String(odd.suspended || "").toLowerCase())) return false;
-      const price = Number(odd.value ?? odd.odds ?? odd.price);
-      if (!Number.isFinite(price) || price <= 1) return false;
-      const updated = Date.parse(String(odd.upd || odd.updated_at || odd.odd_date || ""));
-      if (!Number.isFinite(updated) || Date.now() - updated > 5 * 60 * 1000 || updated > Date.now() + 60 * 1000) return false;
-      return true;
-    });
-    if (!candidates.length) return null;
-    const best = candidates.sort((a,b) => Number(b.value ?? b.odds ?? b.price) - Number(a.value ?? a.odds ?? a.price))[0];
-    return {
-      price: Number(best.value ?? best.odds ?? best.price),
-      line,
-      bookmaker: String(best.bookmaker || best.odd_bookmakers || "APIfootball live market"),
-      provider: "APIfootball",
-      verifiedAt: new Date().toISOString()
-    };
-  } catch (error) {
-    console.warn("APIfootball live odds fallback unavailable:", String(error.message || error).slice(0, 220));
-    return null;
-  }
-}
 async function getVerifiedOver(match, targetLine, period = "first_half") {
-  const primary = await getVerifiedOverOddsPapi(match, targetLine, period);
-  if (primary) return primary;
-  return getVerifiedOverApiFootball(match, targetLine, period);
+  return getVerifiedOverOddsPapi(match, targetLine, period);
 }
 
 const ALLOWED_ORIGINS = new Set([
@@ -6337,7 +6228,7 @@ const server = http.createServer(async (req, res) => {
           return { error: "funnel_unavailable" };
         }
       })();
-      return send(res, 200, { ok: true, liveMatches, statsMatches, checked, candidates, deliveries: sent, subscribers, date, pushConfigured: Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY), diagnostics: { oddsProviderConfigured: Boolean(getOddsPapiApiKey() || getApiFootballKey()), powerRankingAlerts, scoreboardJoinedMatches, scoreboardJoinSamples, liveMatchSamples, aiFunnel, statsDiagnostics: (metrics.matches || []).filter(match => match.statsAvailable).slice(0, 8).map(match => ({ home: match.home || "", away: match.away || "", minute: getMatchMinute(match), statsSource: match.statsSource || "unknown", statsAvailable: Boolean(match.statsAvailable), teams: (match.teams || []).map(team => ({ team: team.team || "", shotsOnTarget: team.shotsOnTarget ?? null, xG: team.xG ?? null })) })),  statsMissingSOT: (metrics.matches || []).filter(match => match.statsAvailable && (!Array.isArray(match.teams) || match.teams.length < 2 || match.teams.some(team => team.shotsOnTarget == null))).length, secondHalfEligible, strongSignals, aiSignalDiagnostics, firstHalfOddsChecks, oddsVerified: oddsVerifiedCount, oddsMissing: oddsMissingCount, oddsErrors } });
+      return send(res, 200, { ok: true, liveMatches, statsMatches, checked, candidates, deliveries: sent, subscribers, date, pushConfigured: Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY), diagnostics: { oddsProviderConfigured: Boolean(getOddsPapiApiKey()), powerRankingAlerts, scoreboardJoinedMatches, scoreboardJoinSamples, liveMatchSamples, aiFunnel, statsDiagnostics: (metrics.matches || []).filter(match => match.statsAvailable).slice(0, 8).map(match => ({ home: match.home || "", away: match.away || "", minute: getMatchMinute(match), statsSource: match.statsSource || "unknown", statsAvailable: Boolean(match.statsAvailable), teams: (match.teams || []).map(team => ({ team: team.team || "", shotsOnTarget: team.shotsOnTarget ?? null, xG: team.xG ?? null })) })),  statsMissingSOT: (metrics.matches || []).filter(match => match.statsAvailable && (!Array.isArray(match.teams) || match.teams.length < 2 || match.teams.some(team => team.shotsOnTarget == null))).length, secondHalfEligible, strongSignals, aiSignalDiagnostics, firstHalfOddsChecks, oddsVerified: oddsVerifiedCount, oddsMissing: oddsMissingCount, oddsErrors } });
     } catch (error) {
       console.error("Background push scan failed:", error.message);
       return send(res, 503, { error: "Background scan failed", detail: error.message });
@@ -6356,9 +6247,8 @@ const server = http.createServer(async (req, res) => {
       persistentAnalyticsConfigured: Boolean(analyticsPool),
       databaseConnected,
       pushConfigured: Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY),
-      oddsProviderConfigured: Boolean(getOddsPapiApiKey() || getApiFootballKey()),
+      oddsProviderConfigured: Boolean(getOddsPapiApiKey()),
       oddsPapiKeyConfigured: Boolean(getOddsPapiApiKey()),
-      apiFootballKeyConfigured: Boolean(getApiFootballKey()),
       pushScannerEnabled: Boolean(PUSH_SCAN_TOKEN && process.env.PUSH_SCAN_INTERVAL_ENABLED !== "false")
     });
   }
@@ -8548,132 +8438,6 @@ const server = http.createServer(async (req, res) => {
       } else if (process.env.SOCCER_DATA_CANARY_ENABLED === "true" && !process.env.SOCCER_DATA_API_KEY) {
         console.warn("[SoccerData canary] enabled but SOCCER_DATA_API_KEY is missing");
       }
-      // API-Football live-statistics canary is strictly opt-in and supplements
-      // missing measured fields only. It never supplies xG (not in fixture stats)
-      // and never changes scoreboard, rolling windows, alerts, or trigger rules.
-      const apiFootballStatsKey = process.env.API_FOOTBALL_STATS_API_KEY || "";
-      if (process.env.API_FOOTBALL_STATS_CANARY_ENABLED === "true" && apiFootballStatsKey && matches.length) {
-        const now = Date.now();
-        const utcDay = new Date(now).toISOString().slice(0, 10);
-        if (now >= apiFootballAccessBlockedUntil && (!apiFootballLiveCatalog.at || now - apiFootballLiveCatalog.at >= API_FOOTBALL_STATS_CATALOG_REFRESH_MS)) {
-          const quota = await apiFootballStatsRequestBudget.consume({ day: utcDay });
-          if (quota.allowed) {
-            try {
-              const response = await fetch("https://v3.football.api-sports.io/fixtures?live=all", {
-                headers: { "Accept": "application/json", "x-apisports-key": apiFootballStatsKey },
-                signal: AbortSignal.timeout(10000)
-              });
-              if (response.ok) {
-                const payload = await response.json();
-                const accessError = getApiFootballAccountAccessError(payload);
-                if (accessError) {
-                  apiFootballLiveCatalog = { at: now, rows: [] };
-                  apiFootballAccessBlockedUntil = now + API_FOOTBALL_ACCESS_BLOCK_MS;
-                  console.warn("[API-Football canary] account access blocked; pausing requests:", JSON.stringify({
-                    error: accessError.slice(0, 240), blockedForMs: API_FOOTBALL_ACCESS_BLOCK_MS
-                  }));
-                } else {
-                apiFootballLiveCatalog = { at: now, rows: extractApiFootballLiveFixtures(payload) };
-                // HTTP 200 does not guarantee that the provider returned usable data.
-                // Keep the response diagnostics sanitized: never log request headers or API keys.
-                const providerErrors = payload?.errors && typeof payload.errors === "object"
-                  ? Object.entries(payload.errors).slice(0, 8).map(([key, value]) => [key, String(value).slice(0, 240)])
-                  : [];
-                const providerRateLimit = {
-                  dailyLimit: response.headers.get("x-ratelimit-requests-limit"),
-                  dailyRemaining: response.headers.get("x-ratelimit-requests-remaining"),
-                  minuteLimit: response.headers.get("x-ratelimit-limit"),
-                  minuteRemaining: response.headers.get("x-ratelimit-remaining")
-                };
-                console.log("[API-Football canary] live catalogue diagnostic:", JSON.stringify({
-                  httpStatus: response.status,
-                  fixtures: apiFootballLiveCatalog.rows.length,
-                  results: Number.isFinite(Number(payload?.results)) ? Number(payload.results) : null,
-                  errors: providerErrors,
-                  paging: payload?.paging && typeof payload.paging === "object" ? payload.paging : null,
-                  rateLimit: providerRateLimit,
-                  dailyRequests: quota.used, dailyLimit: API_FOOTBALL_STATS_DAILY_REQUEST_LIMIT
-                }));
-                }
-              } else {
-                apiFootballLiveCatalog = { at: now, rows: [] };
-                console.warn("[API-Football canary] live catalogue unavailable:", JSON.stringify({ status: response.status }));
-              }
-            } catch (error) {
-              apiFootballLiveCatalog = { at: now, rows: [] };
-              console.warn("[API-Football canary] live catalogue failed:", error.message || "request failed");
-            }
-          } else {
-            console.warn("[API-Football canary] catalogue blocked by durable quota:", JSON.stringify({ reason: quota.reason, used: quota.used }));
-          }
-        }
-        const matched = matches.map(match => {
-          const result = matchApiFootballFixture(match, apiFootballLiveCatalog.rows);
-          return { match, fixture: result.fixture, ambiguous: result.ambiguous };
-        }).filter(item => item.fixture);
-        for (const item of matched) {
-          const cached = apiFootballLiveStatsCache.get(String(item.fixture.fixture.id));
-          if (cached?.stats) applyApiFootballFixtureStats(item.match, item.fixture, cached.stats);
-        }
-        const candidates = matched.filter(item => {
-          const sides = item.match.teams || [];
-          const missingSot = sides.length >= 2 && sides.slice(0, 2).some(team => team.shotsOnTarget == null);
-          const cached = apiFootballLiveStatsCache.get(String(item.fixture.fixture.id));
-          return missingSot && (!cached || now - cached.at >= API_FOOTBALL_STATS_CACHE_MS);
-        }).sort((a, b) => {
-          const aAt = apiFootballLiveStatsCache.get(String(a.fixture.fixture.id))?.at ?? 0;
-          const bAt = apiFootballLiveStatsCache.get(String(b.fixture.fixture.id))?.at ?? 0;
-          return aAt - bAt || String(a.fixture.fixture.id).localeCompare(String(b.fixture.fixture.id));
-        });
-        const candidate = candidates.find(item =>
-          String(item.fixture.fixture.id).localeCompare(apiFootballLastStatsFixtureId) > 0
-        ) || candidates[0] || null;
-        if (candidate && now - apiFootballLastStatsRequestAt >= API_FOOTBALL_STATS_REQUEST_GAP_MS) {
-          const quota = await apiFootballStatsRequestBudget.consume({ day: utcDay });
-          if (quota.allowed) {
-            const fixtureId = String(candidate.fixture.fixture.id);
-            apiFootballLastStatsRequestAt = now;
-            apiFootballLastStatsFixtureId = fixtureId;
-            try {
-              const response = await fetch("https://v3.football.api-sports.io/fixtures/statistics?fixture=" + encodeURIComponent(fixtureId), {
-                headers: { "Accept": "application/json", "x-apisports-key": apiFootballStatsKey },
-                signal: AbortSignal.timeout(10000)
-              });
-              if (response.ok) {
-                const payload = await response.json();
-                const stats = extractApiFootballFixtureStats(payload, candidate.fixture);
-                if (stats) {
-                  apiFootballLiveStatsCache.set(fixtureId, { at: now, stats });
-                  const supplied = applyApiFootballFixtureStats(candidate.match, candidate.fixture, stats);
-                  console.log("[API-Football canary] fixture stats:", JSON.stringify({
-                    fixtureId, home: candidate.match.home, away: candidate.match.away,
-                    suppliedFields: supplied.suppliedFields, suppliedSot: supplied.suppliedSot,
-                    dailyRequests: quota.used, dailyLimit: API_FOOTBALL_STATS_DAILY_REQUEST_LIMIT
-                  }));
-                } else {
-                  console.warn("[API-Football canary] fixture stats empty:", JSON.stringify({ fixtureId, dailyRequests: quota.used }));
-                }
-              } else {
-                console.warn("[API-Football canary] fixture stats unavailable:", JSON.stringify({ fixtureId, status: response.status, dailyRequests: quota.used }));
-              }
-            } catch (error) {
-              console.warn("[API-Football canary] fixture stats failed:", JSON.stringify({ fixtureId, error: error.message || "request failed" }));
-            }
-          } else {
-            console.warn("[API-Football canary] stats blocked by durable quota:", JSON.stringify({ reason: quota.reason, used: quota.used }));
-          }
-        }
-        console.log("[API-Football canary] cycle diagnostic:", JSON.stringify({
-          keyConfigured: true, accountAccessBlocked: now < apiFootballAccessBlockedUntil,
-          catalogueFixtures: apiFootballLiveCatalog.rows.length,
-          matchedFixtures: matched.length, ambiguousMatches: matches.filter(match => matchApiFootballFixture(match, apiFootballLiveCatalog.rows).ambiguous).length,
-          statsCached: apiFootballLiveStatsCache.size,
-          candidate: candidate ? { home: candidate.match.home, away: candidate.match.away } : null
-        }));
-      } else if (process.env.API_FOOTBALL_STATS_CANARY_ENABLED === "true" && !apiFootballStatsKey) {
-        console.warn("[API-Football canary] enabled but API_FOOTBALL_STATS_API_KEY is missing");
-      }
-
       // GOAL API is an independent, budget-capped source for measured live match stats.
       // It fills missing fields only; absent SOT stays null and no alert protocol is changed.
       const goalApiKey = process.env.GOAL_API_KEY || "";
