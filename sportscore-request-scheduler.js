@@ -7,8 +7,6 @@ function createFairRequestScheduler(options = {}) {
   const minGapMs = Number.isFinite(options.minGapMs) ? Math.max(0, options.minGapMs) : 2000;
   const now = typeof options.now === "function" ? options.now : Date.now;
   const schedule = typeof options.setTimeout === "function" ? options.setTimeout : setTimeout;
-  const canStart = typeof options.canStart === "function" ? options.canStart : () => true;
-  const getWaitMs = typeof options.getWaitMs === "function" ? options.getWaitMs : () => minGapMs;
   const queues = new Map();
   let active = false;
   let timer = null;
@@ -33,16 +31,6 @@ function createFairRequestScheduler(options = {}) {
 
   function pump() {
     if (active || timer) return;
-    // Do not dequeue and discard queued work when the shared provider budget is
-    // exhausted. Keep it pending until the next real request slot is available.
-    if (!canStart()) {
-      const waitMs = Math.max(1, Number(getWaitMs()) || minGapMs || 1000);
-      timer = schedule(() => {
-        timer = null;
-        pump();
-      }, waitMs);
-      return;
-    }
     const scope = nextScope();
     if (!scope) return;
     const waitMs = lastStartedAt ? Math.max(0, minGapMs - (now() - lastStartedAt)) : 0;
