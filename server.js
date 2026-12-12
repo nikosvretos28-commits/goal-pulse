@@ -1220,7 +1220,7 @@ function reserveSportScoreDetailRequest(now = Date.now()) {
   return true;
 }
 // A 429 pauses all detail requests briefly instead of retrying every match independently.
-const SPORT_SCORE_DETAIL_MIN_GAP_MS = 2000;
+const SPORT_SCORE_DETAIL_MIN_GAP_MS = 3000;
 let sportScoreDetailLastOutboundAt = 0;
 let sportScoreDetail429Streak = 0;
 let sportScoreDetailCooldownUntil = 0;
@@ -1371,6 +1371,11 @@ async function fetchSportScoreMatchDetail(slug, cycleAudit = null, scope = "defa
         // Honor Retry-After exactly; otherwise back off 75s, 150s, then cap at 180s.
         const cooldownMs = getSportScore429CooldownMs(sportScoreDetail429Streak, retryAfterMs);
         sportScoreDetailCooldownUntil = Math.max(sportScoreDetailCooldownUntil, Date.now() + cooldownMs);
+        console.warn("[SportScore detail HTTP 429]", JSON.stringify({
+          scope, slug: key, retryAfterMs, cooldownMs,
+          rollingRequests: sportScoreDetailRequestTimes.length,
+          cooldownUntil: new Date(sportScoreDetailCooldownUntil).toISOString()
+        }));
         return { ok: false, status: 429, payload: null, cached: false, cooldown: true, provider429: true, retryAfterMs: cooldownMs, retryAt: sportScoreDetailCooldownUntil, ...staleCache };
       }
       if (![500, 502, 503, 504].includes(response.status) || attempt === 2) {
