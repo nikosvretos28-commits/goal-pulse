@@ -5679,7 +5679,7 @@ async function runSignalCheck(){
   // One shared live-metrics request feeds AI/VIP and Hi Activity.
   // Keep Hi Activity's own SOT snapshots and rendering, but do not run a second
   // isolated stats collection or provider request for the same refresh.
-  const response=await fetch(ANALYTICS_API+'/api/live-metrics?date='+date,{signal:AbortSignal.timeout(12000)});
+  const response=await fetch(ANALYTICS_API+'/api/live-metrics?date='+date,{signal:AbortSignal.timeout(45000)});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||'Live στατιστικά προσωρινά μη διαθέσιμα');
   setLiveMetricsCache(data.matches||[]);
@@ -6290,7 +6290,7 @@ async function showDetails(btn){
     refresh.disabled=true;refresh.textContent='↻ Ενημέρωση…';
     try{
      const date=(selectedMatchDate||new Date().toISOString().slice(0,10)).replace(/-/g,'');
-     const response=await fetch(ANALYTICS_API+'/api/live-metrics?date='+date,{signal:AbortSignal.timeout(12000)});
+     const response=await fetch(ANALYTICS_API+'/api/live-metrics?date='+date,{signal:AbortSignal.timeout(45000)});
      const data=await response.json();
      if(!response.ok)throw new Error(data.error||'Live στατιστικά προσωρινά μη διαθέσιμα');
      setLiveMetricsCache(data.matches||[]);
@@ -6308,7 +6308,7 @@ async function showDetails(btn){
   renderLiveDetails();
   try{
    const date=(selectedMatchDate||new Date().toISOString().slice(0,10)).replace(/-/g,'');
-   const response=await fetch(ANALYTICS_API+'/api/live-metrics?date='+date,{signal:AbortSignal.timeout(12000)});
+   const response=await fetch(ANALYTICS_API+'/api/live-metrics?date='+date,{signal:AbortSignal.timeout(45000)});
    const data=await response.json();
    if(response.ok){setLiveMetricsCache(data.matches||[]);renderLiveDetails();await showSeasonResultsDetails(card,home,away,subtitle,content,true)}
    else {content.insertAdjacentHTML('beforeend','<p class="analysis-note">Η πηγή live στατιστικών δεν απάντησε τώρα. Εμφανίζεται η ανάλυση σεζόν ως εναλλακτική.</p>');await showSeasonResultsDetails(card,home,away,subtitle,content,true)}
@@ -6320,7 +6320,7 @@ async function showDetails(btn){
     const latest=allMatches.find(m=>String(m.id)===String(liveEvent.id));
     if(latest)liveEvent=latest;
     const pollDate=(selectedMatchDate||new Date().toISOString().slice(0,10)).replace(/-/g,'');
-    const poll=await fetch(ANALYTICS_API+'/api/live-metrics?date='+pollDate,{signal:AbortSignal.timeout(12000),cache:'no-store'});
+    const poll=await fetch(ANALYTICS_API+'/api/live-metrics?date='+pollDate,{signal:AbortSignal.timeout(45000),cache:'no-store'});
     const pollData=await poll.json();
     if(!poll.ok)throw new Error('live stats unavailable');
     setLiveMetricsCache(pollData.matches||[]);
