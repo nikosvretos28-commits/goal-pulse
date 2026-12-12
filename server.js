@@ -7812,7 +7812,7 @@ const server = http.createServer(async (req, res) => {
                       const stats = Array.isArray(espnTeam.statistics) ? espnTeam.statistics : [];
                       const readEspnMetric = (...aliases) => {
                         const found = stats.find(stat => aliases.some(alias =>
-                          [stat.name, stat.abbreviation].filter(Boolean).some(value => normalizeEspnMetric(value) === normalizeEspnMetric(alias))
+                          [stat.name, stat.abbreviation, stat.displayName, stat.shortDisplayName].filter(Boolean).some(value => normalizeEspnMetric(value) === normalizeEspnMetric(alias))
                         ));
                         if (!found) return null;
                         const parsed = Number.parseFloat(String(found.displayValue ?? found.value ?? "").replace("%", ""));
@@ -8096,7 +8096,7 @@ const server = http.createServer(async (req, res) => {
                                 let found = null;
                 for (const name of names) {
                   const normalizedName = String(name).toLowerCase().replace(/[^a-z]/g, "");
-                  found = stats.find(stat => [stat.name, stat.abbreviation].filter(Boolean).some(value => String(value).toLowerCase().replace(/[^a-z]/g, "") === normalizedName));
+                  found = stats.find(stat => [stat.name, stat.abbreviation, stat.displayName, stat.shortDisplayName].filter(Boolean).some(value => String(value).toLowerCase().replace(/[^a-z]/g, "") === normalizedName));
                   if (found) break;
                 }
                 if (!found) return null;
