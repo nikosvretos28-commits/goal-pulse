@@ -69,30 +69,17 @@ test("failed requests release the scheduler for the next scope", async () => {
 });
 
 
-test("keeps queued work pending while the shared provider budget is exhausted", async () => {
+test("drains blocked provider work promptly instead of holding the live-metrics request open", async () => {
   let available = false;
-  let clock = 1000;
-  const scheduled = [];
-  const order = [];
   const scheduler = createFairRequestScheduler({
     minGapMs: 0,
-    now: () => clock,
     canStart: () => available,
-    getWaitMs: () => 60000,
-    setTimeout: (callback, delay) => {
-      scheduled.push({ callback, delay });
-      return scheduled.length;
-    }
+    getWaitMs: () => 60000
   });
-  const pending = scheduler.run("default", async () => { order.push("served"); });
-  await Promise.resolve();
-  assert.equal(order.length, 0);
-  assert.equal(scheduler.getState().pendingByScope.default, 1);
-  assert.equal(scheduled[0].delay, 60000);
+  const result = await scheduler.run("default", async () => available ? "sent" : "rate_limited");
+  assert.equal(result, "rate_limited");
+  assert.deepEqual(scheduler.getState().pendingByScope, {});
   available = true;
-  clock += 60000;
-  scheduled[0].callback();
-  await pending;
-  assert.deepEqual(order, ["served"]);
+  assert.equal(await scheduler.run("default", async () => available ? "sent" : "rate_limited"), "sent");
 });
 
