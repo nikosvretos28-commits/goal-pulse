@@ -1235,26 +1235,10 @@ function getSportScoreRetryAfterMs(response, now = Date.now()) {
 const sportScoreMatchDetailInflight = new Map();
 const sportScoreDetailScheduler = createFairRequestScheduler({
   scopeOrder: ["cloud-alert", "matrix-alert", "high-activity", "default"],
-  minGapMs: SPORT_SCORE_DETAIL_MIN_GAP_MS,
-  // Keep queued requests in the shared round-robin scheduler until the global
-  // 12-per-60-second window or provider cooldown actually permits a request.
-  canStart: () => {
-    const now = Date.now();
-    sportScoreDetailRequestTimes = sportScoreDetailRequestTimes.filter(
-      at => now - at < SPORT_SCORE_DETAIL_RATE_WINDOW_MS
-    );
-    return now >= sportScoreDetailCooldownUntil &&
-      sportScoreDetailRequestTimes.length < SPORT_SCORE_DETAIL_MAX_REQUESTS_PER_WINDOW;
-  },
-  getWaitMs: () => {
-    const now = Date.now();
-    if (now < sportScoreDetailCooldownUntil) return sportScoreDetailCooldownUntil - now;
-    sportScoreDetailRequestTimes = sportScoreDetailRequestTimes.filter(
-      at => now - at < SPORT_SCORE_DETAIL_RATE_WINDOW_MS
-    );
-    const oldest = sportScoreDetailRequestTimes[0];
-    return oldest ? Math.max(1, oldest + SPORT_SCORE_DETAIL_RATE_WINDOW_MS - now) : 1;
-  }
+  // Provider pacing is enforced immediately before outbound requests below.
+  // The scheduler itself must drain blocked work promptly so a full 12/minute
+  // budget cannot keep the entire /api/live-metrics response waiting for minutes.
+  minGapMs: 0
 });
 function withSportScoreDetailSlot(task, scope = "default") {
   // One shared round-robin queue prevents any scanner scope from monopolizing
@@ -1331,6 +1315,11 @@ async function fetchSportScoreMatchDetail(slug, cycleAudit = null, scope = "defa
       let response;
       try {
         response = await withSportScoreDetailSlot(async () => {
+          // Pace actual outbound requests, not queued/blocked work. When the
+          // 12-per-60-second budget is exhausted, queued callers return a
+          // rate-limited result immediately instead of waiting for future slots.
+          const pacingWaitMs = Math.max(0, SPORT_SCORE_DETAIL_MIN_GAP_MS - (Date.now() - sportScoreDetailLastOutboundAt));
+          if (pacingWaitMs > 0) await new Promise(resolve => setTimeout(resolve, pacingWaitMs));
           const requestAt = Date.now();
           if (requestAt < sportScoreDetailCooldownUntil) {
             return { blocked: true, cooldown: true, retryAt: sportScoreDetailCooldownUntil };
