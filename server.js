@@ -401,7 +401,11 @@ async function fetchSportScoreHistoricalSettlement(eventId, expected = {}) {
   if (parsed === undefined) {
     const detail = await fetchSportScoreMatchDetail(matchId, null, "settlement", true);
     if (!detail.ok) {
-      if (detail.status === 429) console.info("[settlement] SportScore exact-match lookup deferred by shared 12/60 budget or cooldown:", JSON.stringify({ eventId: matchId, rateLimited: Boolean(detail.rateLimited), cooldown: Boolean(detail.cooldown) }));
+      if (detail.status === 429) {
+        console.info("[settlement] SportScore exact-match lookup deferred by shared 12/60 budget or cooldown:", JSON.stringify({ eventId: matchId, rateLimited: Boolean(detail.rateLimited), cooldown: Boolean(detail.cooldown) }));
+      } else {
+        console.warn("[settlement] SportScore exact-match detail request failed:", JSON.stringify({ eventId: matchId, status: detail.status || null }));
+      }
       if (detail.status === 404) {
         sportScoreHistoricalSettlementCache.set(matchId, { at: Date.now(), result: null, ttlMs: 60 * 60 * 1000 });
       } else if (detail.status !== 429) {
@@ -513,6 +517,9 @@ async function prefetchPendingSportScoreSettlementDetails() {
       const date = String(alert.kickoffAt || alert.matchDate || alert.fixtureDate || "").slice(0, 10) ||
         (row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : "");
       attempted++;
+      console.info("[settlement] Early exact-ID prefetch attempting:", JSON.stringify({
+        eventId, home, away, date, period: firstHalf ? "first_half" : "second_half"
+      }));
       const result = await fetchSportScoreHistoricalSettlement(eventId, {
         home, away, date, requireHalfTime: firstHalf
       });
