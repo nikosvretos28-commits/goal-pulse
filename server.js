@@ -9249,6 +9249,11 @@ const server = http.createServer(async (req, res) => {
         defensivePressures: ["defensivePressures", "pressures"],
         pressureRecoveries: ["pressureRecoveries", "pressure_recoveries"]
       };
+      const snapshot = team => Object.fromEntries(
+        Object.entries(metricKeys).map(([metric, keys]) => [
+          metric, read(team, keys, source, updatedAt)
+        ])
+      );
       const matches = (Array.isArray(payload.matches) ? payload.matches : []).map(match => {
         const teams = Array.isArray(match.teams) ? match.teams : [];
         const home = teams.find(team => team?.homeAway === "home") || teams[0] || {};
