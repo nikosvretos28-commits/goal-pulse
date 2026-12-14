@@ -125,3 +125,18 @@ test("GOAL API numeric parser rejects blank and malformed values while preservin
   assert.equal(parsed.home.corners, undefined);
   assert.equal(parsed.away.corners, 2);
 });
+
+test("GOAL API parser rejects invalid raw values and preserves zero/percentage values", () => {
+  for (const raw of [null, undefined, "", " ", "N/A", "-", "abc", "3abc", NaN, Infinity, -Infinity, -1, {}, []]) {
+    const result = extractGoalApiFixtureStats({ data: { match: { fullTime: [
+      { type: "Shots on Target", home: raw, away: 0 }
+    ]}}});
+    assert.equal(result?.home?.shotsOnTarget, undefined, String(raw));
+    assert.equal(result?.away?.shotsOnTarget, 0);
+  }
+  const pct = extractGoalApiFixtureStats({ data: { match: { fullTime: [
+    { type: "Ball Possession", home: "0%", away: "12,5%" }
+  ]}}});
+  assert.equal(pct.home.possession, 0);
+  assert.equal(pct.away.possession, 12.5);
+});
