@@ -94,3 +94,14 @@ test("rejects statistics whose documented fixture_id differs from the requested 
   });
   assert.equal(match.teams[0].shotsOnTarget, null);
 });
+
+test("SportAPI numeric parser rejects blank and malformed values while preserving explicit zero", () => {
+  const parsed = extractSportApiFixtureStats({ available: true, data: {
+    home: { shots_on_target: " ", corners: "3abc", total_shots: "0" },
+    away: { shots_on_target: "2,5" }
+  }});
+  assert.equal(parsed.values.home.shotsOnTarget, null);
+  assert.equal(parsed.values.home.corners, null);
+  assert.equal(parsed.values.home.totalShots, 0);
+  assert.equal(parsed.values.away.shotsOnTarget, 2.5);
+});
