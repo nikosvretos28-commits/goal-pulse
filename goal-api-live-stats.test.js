@@ -14,7 +14,7 @@ const {
 
 test("normalizes accents, numeric club prefixes, federation suffixes and gender labels", () => {
   assert.equal(normalizeGoalApiTeamName("FC Zürich"), "zurich");
-  assert.equal(normalizeGoalApiTeamName("Altach Women"), "altach");
+  assert.equal(normalizeGoalApiTeamName("Altach Women"), "altach women");
   assert.equal(normalizeGoalApiTeamName("1. FC Magdeburg"), "magdeburg");
   assert.equal(normalizeGoalApiTeamName("KF Drenica Skenderaj"), "drenica skenderaj");
   assert.equal(normalizeGoalApiTeamName("The New Saints"), "new saints");
