@@ -9,6 +9,8 @@ const {
   describeGoalApiFixtureStatsPayload,
   matchGoalApiFixture,
   isGoalApiStatsCacheFresh,
+  setGoalApiStatsCacheEntry,
+  countGoalApiStatsCached,
   applyGoalApiFixtureStats,
   getGoalApiRetryDelayMs
 } = require("./goal-api-live-stats");
@@ -186,4 +188,24 @@ test("GOAL API cache freshness requires non-null stats and an unexpired valid ti
   assert.equal(isGoalApiStatsCacheFresh({ at: now, stats: null }, now, ttl), false);
   assert.equal(isGoalApiStatsCacheFresh({ at: NaN, stats: { home: {}, away: { corners: 1 } } }, now, ttl), false);
   assert.equal(isGoalApiStatsCacheFresh({ at: now - ttl, stats: { home: {}, away: { corners: 1 } } }, now, ttl), false);
+});
+
+
+test("GOAL API cache cycle deletes null results, then caches and counts later valid stats", () => {
+  const cache = new Map();
+  const fixtureId = "fixture-cycle-1";
+
+  assert.equal(setGoalApiStatsCacheEntry(cache, fixtureId, null, 1000), false);
+  assert.equal(cache.has(fixtureId), false);
+  assert.equal(countGoalApiStatsCached(cache), 0);
+
+  const stats = { home: { shotsOnTarget: 0 }, away: { shotsOnTarget: 2 } };
+  assert.equal(setGoalApiStatsCacheEntry(cache, fixtureId, stats, 181000), true);
+  assert.equal(cache.has(fixtureId), true);
+  assert.deepEqual(cache.get(fixtureId), { at: 181000, stats });
+  assert.equal(countGoalApiStatsCached(cache), 1);
+  assert.equal(isGoalApiStatsCacheFresh(cache.get(fixtureId), 181001, 180000), true);
+
+  assert.equal(setGoalApiStatsCacheEntry(cache, fixtureId, null, 182000), false);
+  assert.equal(countGoalApiStatsCached(cache), 0);
 });
