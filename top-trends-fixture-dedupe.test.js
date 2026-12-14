@@ -58,6 +58,20 @@ test("keeps same pairing with clearly different kick-off times separate", () => 
   assert.equal(dedupeTopTrendFixtures([early, late], "2026-12-14").length, 2);
 });
 
+test("keeps different fixture IDs separate when either kick-off time is missing", () => {
+  const timed = fixture({ id: "timed" });
+  const untimed = fixture({ id: "untimed", kickoffAt: null });
+  assert.equal(dedupeTopTrendFixtures([timed, untimed], "2026-12-14").length, 2);
+});
+
+test("deduplicates the same fixture ID when kick-off time is missing", () => {
+  const first = fixture({ id: "same", kickoffAt: null });
+  const second = fixture({ id: "same", kickoffAt: null, state: "in" });
+  const result = dedupeTopTrendFixtures([first, second], "2026-12-14");
+  assert.equal(result.length, 1);
+  assert.equal(result[0].state, "in");
+});
+
 test("prefers the live record over a stale pre-match duplicate", () => {
   const upcoming = fixture({ state: "pre", id: "pre" });
   const live = fixture({ state: "in", id: "live", clock: "47′" });
