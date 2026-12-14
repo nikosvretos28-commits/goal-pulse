@@ -226,3 +226,35 @@ test("GOAL API cache cycle deletes null results, then caches and counts later va
   assert.equal(setGoalApiStatsCacheEntry(cache, fixtureId, null, 182000), false);
   assert.equal(countGoalApiStatsCached(cache), 0);
 });
+
+
+test("normalizes accented competition names without dropping ordinary letters", () => {
+  const fixture = {
+    id: "copa-1",
+    homeTeam: { name: "A" },
+    awayTeam: { name: "B" },
+    competition: "Copa Sao Paulo"
+  };
+  const result = matchGoalApiFixture(
+    { home: "A", away: "B", competition: "Copa São Paulo" },
+    [fixture]
+  );
+  assert.equal(result.fixture, fixture);
+  assert.equal(result.ambiguous, false);
+});
+
+test("parses numeric-string kickoff timestamps and enforces the existing eight-hour window", () => {
+  const kickoff = Date.parse("2026-12-14T18:00:00Z");
+  const fixture = {
+    id: "numeric-kickoff-1",
+    homeTeam: { name: "A" },
+    awayTeam: { name: "B" },
+    kickoff: new Date(kickoff + 12 * 60 * 60 * 1000).toISOString()
+  };
+  const result = matchGoalApiFixture(
+    { home: "A", away: "B", kickoff: String(kickoff) },
+    [fixture]
+  );
+  assert.equal(result.fixture, null);
+  assert.equal(result.ambiguous, false);
+});
