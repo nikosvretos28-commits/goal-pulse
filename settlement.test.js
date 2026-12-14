@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const {
   getPeriodSettlementScore,
   extractEspnHalfTimeScore,
+  extractEspnSummarySettlement,
   parseOverLine,
   gradeOverMarket,
   getProviderFixtureId,
@@ -26,6 +27,30 @@ test('ESPN summary extracts first-half goals from home/away competitors, regardl
     ] }] }
   });
   assert.deepEqual(result, { homeHtScore: 2, awayHtScore: 0 });
+});
+
+test('ESPN settlement summary requires a finished fixture and both full-time and half-time scores', () => {
+  const summary = {
+    header: { competitions: [{
+      date: '2026-12-12T15:00:00Z',
+      name: 'English Championship',
+      status: { type: { state: 'post', completed: true, name: 'STATUS_FINAL' } },
+      competitors: [
+        { homeAway: 'away', team: { displayName: 'Southampton' }, score: '1', linescores: [{ displayValue: '0' }, { displayValue: '1' }] },
+        { homeAway: 'home', team: { displayName: 'Cardiff City' }, score: '2', linescores: [{ value: 1 }, { value: 1 }] }
+      ]
+    }] }
+  };
+  assert.deepEqual(extractEspnSummarySettlement(summary), {
+    home: 'Cardiff City', away: 'Southampton', homeScore: 2, awayScore: 1,
+    homeHtScore: 1, awayHtScore: 0, date: '2026-12-12', league: 'English Championship'
+  });
+  const inProgress = structuredClone(summary);
+  inProgress.header.competitions[0].status.type = { state: 'in', completed: false, name: 'STATUS_IN_PROGRESS' };
+  assert.equal(extractEspnSummarySettlement(inProgress), null);
+  const missingHalf = structuredClone(summary);
+  missingHalf.header.competitions[0].competitors[0].linescores = [];
+  assert.equal(extractEspnSummarySettlement(missingHalf), null);
 });
 
 test('ESPN summary does not invent a half-time score when either side is missing', () => {
