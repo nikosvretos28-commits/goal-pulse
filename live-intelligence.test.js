@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildLiveIntelligenceAnalysis, buildShotDerivedWindow, buildShotDerivedMinuteWindow, normalizePitchApiShotEvents, hasPitchApiShotCoverage, summarizeShotEventTotals, readMetric, METRICS, selectLiveIntelligenceTrigger, buildLiveIntelligencePushPayload } = require("./live-intelligence");
+const { buildLiveIntelligenceAnalysis, buildShotDerivedWindow, buildShotDerivedMinuteWindow, normalizePitchApiShotEvents, hasPitchApiShotCoverage, summarizeShotEventTotals, sumAvailableTeamMetric, readMetric, METRICS, selectLiveIntelligenceTrigger, buildLiveIntelligencePushPayload } = require("./live-intelligence");
 
 function metric(value, extra = {}) { return { available: true, value, source: "test-provider", ...extra }; }
 function team({ sot=0, xg=0, box=0 } = {}) {
@@ -240,4 +240,16 @@ test("live intelligence rejects blank, malformed, non-finite and negative metric
   assert.equal(readMetric({ available: true, value: 0 }).value, 0);
   assert.equal(readMetric({ available: true, value: "0" }).value, 0);
   assert.equal(readMetric({ available: true, value: "12,5" }).value, 12.5);
+});
+
+test("live team aggregation preserves missing values and genuine zero", () => {
+  assert.equal(sumAvailableTeamMetric([{ shotsOnTarget: 0 }, { shotsOnTarget: 2 }], "shotsOnTarget"), 2);
+  assert.equal(sumAvailableTeamMetric([{ shotsOnTarget: null }, { shotsOnTarget: 2 }], "shotsOnTarget"), null);
+  assert.equal(sumAvailableTeamMetric([{ shotsOnTarget: undefined }, { shotsOnTarget: 2 }], "shotsOnTarget"), null);
+  assert.equal(sumAvailableTeamMetric([{ shotsOnTarget: "" }, { shotsOnTarget: 2 }], "shotsOnTarget"), null);
+  assert.equal(sumAvailableTeamMetric([{ shotsOnTarget: "N/A" }, { shotsOnTarget: 2 }], "shotsOnTarget"), null);
+  assert.equal(sumAvailableTeamMetric([{ shotsOnTarget: "3abc" }, { shotsOnTarget: 2 }], "shotsOnTarget"), null);
+  assert.equal(sumAvailableTeamMetric([{ shotsOnTarget: NaN }, { shotsOnTarget: 2 }], "shotsOnTarget"), null);
+  assert.equal(sumAvailableTeamMetric([{ shotsOnTarget: Infinity }, { shotsOnTarget: 2 }], "shotsOnTarget"), null);
+  assert.equal(sumAvailableTeamMetric([{ shotsOnTarget: -1 }, { shotsOnTarget: 2 }], "shotsOnTarget"), null);
 });
