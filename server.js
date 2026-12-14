@@ -44,7 +44,7 @@ const { addRollingTrends } = require("./rolling-trend-history");
 const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow, sumAvailableTeamMetric } = require("./live-intelligence");
 const { createLiveIntelligenceRuntime } = require("./live-intelligence-runtime");
 const { createSharedLiveMetricsCoordinator } = require("./shared-live-metrics-coordinator");
-const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
+const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, isGoalApiStatsCacheFresh, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
 const { matchSportApiFixture, extractSportApiFixtureStats, applySportApiFixtureStats, isSportApiStatsCacheFresh, isSportApiStatsCacheEntryFresh } = require("./sportapi-live-stats");
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
 const { parsePitchLiveStat, fillPitchLiveStatIfMissing } = require("./pitchapi-live-stat-parser");
@@ -8813,7 +8813,7 @@ const server = http.createServer(async (req, res) => {
           const sides = item.match.teams || [];
           const missingSot = sides.length >= 2 && sides.slice(0, 2).some(team => team.shotsOnTarget == null);
           const cached = goalApiLiveStatsCache.get(String(item.fixture.id));
-          return missingSot && (!cached || now - cached.at >= GOAL_API_STATS_CACHE_MS);
+          return missingSot && !isGoalApiStatsCacheFresh(cached, now, GOAL_API_STATS_CACHE_MS);
         }).sort((a, b) => {
           const aAt = goalApiLiveStatsCache.get(String(a.fixture.id))?.at ?? 0;
           const bAt = goalApiLiveStatsCache.get(String(b.fixture.id))?.at ?? 0;
@@ -8840,7 +8840,7 @@ const server = http.createServer(async (req, res) => {
               if (response.ok) {
                 const payload = await response.json();
                 const stats = extractGoalApiFixtureStats(payload);
-                goalApiLiveStatsCache.set(fixtureId, { at: now, stats });
+                if (stats) goalApiLiveStatsCache.set(fixtureId, { at: now, stats });\n                else goalApiLiveStatsCache.delete(fixtureId);
                 goalApiConsecutiveFailures = 0;
                 goalApiBackoffUntil = 0;
                 const supplied = stats ? applyGoalApiFixtureStats(candidate.match, candidate.fixture, stats) :
@@ -8879,7 +8879,7 @@ const server = http.createServer(async (req, res) => {
           keyConfigured: true, catalogueFixtures: goalApiLiveCatalog.rows.length,
           matchedFixtures: matched.length,
           ambiguousMatches: matches.filter(match => matchGoalApiFixture(match, goalApiLiveCatalog.rows).ambiguous).length,
-          statsCached: goalApiLiveStatsCache.size,
+          statsCached: [...goalApiLiveStatsCache.values()].filter(entry => entry?.stats != null).length,
           candidate: candidate ? { home: candidate.match.home, away: candidate.match.away } : null,
           dailyLimit: GOAL_API_DAILY_REQUEST_LIMIT
         }));
