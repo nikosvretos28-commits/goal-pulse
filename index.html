@@ -3663,7 +3663,7 @@ function gmStartMatrixFireworks(canvas){
  };
  const burst=(x,y)=>{
   const count=34+Math.floor(Math.random()*22),hue=Math.random()<.5?190:268;
-  for(let i=0;i<count;i++){const angle=Math.PI*2*i/count+(Math.random()-.5)*.16,speed:.7+Math.random()*2.9;particles.push({x,y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,life:38+Math.random()*26,max:64,hue:hue+(Math.random()*28-14),size:.7+Math.random()*1.8});}
+  for(let i=0;i<count;i++){const angle=Math.PI*2*i/count+(Math.random()-.5)*.16,speed=.7+Math.random()*2.9;particles.push({x,y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,life:38+Math.random()*26,max:64,hue:hue+(Math.random()*28-14),size:.7+Math.random()*1.8});}
  };
  const frame=now=>{
   if(!alive)return;
