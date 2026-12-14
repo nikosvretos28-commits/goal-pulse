@@ -44,7 +44,7 @@ const { addRollingTrends } = require("./rolling-trend-history");
 const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow, sumAvailableTeamMetric } = require("./live-intelligence");
 const { createLiveIntelligenceRuntime } = require("./live-intelligence-runtime");
 const { createSharedLiveMetricsCoordinator } = require("./shared-live-metrics-coordinator");
-const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, isGoalApiStatsCacheFresh, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
+const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, isGoalApiStatsCacheFresh, setGoalApiStatsCacheEntry, countGoalApiStatsCached, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
 const { matchSportApiFixture, extractSportApiFixtureStats, applySportApiFixtureStats, isSportApiStatsCacheFresh, isSportApiStatsCacheEntryFresh } = require("./sportapi-live-stats");
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
 const { parsePitchLiveStat, fillPitchLiveStatIfMissing } = require("./pitchapi-live-stat-parser");
@@ -8840,8 +8840,7 @@ const server = http.createServer(async (req, res) => {
               if (response.ok) {
                 const payload = await response.json();
                 const stats = extractGoalApiFixtureStats(payload);
-                if (stats) goalApiLiveStatsCache.set(fixtureId, { at: now, stats });
-                else goalApiLiveStatsCache.delete(fixtureId);
+                setGoalApiStatsCacheEntry(goalApiLiveStatsCache, fixtureId, stats, now);
                 goalApiConsecutiveFailures = 0;
                 goalApiBackoffUntil = 0;
                 const supplied = stats ? applyGoalApiFixtureStats(candidate.match, candidate.fixture, stats) :
@@ -8880,7 +8879,7 @@ const server = http.createServer(async (req, res) => {
           keyConfigured: true, catalogueFixtures: goalApiLiveCatalog.rows.length,
           matchedFixtures: matched.length,
           ambiguousMatches: matches.filter(match => matchGoalApiFixture(match, goalApiLiveCatalog.rows).ambiguous).length,
-          statsCached: [...goalApiLiveStatsCache.values()].filter(entry => entry?.stats != null).length,
+          statsCached: countGoalApiStatsCached(goalApiLiveStatsCache),
           candidate: candidate ? { home: candidate.match.home, away: candidate.match.away } : null,
           dailyLimit: GOAL_API_DAILY_REQUEST_LIMIT
         }));
