@@ -7884,8 +7884,10 @@ const server = http.createServer(async (req, res) => {
                         encodeURIComponent(String(pitchFixture.id)) + "/live", 15000);
                       const liveData = livePayload?.data || {};
                       const liveRows = Array.isArray(liveData.stats) ? liveData.stats : [];
-                      if (liveData.live === true && liveRows.length &&
-                          (!Number.isFinite(Number(liveData.age_seconds)) || Number(liveData.age_seconds) <= 60)) {
+                      const hasAge = liveData.age_seconds != null;
+                      const ageSeconds = hasAge ? Number(liveData.age_seconds) : null;
+                      const ageAcceptable = !hasAge || (Number.isFinite(ageSeconds) && ageSeconds >= 0 && ageSeconds <= 60);
+                      if (liveData.live === true && liveRows.length && ageAcceptable) {
                         pitchApiSportScoreFallbackDiagnostics.liveFetched++;
                         const sameOrientation = getPitchApiFixtureOrientation(
                           pitchFixture?.home_team?.name,
@@ -8997,7 +8999,10 @@ const server = http.createServer(async (req, res) => {
         // Reuse cached samples for every matching fixture without extra API calls.
         for (const item of matched) {
           const cached = sportApiFixtureStatsCache.get(String(item.fixture.id));
-          if (cached) applySportApiStats(item.match, item.fixture, cached, item.orientation);
+          if (cached?.available === true && Number.isFinite(Number(cached.at)) &&
+              now - Number(cached.at) >= 0 && now - Number(cached.at) < SPORTAPI_STATS_REFRESH_MS) {
+            applySportApiStats(item.match, item.fixture, cached, item.orientation);
+          }
         }
         // Canary budget: one fixture's stats endpoint at most every five minutes.
         // This intentionally tests real provider coverage before scaling beyond the
