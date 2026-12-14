@@ -7885,10 +7885,8 @@ const server = http.createServer(async (req, res) => {
                         encodeURIComponent(String(pitchFixture.id)) + "/live", 15000);
                       const liveData = livePayload?.data || {};
                       const liveRows = Array.isArray(liveData.stats) ? liveData.stats : [];
-                      const hasAge = liveData.age_seconds != null;
-                      const ageSeconds = hasAge ? Number(liveData.age_seconds) : null;
-                      const ageAcceptable = !hasAge || (Number.isFinite(ageSeconds) && ageSeconds >= 0 && ageSeconds <= 60);
-                      if (liveData.live === true && liveRows.length && ageAcceptable) {
+                      if (liveData.live === true && liveRows.length &&
+                          isPitchLiveDataFresh(liveData.age_seconds, 60)) {
                         pitchApiSportScoreFallbackDiagnostics.liveFetched++;
                         const sameOrientation = getPitchApiFixtureOrientation(
                           pitchFixture?.home_team?.name,
