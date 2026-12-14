@@ -282,7 +282,7 @@ const ESPN_SETTLEMENT_SUMMARY_CACHE_MS = 24 * 60 * 60 * 1000;
 async function fetchEspnSettlementHalfTimeScore(fixture) {
   const leagueCode = String(fixture?.settlementLeagueCode || "").trim();
   const eventId = String(fixture?.settlementFixtureId || "").trim();
-  if (!/^[a-z0-9._-]+$/i.test(leagueCode) || ! /^\d+$/.test(eventId)) return null;
+  if (!/^[a-z0-9._-]+$/i.test(leagueCode) || !/^\d+$/.test(eventId)) return null;
 
   const key = leagueCode + "|" + eventId;
   const now = Date.now();
