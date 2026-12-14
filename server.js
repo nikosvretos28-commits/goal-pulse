@@ -7856,8 +7856,14 @@ const server = http.createServer(async (req, res) => {
                           }).sort((a, b) => b.score - a.score).slice(0, 3);
                           sample.nearestPitchCandidates = nearest;
                           console.info("[GoalMatrix PitchAPI noCandidate nearest]", JSON.stringify({
-                            eventId, requested: { home: homeName, away: awayName },
-                            catalogueDate: isoDate, catalogueSource, leagueLookupReason, catalogueSize: pitchRows.length, nearest
+                            eventId,
+                            requested: {
+                              home: homeName, away: awayName,
+                              league: sportLeagueName, country: sportCountryName
+                            },
+                            catalogueDate: isoDate, catalogueSource, leagueLookupReason,
+                            sameCountryLeagueNames: sameCountryLeagueNames.slice(0, 20),
+                            catalogueSize: pitchRows.length, nearest
                           }));
                         }
                         pitchApiSportScoreFallbackDiagnostics.unmatchedSamples.push(sample);
