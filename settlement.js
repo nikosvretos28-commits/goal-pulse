@@ -65,7 +65,7 @@ function extractEspnSummarySettlement(summary) {
   const statusLabel = [status?.name, status?.detail, status?.shortDetail, competition?.status?.name]
     .filter(Boolean).join(" ").toLowerCase();
   const finished = status?.completed === true || String(status?.state || "").toLowerCase() === "post" ||
-    /final|full.?time|finished|ended|\\bft\\b/.test(statusLabel);
+    /final|full.?time|finished|ended|\bft\b/.test(statusLabel);
   if (!finished || !homeName || !awayName || homeScore === null || awayScore === null || !halfTime) return null;
   return {
     home: homeName, away: awayName, homeScore, awayScore,
