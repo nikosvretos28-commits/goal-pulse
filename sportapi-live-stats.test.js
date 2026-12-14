@@ -173,3 +173,18 @@ test("SportAPI cache freshness rejects unavailable, invalid-time and expired ent
   assert.equal(isSportApiStatsCacheFresh({ available: true, at: NaN }, now, ttl), false);
   assert.equal(isSportApiStatsCacheFresh(null, now, ttl), false);
 });
+
+test("does not apply SportAPI cache unless available is exactly true", () => {
+  const fixture = { id: 8, home_team: "A", away_team: "B" };
+  for (const available of [false, undefined, null, 1, "true"]) {
+    const match = { home: "A", away: "B", teams: [
+      { homeAway: "home", shotsOnTarget: null }, { homeAway: "away", shotsOnTarget: null }
+    ] };
+    const result = applySportApiFixtureStats(match, fixture, {
+      available, values: { home: { shotsOnTarget: 0 }, away: { shotsOnTarget: 4 } }
+    }, "same");
+    assert.equal(result.suppliedFields, 0);
+    assert.equal(match.teams[0].shotsOnTarget, null);
+    assert.equal(match.teams[1].shotsOnTarget, null);
+  }
+});
