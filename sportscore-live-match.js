@@ -19,14 +19,16 @@ function extractSportScoreCompetitionMetadata(match, existingEvent = null) {
   const league = match?.league;
   const existingCompetition = existingEvent?.competitions?.[0] || {};
 
-  const sourceCompetitionName = firstValue(
+  const sourceCompetitionCandidates = [
     competition,
     league,
     match?.competition_name,
     match?.competitionName,
     match?.league_name,
     match?.leagueName
-  );
+  ].map(readName).filter(Boolean);
+  const sourceCompetitionName = sourceCompetitionCandidates.find(value => !/^football$/i.test(value)) ||
+    sourceCompetitionCandidates[0] || "";
   const existingCompetitionName = firstValue(
     existingEvent?.leagueName,
     existingCompetition?.name,
