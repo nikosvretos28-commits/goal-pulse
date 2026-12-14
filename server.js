@@ -9000,8 +9000,7 @@ const server = http.createServer(async (req, res) => {
         // Reuse cached samples for every matching fixture without extra API calls.
         for (const item of matched) {
           const cached = sportApiFixtureStatsCache.get(String(item.fixture.id));
-          if (cached?.available === true && Number.isFinite(Number(cached.at)) &&
-              now - Number(cached.at) >= 0 && now - Number(cached.at) < SPORTAPI_STATS_REFRESH_MS) {
+          if (isSportApiStatsCacheFresh(cached, now, SPORTAPI_STATS_REFRESH_MS)) {
             applySportApiStats(item.match, item.fixture, cached, item.orientation);
           }
         }
@@ -9016,7 +9015,7 @@ const server = http.createServer(async (req, res) => {
             const sides = item.match.teams || [];
             const missingSot = sides.length >= 2 && sides.slice(0, 2).some(team => team.shotsOnTarget == null);
             const cached = sportApiFixtureStatsCache.get(String(item.fixture.id));
-            return missingSot && (!cached || now - cached.at >= SPORTAPI_STATS_REFRESH_MS);
+            return missingSot && !isSportApiStatsCacheFresh(cached, now, SPORTAPI_STATS_REFRESH_MS);
           })
           .sort((a, b) => {
             const aCached = sportApiFixtureStatsCache.get(String(a.fixture.id));
