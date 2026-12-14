@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildLiveIntelligenceAnalysis, buildShotDerivedWindow, buildShotDerivedMinuteWindow, normalizePitchApiShotEvents, summarizeShotEventTotals, readMetric, METRICS, selectLiveIntelligenceTrigger, buildLiveIntelligencePushPayload } = require("./live-intelligence");
+const { buildLiveIntelligenceAnalysis, buildShotDerivedWindow, buildShotDerivedMinuteWindow, normalizePitchApiShotEvents, orientPitchApiShotEvents, summarizeShotEventTotals, readMetric, METRICS, selectLiveIntelligenceTrigger, buildLiveIntelligencePushPayload } = require("./live-intelligence");
 
 function metric(value, extra = {}) { return { available: true, value, source: "test-provider", ...extra }; }
 function team({ sot=0, xg=0, box=0 } = {}) {
