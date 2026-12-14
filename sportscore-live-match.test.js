@@ -32,7 +32,7 @@ test("preserves country and competition from the replaced scoreboard event when 
     leagueName: "Saudi First Division",
     country: "Saudi Arabia",
     competitions: [{ name: "Saudi First Division", country: { name: "Saudi Arabia" } }]
-  }), { competitionName: "Football", countryName: "Saudi Arabia" });
+  }), { competitionName: "Saudi First Division", countryName: "Saudi Arabia" });
 });
 
 test("uses existing scoreboard competition when live payload has no competition name", () => {
