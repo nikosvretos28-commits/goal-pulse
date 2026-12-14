@@ -160,3 +160,15 @@ test("SportAPI unavailable cache entries never apply values or fabricate zero", 
     assert.equal(match.teams[1].shotsOnTarget, null);
   }
 });
+
+test("SportAPI cache freshness rejects unavailable, invalid-time and expired entries", () => {
+  const now = 100000;
+  const ttl = 300000;
+  assert.equal(isSportApiStatsCacheFresh({ available: true, at: now - 1 }, now, ttl), true);
+  assert.equal(isSportApiStatsCacheFresh({ available: true, at: now - ttl }, now, ttl), false);
+  assert.equal(isSportApiStatsCacheFresh({ available: true, at: now + 1 }, now, ttl), false);
+  assert.equal(isSportApiStatsCacheFresh({ available: false, at: now, values: null }, now, ttl), false);
+  assert.equal(isSportApiStatsCacheFresh({ available: false, at: now, values: { home: { shotsOnTarget: 0 } } }, now, ttl), false);
+  assert.equal(isSportApiStatsCacheFresh({ available: true, at: NaN }, now, ttl), false);
+  assert.equal(isSportApiStatsCacheFresh(null, now, ttl), false);
+});
