@@ -5482,8 +5482,10 @@ const server = http.createServer(async (req, res) => {
         const sot10Validation = validateRollingSot({
           memoryDelta: memory10mSot, persistedDelta: persisted10mSot, cumulativeTotal: current.onTarget
         });
-        const onTarget = sot5Validation.value;
-        const onTarget10m = sot10Validation.value;
+        // Keep invalid/unavailable rolling windows as null at the server boundary.
+        // The validator's numeric zero is an internal fail-closed sentinel, not an observed statistic.
+        const onTarget = sot5Validation.valid ? sot5Validation.value : null;
+        const onTarget10m = sot10Validation.valid ? sot10Validation.value : null;
         const perTeamMetricWindow = (currentRows, memoryBaseline, trend, metric, minAge, maxAge) => {
           let values = null;
           if (Array.isArray(currentRows) && Array.isArray(memoryBaseline) && currentRows.length >= 2) {
