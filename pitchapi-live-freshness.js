@@ -11,4 +11,9 @@ function isPitchLiveDataFresh(ageSeconds, maxAgeSeconds = 60) {
   return Number.isFinite(age) && age >= 0 && age <= maxAgeSeconds;
 }
 
-module.exports = { isPitchLiveDataFresh };
+function isPitchLivePayloadFresh(liveData, liveRows, maxAgeSeconds = 60) {
+  return liveData?.live === true && Array.isArray(liveRows) && liveRows.length > 0 &&
+    isPitchLiveDataFresh(liveData.age_seconds, maxAgeSeconds);
+}
+
+module.exports = { isPitchLiveDataFresh, isPitchLivePayloadFresh };
