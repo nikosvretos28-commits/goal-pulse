@@ -45,7 +45,7 @@ const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow } = require(
 const { createLiveIntelligenceRuntime } = require("./live-intelligence-runtime");
 const { createSharedLiveMetricsCoordinator } = require("./shared-live-metrics-coordinator");
 const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
-const { matchSportApiFixture, extractSportApiFixtureStats, applySportApiFixtureStats, isSportApiStatsCacheFresh } = require("./sportapi-live-stats");
+const { matchSportApiFixture, extractSportApiFixtureStats, applySportApiFixtureStats, isSportApiStatsCacheFresh, isSportApiStatsCacheEntryFresh } = require("./sportapi-live-stats");
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
 const { parsePitchLiveStat } = require("./pitchapi-live-stat-parser");
 const { isPitchLiveDataFresh } = require("./pitchapi-live-freshness");
@@ -9015,7 +9015,7 @@ const server = http.createServer(async (req, res) => {
             const sides = item.match.teams || [];
             const missingSot = sides.length >= 2 && sides.slice(0, 2).some(team => team.shotsOnTarget == null);
             const cached = sportApiFixtureStatsCache.get(String(item.fixture.id));
-            return missingSot && !isSportApiStatsCacheFresh(cached, now, SPORTAPI_STATS_REFRESH_MS);
+            return missingSot && !isSportApiStatsCacheEntryFresh(cached, now, SPORTAPI_STATS_REFRESH_MS);
           })
           .sort((a, b) => {
             const aCached = sportApiFixtureStatsCache.get(String(a.fixture.id));
