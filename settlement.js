@@ -102,7 +102,8 @@ function firstScorePair(values) {
   return null;
 }
 
-function extractSportScoreSummarySettlement(payload) {
+function extractSportScoreSummarySettlement(payload, options = {}) {
+  const requireHalfTime = options.requireHalfTime !== false;
   const candidates = [
     payload?.match,
     payload?.data?.match,
@@ -145,11 +146,11 @@ function extractSportScoreSummarySettlement(payload) {
   const finished = match.finished === true || match.is_finished === true || match.completed === true ||
     statusValue?.completed === true || statusValue?.type?.completed === true ||
     /finished|full.?time|ended|\bft\b|\bpost\b/.test(statusText);
-  if (!finished || !homeName || !awayName || !homeScorePair || !halfTimePair) return null;
+  if (!finished || !homeName || !awayName || !homeScorePair || (requireHalfTime && !halfTimePair)) return null;
   return {
     home: homeName, away: awayName,
     homeScore: homeScorePair.home, awayScore: homeScorePair.away,
-    homeHtScore: halfTimePair.home, awayHtScore: halfTimePair.away,
+    homeHtScore: halfTimePair?.home ?? null, awayHtScore: halfTimePair?.away ?? null,
     date: String(match.date || match.match_date || match.kickoff || match.start_time || match.utc_date || "").slice(0, 10),
     league: String(match.competition?.name || match.league?.name || match.competition || match.league || "")
   };
