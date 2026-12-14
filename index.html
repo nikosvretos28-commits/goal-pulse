@@ -2857,19 +2857,21 @@ header {
 </style>
 
 <style id="gm-matrix-fireworks-goal-popup">
+/* Matrix Quantum goal celebration — visual-only treatment. */
 #gpGoalPopup{width:min(680px,calc(100vw - 20px));top:12px}
-.gp-goal-popup-card{position:relative;isolation:isolate;overflow:hidden;min-height:260px;padding:22px 18px 18px;border:1px solid #8a5cff;border-radius:20px;background:radial-gradient(ellipse at 50% 45%,#17103b 0%,#080916 48%,#02040b 100%);box-shadow:0 0 0 1px #32eaff55,0 0 28px #8a35ff99,0 18px 65px #000f;text-align:center}
-.gp-goal-fireworks{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;opacity:.98}
+.gp-goal-popup-card{position:relative;isolation:isolate;overflow:hidden;min-height:248px;padding:22px 18px 18px;border:1px solid #55f2ad;border-radius:20px;background:radial-gradient(ellipse at 50% 35%,#103b2b 0%,#071a18 46%,#020a0b 100%);box-shadow:0 0 0 1px #43f0a533,0 0 30px #21dc8a55,0 18px 65px #000f;text-align:center}
+.gp-goal-popup-card:after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(115deg,transparent 15%,#7dffc00a 48%,transparent 78%);border-radius:inherit}
+.gp-goal-fireworks{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;opacity:.82}
 .gp-goal-popup-content{position:relative;z-index:2;display:grid;gap:10px}
-.gp-goal-kicker{font-size:clamp(48px,12vw,88px);font-weight:1000;line-height:.92;letter-spacing:3px;color:#f8fdff;text-shadow:0 0 5px #fff,0 0 12px #5df6ff,0 0 28px #12dfff,0 0 52px #a44dff;animation:gmGoalPulse .72s ease-in-out infinite alternate}
+.gp-goal-kicker{font-size:clamp(48px,12vw,84px);font-weight:1000;line-height:.92;letter-spacing:3px;color:#effff7;text-shadow:0 0 5px #fff,0 0 13px #72ffc0,0 0 30px #21e58e,0 0 52px #0a9b62;animation:gmGoalPulse .82s ease-in-out infinite alternate}
 .gp-goal-kicker:before,.gp-goal-kicker:after{display:none}
-.gp-goal-subtitle{font-size:clamp(17px,4.8vw,27px);font-weight:1000;letter-spacing:5px;color:#c9a6ff;text-shadow:0 0 9px #a54dff,0 0 22px #5d42ff}
+.gp-goal-subtitle{font-size:clamp(15px,4.2vw,23px);font-weight:950;letter-spacing:clamp(2px,1vw,5px);color:#83f5bd;text-shadow:0 0 9px #26d98799,0 0 22px #08794d}
 .gp-goal-scoreline{margin-top:5px}
-.gp-goal-score{color:#72f7ff;text-shadow:0 0 10px #15eaff,0 0 24px #7a50ff}
-.gp-goal-meta{color:#d4c9ff;text-shadow:0 0 8px #8b54ff}
-.gp-goal-team{color:#fff;text-shadow:0 0 10px #16dfff88}
-@keyframes gmGoalPulse{from{transform:scale(.985);filter:brightness(1)}to{transform:scale(1.035);filter:brightness(1.45)}}
-@media(max-width:420px){.gp-goal-popup-card{min-height:230px;padding:18px 10px 14px}.gp-goal-kicker{letter-spacing:1px}}
+.gp-goal-score{color:#8bffd0;text-shadow:0 0 10px #24e995,0 0 24px #08794d}
+.gp-goal-meta{color:#b4dfcb;text-shadow:0 0 8px #21a86b66}
+.gp-goal-team{color:#f3fff8;text-shadow:0 0 10px #16d98a55}
+@keyframes gmGoalPulse{from{transform:scale(.99);filter:brightness(1)}to{transform:scale(1.025);filter:brightness(1.22)}}
+@media(max-width:420px){.gp-goal-popup-card{min-height:220px;padding:18px 10px 14px}.gp-goal-kicker{letter-spacing:1px}}
 @media(prefers-reduced-motion:reduce){.gp-goal-kicker{animation:none}}
 </style>
 
@@ -3654,7 +3656,7 @@ function gmStartMatrixFireworks(canvas){
  const katakanaRange=96;
  const burst=(x,y)=>{const count=48+Math.floor(Math.random()*35),hue=Math.random()<.5?142:160;for(let i=0;i<count;i++){const a=Math.PI*2*i/count+(Math.random()-.5)*.12,v=1.2+Math.random()*4.2;particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:55+Math.random()*35,max:90,hue:hue+(Math.random()*35-17),size:1.2+Math.random()*2.5});}};
  const frame=now=>{if(!alive)return;ctx.clearRect(0,0,width,height);ctx.fillStyle='rgba(2,4,12,.18)';ctx.fillRect(0,0,width,height);
-  ctx.font='12px monospace';glyphs.forEach(g=>{ctx.fillStyle='rgba(75,235,210,.34)';ctx.fillText(String.fromCharCode(0x30A0+Math.floor(Math.random()*katakanaRange)),g.x,g.y);g.y+=g.speed;if(g.y>height+10)g.y=-10;});
+  ctx.font='12px monospace';glyphs.forEach(g=>{ctx.fillStyle='rgba(75,255,165,.32)';ctx.fillText(String.fromCharCode(0x30A0+Math.floor(Math.random()*katakanaRange)),g.x,g.y);g.y+=g.speed;if(g.y>height+10)g.y=-10;});
   if(now-lastBurst>650){burst(width*(.12+Math.random()*.76),height*(.12+Math.random()*.52));lastBurst=now;}
   for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.x+=p.vx;p.y+=p.vy;p.vy+=.035;p.vx*=.992;p.vy*=.992;p.life--;ctx.beginPath();ctx.fillStyle='hsla('+p.hue+',100%,70%,'+Math.max(0,p.life/p.max)+')';ctx.shadowBlur=12;ctx.shadowColor='hsl('+p.hue+',100%,65%)';ctx.arc(p.x,p.y,p.size,0,Math.PI*2);ctx.fill();if(p.life<=0)particles.splice(i,1);}
   ctx.shadowBlur=0;raf=requestAnimationFrame(frame);
