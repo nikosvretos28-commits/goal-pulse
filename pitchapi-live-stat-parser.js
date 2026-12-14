@@ -17,4 +17,10 @@ function parsePitchLiveStat(value, options = {}) {
   return parsed;
 }
 
-module.exports = { parsePitchLiveStat };
+function fillPitchLiveStatIfMissing(team, key, value) {
+  if (!team || typeof team !== "object" || team[key] != null || value == null) return false;
+  team[key] = value;
+  return true;
+}
+
+module.exports = { parsePitchLiveStat, fillPitchLiveStatIfMissing };
