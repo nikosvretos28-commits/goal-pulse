@@ -114,3 +114,14 @@ test("keeps women's team identity distinct from the men's team", () => {
   assert.notEqual(normalizeGoalApiTeamName("Arsenal Women"), normalizeGoalApiTeamName("Arsenal"));
   assert.equal(normalizeGoalApiTeamName("Arsenal Ladies"), normalizeGoalApiTeamName("Arsenal Women"));
 });
+
+test("GOAL API numeric parser rejects blank and malformed values while preserving explicit zero", () => {
+  const parsed = extractGoalApiFixtureStats({ data: { stats: [
+    { type: "shots on target", home: " ", away: "0" },
+    { type: "corners", home: "3abc", away: "2" }
+  ]}});
+  assert.equal(parsed.home.shotsOnTarget, undefined);
+  assert.equal(parsed.away.shotsOnTarget, 0);
+  assert.equal(parsed.home.corners, undefined);
+  assert.equal(parsed.away.corners, 2);
+});
