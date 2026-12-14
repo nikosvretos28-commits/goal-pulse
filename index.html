@@ -2873,6 +2873,29 @@ header {
 @media(prefers-reduced-motion:reduce){.gp-goal-kicker{animation:none}}
 </style>
 
+
+<style id="gm-matrix-quantum-goal-popup">
+/* Matrix Quantum goal celebration — visual-only override. */
+#gpGoalPopup{width:min(620px,calc(100vw - 20px));top:12px;filter:drop-shadow(0 16px 38px #000b)}
+#gpGoalPopup.is-visible{animation:gmQuantumEnter .38s cubic-bezier(.16,1,.3,1) both}
+.gp-goal-popup-card{position:relative;isolation:isolate;overflow:hidden;min-height:230px;padding:22px 18px 18px;border:1px solid #55ffc1;border-radius:20px;background:radial-gradient(ellipse at 50% 0%,#123d31 0%,#071b19 48%,#020b0d 100%);box-shadow:0 0 0 1px #35efaa33,0 0 24px #20e6a755,0 18px 65px #000f;text-align:center}
+.gp-goal-popup-card:before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:repeating-linear-gradient(0deg,transparent 0 5px,#55ffc108 6px 7px),linear-gradient(110deg,transparent 15%,#55ffc10b 48%,transparent 80%);mix-blend-mode:screen}
+.gp-goal-popup-card:after{content:"";position:absolute;inset:7px;z-index:1;border:1px solid #55ffc126;border-radius:13px;pointer-events:none}
+.gp-goal-fireworks{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;opacity:.72}
+.gp-goal-popup-content{position:relative;z-index:2;display:grid;gap:10px}
+.gp-goal-kicker{font-size:clamp(48px,12vw,82px);font-weight:1000;line-height:.92;letter-spacing:3px;color:#eafff5;text-shadow:0 0 5px #fff,0 0 12px #63ffc1,0 0 28px #19e99c,0 0 52px #00a879;animation:gmQuantumText .9s ease-in-out infinite alternate}
+.gp-goal-kicker:before,.gp-goal-kicker:after{display:none}
+.gp-goal-subtitle{font-size:clamp(13px,3.8vw,19px);font-weight:900;letter-spacing:3px;color:#70ffc2;text-shadow:0 0 9px #26e9a1,0 0 20px #078d67}
+.gp-goal-scoreline{margin-top:7px}
+.gp-goal-score{color:#8dffd0;text-shadow:0 0 10px #15eaa0,0 0 24px #08a977}
+.gp-goal-meta{color:#b4e9d4;text-shadow:0 0 8px #159b70}
+.gp-goal-team{color:#f1fff8;text-shadow:0 0 10px #16dfff33}
+.gp-goal-team .team-logo img{filter:drop-shadow(0 2px 8px #37ffb566)}
+@keyframes gmQuantumText{from{transform:scale(.99);filter:brightness(1)}to{transform:scale(1.025);filter:brightness(1.3)}}
+@keyframes gmQuantumEnter{from{opacity:0;transform:translate(-50%,-24px) scale(.96)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+@media(max-width:420px){.gp-goal-popup-card{min-height:210px;padding:18px 10px 14px}.gp-goal-kicker{letter-spacing:1px}.gp-goal-subtitle{letter-spacing:1.5px}}
+@media(prefers-reduced-motion:reduce){#gpGoalPopup.is-visible,.gp-goal-kicker{animation:none}}
+</style>
 </head>
 <body>
 <div class="wrap">
@@ -3629,7 +3652,7 @@ function gmStartMatrixFireworks(canvas){
  const particles=[],glyphs=[];
  const resize=()=>{const rect=canvas.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2);width=Math.max(1,rect.width);height=Math.max(1,rect.height);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);glyphs.length=0;for(let x=0;x<width;x+=17)glyphs.push({x,y:Math.random()*height,speed:1+Math.random()*2,char:String.fromCharCode(0x30A0+Math.floor(Math.random()* katakanaRange))});};
  const katakanaRange=96;
- const burst=(x,y)=>{const count=48+Math.floor(Math.random()*35),hue=Math.random()<.5?185:275;for(let i=0;i<count;i++){const a=Math.PI*2*i/count+(Math.random()-.5)*.12,v=1.2+Math.random()*4.2;particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:55+Math.random()*35,max:90,hue:hue+(Math.random()*35-17),size:1.2+Math.random()*2.5});}};
+ const burst=(x,y)=>{const count=48+Math.floor(Math.random()*35),hue=Math.random()<.5?142:160;for(let i=0;i<count;i++){const a=Math.PI*2*i/count+(Math.random()-.5)*.12,v=1.2+Math.random()*4.2;particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:55+Math.random()*35,max:90,hue:hue+(Math.random()*35-17),size:1.2+Math.random()*2.5});}};
  const frame=now=>{if(!alive)return;ctx.clearRect(0,0,width,height);ctx.fillStyle='rgba(2,4,12,.18)';ctx.fillRect(0,0,width,height);
   ctx.font='12px monospace';glyphs.forEach(g=>{ctx.fillStyle='rgba(75,235,210,.34)';ctx.fillText(String.fromCharCode(0x30A0+Math.floor(Math.random()*katakanaRange)),g.x,g.y);g.y+=g.speed;if(g.y>height+10)g.y=-10;});
   if(now-lastBurst>650){burst(width*(.12+Math.random()*.76),height*(.12+Math.random()*.52));lastBurst=now;}
