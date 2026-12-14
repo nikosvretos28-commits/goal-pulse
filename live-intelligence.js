@@ -13,8 +13,10 @@ const METRICS = Object.freeze([
 ]);
 
 function finiteNonNegative(value) {
-  if (value === null || value === undefined || value === "") return null;
-  const n = Number(value);
+  if (value === null || value === undefined || typeof value === "boolean" || typeof value === "object") return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  if (typeof value === "string" && !/^(?:\\d+(?:[.,]\\d+)?|[.,]\\d+)$/.test(value.trim())) return null;
+  const n = Number(typeof value === "string" ? value.trim().replace(",", ".") : value);
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
