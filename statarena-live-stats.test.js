@@ -57,3 +57,10 @@ test("does not invent a side when participant identity is missing", () => {
   });
   assert.deepEqual(result.values, { home: {}, away: {} });
 });
+
+
+test("keeps women's team identity distinct from men's teams", () => {
+  const { normalizeTeamName } = require("./statarena-live-stats");
+  assert.notEqual(normalizeTeamName("Arsenal Women"), normalizeTeamName("Arsenal"));
+  assert.equal(normalizeTeamName("Arsenal Ladies"), normalizeTeamName("Arsenal Women"));
+});
