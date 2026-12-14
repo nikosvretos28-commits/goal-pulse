@@ -3,6 +3,7 @@
 function normalizeSportApiTeamName(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
+    .replace(/^\s*\d+\.?\s+/, "")
     .replace(/\b(women|woman|ladies|female|w)\b/g, " women ")
     .replace(/\b(fc|cf|sc|afc|club|football|soccer)\b/g, " ")
     .replace(/[^a-z0-9]+/g, " ").trim();
