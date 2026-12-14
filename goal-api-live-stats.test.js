@@ -14,7 +14,7 @@ const {
 
 test("normalizes accents, numeric club prefixes, federation suffixes and gender labels", () => {
   assert.equal(normalizeGoalApiTeamName("FC Zürich"), "zurich");
-  assert.equal(normalizeGoalApiTeamName("Altach Women"), "altach");
+  assert.equal(normalizeGoalApiTeamName("Altach Women"), "altach women");
   assert.equal(normalizeGoalApiTeamName("1. FC Magdeburg"), "magdeburg");
   assert.equal(normalizeGoalApiTeamName("KF Drenica Skenderaj"), "drenica skenderaj");
   assert.equal(normalizeGoalApiTeamName("The New Saints"), "new saints");
@@ -32,11 +32,15 @@ test("extracts exact match statistics and preserves numeric zero", () => {
     { type: "Shots on Target", home: 0, away: 3 },
     { type: "Total Shots", home: 7, away: 9 },
     { type: "Ball Possession", home: "54%", away: "46%" },
+    { type: "Attacks", home: 62, away: 48 },
+    { type: "Dangerous Attacks", home: 31, away: 19 },
+    { type: "Shots Inside Box", home: 4, away: 2 },
+    { type: "Big Chances", home: 2, away: 1 },
     { type: "Expected Goals", home: 1.4, away: 0.8 }
   ] } } });
   assert.deepEqual(stats, {
-    home: { shotsOnTarget: 0, totalShots: 7, possession: 54 },
-    away: { shotsOnTarget: 3, totalShots: 9, possession: 46 }
+    home: { shotsOnTarget: 0, totalShots: 7, possession: 54, attacks: 62, dangerousAttacks: 31, shotsInBox: 4, bigChances: 2, xG: 1.4 },
+    away: { shotsOnTarget: 3, totalShots: 9, possession: 46, attacks: 48, dangerousAttacks: 19, shotsInBox: 2, bigChances: 1, xG: 0.8 }
   });
   assert.equal(extractGoalApiFixtureStats({ data: { match: { fullTime: [] } } }), null);
 });
@@ -103,4 +107,10 @@ test("normalizes repeated whitespace in exact SOT labels", () => {
   ] } } });
   assert.equal(stats.home.shotsOnTarget, 4);
   assert.equal(stats.away.shotsOnTarget, 2);
+});
+
+
+test("keeps women's team identity distinct from the men's team", () => {
+  assert.notEqual(normalizeGoalApiTeamName("Arsenal Women"), normalizeGoalApiTeamName("Arsenal"));
+  assert.equal(normalizeGoalApiTeamName("Arsenal Ladies"), normalizeGoalApiTeamName("Arsenal Women"));
 });

@@ -4,7 +4,7 @@ function normalizeGoalApiTeamName(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/^\s*\d+\.?\s+/, "")
-    .replace(/\b(women|woman|ladies|female)\b/g, " ")
+    .replace(/\b(women|woman|ladies|female)\b/g, " women ")
     .replace(/\b(fc|cf|sc|afc|fk|kf|club|football|soccer|the)\b/g, " ")
     .replace(/[^a-z0-9]+/g, " ").trim();
 }
@@ -80,6 +80,11 @@ function extractGoalApiFixtureStats(payload) {
     blockedShots: ["blocked shots", "blockedshots", "blocked_shots"],
     corners: ["corner kicks", "corners", "cornerkicks"],
     possession: ["ball possession", "possession", "ballpossession"],
+    attacks: ["attacks", "total attacks", "totalattacks"],
+    dangerousAttacks: ["dangerous attacks", "dangerousattacks", "dangerous_attacks"],
+    shotsInBox: ["shots in box", "shots inside box", "shots inside penalty area", "shotsinbox", "shotsinsidebox"],
+    bigChances: ["big chances", "big chances created", "bigchances", "bigchancescreated"],
+    xG: ["expected goals", "expectedgoals", "xg"],
     goalkeeperSaves: ["goalkeeper saves", "saves", "goalkeepersaves"]
   };
   const labelKeys = ["type", "name", "label", "stat", "statName", "stat_name", "statType", "stat_type"];
