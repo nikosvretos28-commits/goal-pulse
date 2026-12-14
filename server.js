@@ -7915,7 +7915,7 @@ const server = http.createServer(async (req, res) => {
                   event.status?.type?.shortDetail ?? event.status_text ?? event.statusText ?? "",
                 statsAvailable: values.some(value => ["shotsOnTarget","shotsOnTargetInsideBox","bigChances","corners","possession","xG"].some(key => value[key] !== null)),
                 liveIntelligenceShotEvents,
-                liveIntelligenceShotCoverage: Boolean(pitchShotsData && Array.isArray(pitchShotsData.periods)),
+                liveIntelligenceShotCoverage: require("./live-intelligence").hasPitchApiShotCoverage(shotPeriods, { homeTeamId: pitchHomeTeamId, awayTeamId: pitchAwayTeamId }),
                 liveIntelligenceShotTotals,
                 teams: values
               });
