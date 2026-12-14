@@ -82,6 +82,9 @@ function extractGoalApiFixtureStats(payload) {
     possession: ["ball possession", "possession", "ballpossession"],
     attacks: ["attacks", "total attacks", "totalattacks"],
     dangerousAttacks: ["dangerous attacks", "dangerousattacks", "dangerous_attacks"],
+    shotsInBox: ["shots in box", "shots inside box", "shots inside penalty area", "shotsinbox", "shotsinsidebox"],
+    bigChances: ["big chances", "big chances created", "bigchances", "bigchancescreated"],
+    xG: ["expected goals", "expectedgoals", "xg"],
     goalkeeperSaves: ["goalkeeper saves", "saves", "goalkeepersaves"]
   };
   const labelKeys = ["type", "name", "label", "stat", "statName", "stat_name", "statType", "stat_type"];
