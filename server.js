@@ -12,7 +12,7 @@ const path = require("node:path");
 const { URL } = require("node:url");
 const { getPeriodSettlementScore, parseOverLine, gradeOverMarket, canSettleOverWithoutStartScore, normalizeFixtureName, getProviderFixtureId, findUniqueCompletedFixture, rotateSettlementRows, prioritizeSettlementRows } = require("./settlement");
 const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = require("./manual-settlement");
-const { normalizeLiveMinute } = require("./live-minute");
+const { normalizeLiveMinute, getLiveMinuteNumber } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
 const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDataTeamName, hasMissingSoccerDataStats, shouldRefreshSoccerDataStatsCache, selectNextSoccerDataFixture } = require("./soccer-data-live-stats");
 const { createDailyRequestBudget } = require("./daily-request-budget");
@@ -9002,10 +9002,8 @@ const server = http.createServer(async (req, res) => {
           unavailableWindow.home[metric] = { available: false, value: null, source: null };
           unavailableWindow.away[metric] = { available: false, value: null, source: null };
         }
-        const minuteMatch = String(match.minute ?? "").match(/^(\\d+)(?:\\+(\\d+))?$/);
-        const currentMatchMinute = minuteMatch
-          ? Number(minuteMatch[1]) + Number(minuteMatch[2] || 0)
-          : Number(match.minute);
+        // Normalize provider clocks such as 45:00 and 90+3 before building minute windows.
+        const currentMatchMinute = getLiveMinuteNumber(match.minute);
         const shotCoverage = match.liveIntelligenceShotCoverage === true;
         const shotEvents = Array.isArray(match.liveIntelligenceShotEvents) ? match.liveIntelligenceShotEvents : [];
         const makeMinuteWindow = durationMinutes => {
