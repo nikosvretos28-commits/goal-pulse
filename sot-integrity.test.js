@@ -141,3 +141,10 @@ test("strict SOT parsers preserve null and zero while rejecting blank or malform
   assert.equal(readExactSotStat([{ key: "sot", home: 0 }], "home"), 0);
   assert.equal(validateRollingSot({ memoryDelta: " ", persistedDelta: null, cumulativeTotal: 5 }).valid, false);
 });
+
+test("shared exact SOT parser rejects invalid raw values and preserves explicit zero", () => {
+  for (const raw of [null, undefined, "", " ", "N/A", "-", "abc", "3abc", NaN, Infinity, -Infinity, -1, {}, []]) {
+    assert.equal(readExactSotStat([{ key: "shots_on_target", home: raw }], "home"), null, String(raw));
+  }
+  assert.equal(readExactSotStat([{ key: "shots_on_target", home: "0%" }], "home"), 0);
+});
