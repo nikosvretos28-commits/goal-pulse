@@ -26,4 +26,12 @@ function normalizeLiveMinute(...candidates) {
   return null;
 }
 
-module.exports = { normalizeLiveMinute };
+function getLiveMinuteNumber(...candidates) {
+  const normalized = normalizeLiveMinute(...candidates);
+  if (!normalized) return NaN;
+  const match = normalized.match(/^(\d+)(?:\+(\d*))?′$/);
+  if (!match) return NaN;
+  return Number(match[1]) + Number(match[2] || 0);
+}
+
+module.exports = { normalizeLiveMinute, getLiveMinuteNumber };

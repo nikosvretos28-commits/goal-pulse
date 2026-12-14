@@ -137,4 +137,8 @@ test("lists same-country PitchAPI leagues for diagnosing missing competition cov
   assert.deepEqual(findPitchApiLeaguesByCountry(leagues, "Jordan").map(x => x.name), ["Premier League"]);
   assert.deepEqual(findPitchApiLeagueCandidates(leagues, { name: "Premier League", country: "Jordan" }), [leagues[0]]);
   assert.deepEqual(findPitchApiLeagueCandidates(leagues, { name: "Premier League", country: "Iraq" }), []);
+  const mexico = [{ id: "mx-1", name: "Liga MX", country: { name: "Mexico", code: "MX" } }];
+  const india = [{ id: "in-1", name: "I-League", country: { name: "India", code: "IN" } }];
+  assert.deepEqual(findPitchApiLeaguesByCountry(mexico, "Mexico"), mexico);
+  assert.deepEqual(findPitchApiLeaguesByCountry(india, "India"), india);
 });

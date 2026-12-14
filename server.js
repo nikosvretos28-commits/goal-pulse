@@ -12,7 +12,7 @@ const path = require("node:path");
 const { URL } = require("node:url");
 const { getPeriodSettlementScore, parseOverLine, gradeOverMarket, canSettleOverWithoutStartScore, normalizeFixtureName, getProviderFixtureId, findUniqueCompletedFixture, rotateSettlementRows, prioritizeSettlementRows } = require("./settlement");
 const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = require("./manual-settlement");
-const { normalizeLiveMinute } = require("./live-minute");
+const { normalizeLiveMinute, getLiveMinuteNumber } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
 const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDataTeamName, hasMissingSoccerDataStats, shouldRefreshSoccerDataStatsCache, selectNextSoccerDataFixture } = require("./soccer-data-live-stats");
 const { createDailyRequestBudget } = require("./daily-request-budget");
@@ -7915,7 +7915,7 @@ const server = http.createServer(async (req, res) => {
                   event.status?.type?.shortDetail ?? event.status_text ?? event.statusText ?? "",
                 statsAvailable: values.some(value => ["shotsOnTarget","shotsOnTargetInsideBox","bigChances","corners","possession","xG"].some(key => value[key] !== null)),
                 liveIntelligenceShotEvents,
-                liveIntelligenceShotCoverage: Boolean(pitchShotsData && Array.isArray(pitchShotsData.periods)),
+                liveIntelligenceShotCoverage: require("./live-intelligence").hasPitchApiShotCoverage(shotPeriods, { homeTeamId: pitchHomeTeamId, awayTeamId: pitchAwayTeamId }),
                 liveIntelligenceShotTotals,
                 teams: values
               });
@@ -8987,7 +8987,7 @@ const server = http.createServer(async (req, res) => {
         const updatedAt = payload.updatedAt || null;
         const homeSnapshot = snapshot(home);
         const awaySnapshot = snapshot(away);
-        const shotTotals = match.liveIntelligenceShotTotals || {};
+        const shotTotals = match.liveIntelligenceShotCoverage === true ? (match.liveIntelligenceShotTotals || {}) : {};
         for (const [side, teamSnapshot] of [["home", homeSnapshot], ["away", awaySnapshot]]) {
           for (const metric of ["shotsOnTarget", "xg", "psxg"]) {
             const current = teamSnapshot[metric];
@@ -9002,10 +9002,8 @@ const server = http.createServer(async (req, res) => {
           unavailableWindow.home[metric] = { available: false, value: null, source: null };
           unavailableWindow.away[metric] = { available: false, value: null, source: null };
         }
-        const minuteMatch = String(match.minute ?? "").match(/^(\\d+)(?:\\+(\\d+))?$/);
-        const currentMatchMinute = minuteMatch
-          ? Number(minuteMatch[1]) + Number(minuteMatch[2] || 0)
-          : Number(match.minute);
+        // Normalize provider clocks such as 45:00 and 90+3 before building minute windows.
+        const currentMatchMinute = getLiveMinuteNumber(match.minute);
         const shotCoverage = match.liveIntelligenceShotCoverage === true;
         const shotEvents = Array.isArray(match.liveIntelligenceShotEvents) ? match.liveIntelligenceShotEvents : [];
         const makeMinuteWindow = durationMinutes => {

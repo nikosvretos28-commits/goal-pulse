@@ -238,6 +238,23 @@ function normalizePitchApiShotEvents(shotPeriods, { homeTeamId, awayTeamId, sour
   });
 }
 
+function hasPitchApiShotCoverage(shotPeriods, { homeTeamId, awayTeamId } = {}) {
+  if (!Array.isArray(shotPeriods) || shotPeriods.length === 0 ||
+      homeTeamId == null || awayTeamId == null || String(homeTeamId) === String(awayTeamId)) return false;
+  const allPeriods = shotPeriods.filter(period =>
+    !period?.period || String(period.period).trim().toLowerCase() === "all"
+  );
+  const selected = allPeriods.length ? allPeriods : shotPeriods;
+  if (!selected.length || selected.some(period => !Array.isArray(period?.shots))) return false;
+  const knownTeams = new Set([String(homeTeamId), String(awayTeamId)]);
+  // An explicit empty shot list is valid covered data (zero shots). A non-empty
+  // list is covered only when every event can be assigned to a team and minute.
+  return selected.every(period => period.shots.every(shot =>
+    shot && knownTeams.has(String(shot.team_id ?? "")) &&
+    finiteNonNegative(shot.minute) !== null
+  ));
+}
+
 function summarizeShotEventTotals(events) {
   const result = {
     home: { shotsOnTarget: null, xg: null, psxg: null, bigChances: null },
@@ -350,4 +367,4 @@ function buildLiveIntelligencePushPayload({ analysis, match, triggeredAt = new D
   };
 }
 
-module.exports = { METRICS, readMetric, compareMetric, deriveMomentum, buildShotDerivedWindow, buildShotDerivedMinuteWindow, normalizePitchApiShotEvents, summarizeShotEventTotals, buildLiveIntelligenceAnalysis, describeGameStateChanges, selectLiveIntelligenceTrigger, buildLiveIntelligencePushPayload };
+module.exports = { METRICS, readMetric, compareMetric, deriveMomentum, buildShotDerivedWindow, buildShotDerivedMinuteWindow, normalizePitchApiShotEvents, hasPitchApiShotCoverage, summarizeShotEventTotals, buildLiveIntelligenceAnalysis, describeGameStateChanges, selectLiveIntelligenceTrigger, buildLiveIntelligencePushPayload };
