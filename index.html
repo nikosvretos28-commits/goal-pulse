@@ -3580,24 +3580,46 @@ function playGoalPopupSound(){
  const ctx=gpGoalAudioContext;
  if(!gpGoalAudioUnlocked||!ctx||ctx.state!=='running')return;
  try{
-  const now=ctx.currentTime,duration=3.2;
-  const buffer=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*duration),ctx.sampleRate);
-  const samples=buffer.getChannelData(0);
-  for(let i=0;i<samples.length;i++)samples[i]=(Math.random()*2-1)*0.65;
-  const crowd=ctx.createBufferSource(),band=ctx.createBiquadFilter(),low=ctx.createBiquadFilter(),crowdGain=ctx.createGain();
-  crowd.buffer=buffer;band.type='bandpass';band.frequency.value=720;band.Q.value=0.55;
-  low.type='lowpass';low.frequency.value=1900;
-  crowdGain.gain.setValueAtTime(0.001,now);crowdGain.gain.linearRampToValueAtTime(0.13,now+0.35);
-  crowdGain.gain.setValueAtTime(0.11,now+1.9);crowdGain.gain.exponentialRampToValueAtTime(0.001,now+duration);
-  crowd.connect(band);band.connect(low);low.connect(crowdGain);crowdGain.connect(ctx.destination);crowd.start(now);crowd.stop(now+duration);
-  [440,554.37].forEach((frequency,index)=>{
-   const horn=ctx.createOscillator(),gain=ctx.createGain(),filter=ctx.createBiquadFilter();
-   horn.type='triangle';horn.frequency.setValueAtTime(frequency,now+index*0.08);
-   filter.type='lowpass';filter.frequency.value=1150;
-   gain.gain.setValueAtTime(0.001,now+index*0.08);gain.gain.linearRampToValueAtTime(0.055,now+0.22+index*0.08);
-   gain.gain.setValueAtTime(0.045,now+0.72);gain.gain.exponentialRampToValueAtTime(0.001,now+1.35);
-   horn.connect(filter);filter.connect(gain);gain.connect(ctx.destination);horn.start(now+index*0.08);horn.stop(now+1.4);
-  });
+  const now=ctx.currentTime;
+  const master=ctx.createGain();
+  master.gain.setValueAtTime(0.0001,now);
+  master.gain.linearRampToValueAtTime(0.22,now+0.025);
+  master.gain.exponentialRampToValueAtTime(0.0001,now+0.92);
+  master.connect(ctx.destination);
+  // Matrix Quantum: a compact rising digital pulse with a clear, glass-like tail.
+  const body=ctx.createOscillator(),bodyGain=ctx.createGain(),bodyFilter=ctx.createBiquadFilter();
+  body.type='sine';
+  body.frequency.setValueAtTime(520,now);
+  body.frequency.exponentialRampToValueAtTime(980,now+0.24);
+  body.frequency.exponentialRampToValueAtTime(740,now+0.58);
+  bodyFilter.type='lowpass';bodyFilter.frequency.setValueAtTime(2600,now);bodyFilter.frequency.exponentialRampToValueAtTime(1500,now+0.7);
+  bodyGain.gain.setValueAtTime(0.0001,now);
+  bodyGain.gain.linearRampToValueAtTime(0.72,now+0.035);
+  bodyGain.gain.setValueAtTime(0.38,now+0.22);
+  bodyGain.gain.exponentialRampToValueAtTime(0.0001,now+0.68);
+  body.connect(bodyFilter);bodyFilter.connect(bodyGain);bodyGain.connect(master);
+  body.start(now);body.stop(now+0.7);
+  const overtone=ctx.createOscillator(),overtoneGain=ctx.createGain();
+  overtone.type='sine';
+  overtone.frequency.setValueAtTime(1046.5,now+0.08);
+  overtone.frequency.exponentialRampToValueAtTime(1568,now+0.31);
+  overtone.frequency.exponentialRampToValueAtTime(1174.7,now+0.76);
+  overtoneGain.gain.setValueAtTime(0.0001,now);
+  overtoneGain.gain.linearRampToValueAtTime(0.16,now+0.12);
+  overtoneGain.gain.exponentialRampToValueAtTime(0.0001,now+0.82);
+  overtone.connect(overtoneGain);overtoneGain.connect(master);
+  overtone.start(now+0.08);overtone.stop(now+0.84);
+  const shimmer=ctx.createOscillator(),shimmerGain=ctx.createGain(),shimmerFilter=ctx.createBiquadFilter();
+  shimmer.type='triangle';
+  shimmer.frequency.setValueAtTime(2093,now+0.2);
+  shimmer.frequency.exponentialRampToValueAtTime(2637,now+0.38);
+  shimmer.frequency.exponentialRampToValueAtTime(1760,now+0.88);
+  shimmerFilter.type='lowpass';shimmerFilter.frequency.value=4200;
+  shimmerGain.gain.setValueAtTime(0.0001,now);
+  shimmerGain.gain.linearRampToValueAtTime(0.045,now+0.27);
+  shimmerGain.gain.exponentialRampToValueAtTime(0.0001,now+0.9);
+  shimmer.connect(shimmerFilter);shimmerFilter.connect(shimmerGain);shimmerGain.connect(master);
+  shimmer.start(now+0.2);shimmer.stop(now+0.92);
  }catch(error){console.warn('[GoalMatrix goal sound] Audio unavailable:',error?.message||error);}
 }
 
