@@ -47,6 +47,7 @@ const { createSharedLiveMetricsCoordinator } = require("./shared-live-metrics-co
 const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
 const { matchSportApiFixture, extractSportApiFixtureStats, applySportApiFixtureStats } = require("./sportapi-live-stats");
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
+const { parsePitchLiveStat } = require("./pitchapi-live-stat-parser");
 let Pool = null;
 try { ({ Pool } = require("pg")); } catch {}
 
@@ -7896,8 +7897,9 @@ const server = http.createServer(async (req, res) => {
                             );
                             if (found) {
                               const raw = found[side];
-                              const parsed = Number.parseFloat(String(raw ?? "").replace("%", "").replace(",", "."));
-                              if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+                              const isPossession = ["ball_possession", "possession", "possession_percentage"].includes(alias);
+                              const parsed = parsePitchLiveStat(raw, isPossession ? { max: 100 } : {});
+                              if (parsed !== null) return parsed;
                             }
                           }
                           if (!exactOnly) return null;
