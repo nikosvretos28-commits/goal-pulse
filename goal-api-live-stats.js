@@ -122,7 +122,7 @@ function goalApiCompetitionName(value) {
   if (value && typeof value === "object") {
     value = value.name || value.displayName || value.display_name || value.title || value.slug || "";
   }
-  const normalized = String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+  const normalized = String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   return normalized || null;
 }
@@ -138,7 +138,7 @@ function goalApiKickoffMs(fixture) {
     fixture?.startTime || fixture?.start_time || fixture?.utcDate ||
     fixture?.matchDate || fixture?.match_date || fixture?.date || null;
   if (raw == null || raw === "") return null;
-  if (typeof raw === "number" || (typeof raw === "string" && /^\\d{10,13}$/.test(raw.trim()))) {
+  if (typeof raw === "number" || (typeof raw === "string" && /^\d{10,13}$/.test(raw.trim()))) {
     const numeric = Number(raw);
     if (!Number.isFinite(numeric)) return null;
     return numeric < 1e12 ? numeric * 1000 : numeric;
