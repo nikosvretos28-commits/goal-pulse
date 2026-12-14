@@ -75,6 +75,86 @@ function extractEspnSummarySettlement(summary) {
   };
 }
 
+function parseScorePair(value) {
+  if (typeof value === "string") {
+    const match = value.trim().match(/^(\d+)\s*[-:]\s*(\d+)$/);
+    if (!match) return null;
+    return { home: scoreNumber(match[1]), away: scoreNumber(match[2]) };
+  }
+  if (Array.isArray(value) && value.length >= 2) {
+    const home = scoreNumber(value[0]);
+    const away = scoreNumber(value[1]);
+    return home === null || away === null ? null : { home, away };
+  }
+  if (!value || typeof value !== "object") return null;
+  const homeValue = value.home && typeof value.home === "object" ? value.home.score ?? value.home.goals : value.home;
+  const awayValue = value.away && typeof value.away === "object" ? value.away.score ?? value.away.goals : value.away;
+  const home = scoreNumber(homeValue ?? value.home_score ?? value.homeScore ?? value.home_goals ?? value.homeGoals);
+  const away = scoreNumber(awayValue ?? value.away_score ?? value.awayScore ?? value.away_goals ?? value.awayGoals);
+  return home === null || away === null ? null : { home, away };
+}
+
+function firstScorePair(values) {
+  for (const value of values) {
+    const parsed = parseScorePair(value);
+    if (parsed) return parsed;
+  }
+  return null;
+}
+
+function extractSportScoreSummarySettlement(payload) {
+  const candidates = [
+    payload?.match,
+    payload?.data?.match,
+    Array.isArray(payload?.data) ? payload.data[0] : payload?.data,
+    payload?.fixture,
+    payload?.result,
+    payload?.event,
+    payload
+  ];
+  const match = candidates.find(value => value && typeof value === "object" && !Array.isArray(value) &&
+    (value.home || value.home_team || value.homeTeam || value.home_name || value.teams?.home));
+  if (!match) return null;
+  const readTeamName = value => typeof value === "string" ? value.trim() :
+    String(value?.displayName || value?.display_name || value?.name || value?.team?.name || "").trim();
+  const homeName = readTeamName(match.home || match.home_team || match.homeTeam || match.home_name || match.teams?.home);
+  const awayName = readTeamName(match.away || match.away_team || match.awayTeam || match.away_name || match.teams?.away);
+  const score = match.score || match.scores || {};
+  const homeScorePair = firstScorePair([
+    match.full_time_score, match.fulltime_score, match.fullTimeScore, score,
+    score.fulltime, score.full_time, score.fullTime, score.ft,
+    match.full_time, match.fullTime,
+    { home: match.home_score ?? match.homeScore, away: match.away_score ?? match.awayScore },
+    { home: score.home, away: score.away }
+  ]);
+  const halfTimePair = firstScorePair([
+    match.half_time_score, match.halftime_score, match.halfTimeScore,
+    match.half_time, match.halftime, match.ht_score,
+    score.halftime, score.half_time, score.halfTime, score.half_time_score, score.halftime_score, score.halfTimeScore, score.ht,
+    match.period_scores?.first_half, match.periodScores?.firstHalf,
+    {
+      home: match.home_half_time_score ?? match.home_ht_score ?? match.homeHalfTimeScore,
+      away: match.away_half_time_score ?? match.away_ht_score ?? match.awayHalfTimeScore
+    }
+  ]);
+  const statusValue = match.status;
+  const statusText = (typeof statusValue === "string" ? statusValue : [
+    statusValue?.state, statusValue?.name, statusValue?.short, statusValue?.long,
+    statusValue?.type?.state, statusValue?.type?.name, match.status_text, match.statusText
+  ].filter(Boolean).join(" ")).toLowerCase();
+  const finished = match.finished === true || match.is_finished === true || match.completed === true ||
+    statusValue?.completed === true || statusValue?.type?.completed === true ||
+    /finished|full.?time|ended|\bft\b|\bpost\b/.test(statusText);
+  if (!finished || !homeName || !awayName || !homeScorePair || !halfTimePair) return null;
+  return {
+    home: homeName, away: awayName,
+    homeScore: homeScorePair.home, awayScore: homeScorePair.away,
+    homeHtScore: halfTimePair.home, awayHtScore: halfTimePair.away,
+    date: String(match.date || match.match_date || match.kickoff || match.start_time || match.utc_date || "").slice(0, 10),
+    league: String(match.competition?.name || match.league?.name || match.competition || match.league || "")
+  };
+}
+
 function parseOverLine(market) {
   const match = String(market || '').match(/\bover\s*(\d+(?:[.,]\d+)?)/i);
   if (!match) return null;
@@ -220,6 +300,7 @@ module.exports = {
   scoreNumber,
   extractEspnHalfTimeScore,
   extractEspnSummarySettlement,
+  extractSportScoreSummarySettlement,
   getPeriodSettlementScore,
   parseOverLine,
   gradeOverMarket,

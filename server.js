@@ -10,7 +10,7 @@ const { createMatrixAlertSettlement } = require("./matrix-alert-settlement");
 const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
-const { getPeriodSettlementScore, extractEspnSummarySettlement, parseOverLine, gradeOverMarket, canSettleOverWithoutStartScore, normalizeFixtureName, getProviderFixtureId, findUniqueCompletedFixture, rotateSettlementRows, prioritizeSettlementRows } = require("./settlement");
+const { getPeriodSettlementScore, extractEspnSummarySettlement, extractSportScoreSummarySettlement, parseOverLine, gradeOverMarket, canSettleOverWithoutStartScore, normalizeFixtureName, getProviderFixtureId, findUniqueCompletedFixture, rotateSettlementRows, prioritizeSettlementRows } = require("./settlement");
 const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = require("./manual-settlement");
 const { normalizeLiveMinute, getLiveMinuteNumber } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
@@ -387,6 +387,85 @@ async function fetchEspnSettlementResult(fixture, expected = {}) {
   }));
   return result;
 }
+const sportScoreHistoricalSettlementCache = new Map();
+const SPORT_SCORE_HISTORICAL_SETTLEMENT_CACHE_MS = 24 * 60 * 60 * 1000;
+
+async function fetchSportScoreHistoricalSettlement(eventId, expected = {}) {
+  const matchId = String(eventId || "").replace(/^sportscore:/i, "").trim();
+  if (!/^[a-z0-9]+$/i.test(matchId)) return null;
+  const now = Date.now();
+  const cached = sportScoreHistoricalSettlementCache.get(matchId);
+  let parsed = cached && now - cached.at < cached.ttlMs ? cached.result : undefined;
+
+  if (parsed === undefined) {
+    const detail = await fetchSportScoreMatchDetail(matchId, null, "default", true);
+    if (!detail.ok) {
+      if (detail.status === 404) {
+        sportScoreHistoricalSettlementCache.set(matchId, { at: Date.now(), result: null, ttlMs: 60 * 60 * 1000 });
+      } else if (detail.status !== 429) {
+        sportScoreHistoricalSettlementCache.set(matchId, { at: Date.now(), result: null, ttlMs: 2 * 60 * 1000 });
+      }
+      return null;
+    }
+    parsed = extractSportScoreSummarySettlement(detail.payload);
+    sportScoreHistoricalSettlementCache.set(matchId, {
+      at: Date.now(), result: parsed,
+      ttlMs: parsed ? SPORT_SCORE_HISTORICAL_SETTLEMENT_CACHE_MS : 15 * 60 * 1000
+    });
+    if (sportScoreHistoricalSettlementCache.size > 2000) {
+      sportScoreHistoricalSettlementCache.delete(sportScoreHistoricalSettlementCache.keys().next().value);
+    }
+    if (!parsed) {
+      console.info("[settlement] SportScore exact-match detail has no verified completed half-time result:", JSON.stringify({
+        eventId: matchId, status: detail.status,
+        payloadKeys: detail.payload && typeof detail.payload === "object" ? Object.keys(detail.payload).slice(0, 20) : []
+      }));
+      return null;
+    }
+  }
+
+  if (!parsed) return null;
+  const expectedHome = normalizeFixtureName(expected.home);
+  const expectedAway = normalizeFixtureName(expected.away);
+  if (!expectedHome || !expectedAway ||
+      normalizeFixtureName(parsed.home) !== expectedHome ||
+      normalizeFixtureName(parsed.away) !== expectedAway) {
+    console.warn("[settlement] SportScore exact-match detail rejected because fixture identity did not match:", JSON.stringify({
+      eventId: matchId, expectedHome: expected.home || null, expectedAway: expected.away || null,
+      summaryHome: parsed.home, summaryAway: parsed.away
+    }));
+    return null;
+  }
+
+  const expectedDate = String(expected.date || "").slice(0, 10);
+  const summaryDate = String(parsed.date || "").slice(0, 10);
+  if (expectedDate && summaryDate) {
+    const expectedDay = Date.parse(expectedDate + "T00:00:00Z");
+    const summaryDay = Date.parse(summaryDate + "T00:00:00Z");
+    if (Number.isFinite(expectedDay) && Number.isFinite(summaryDay) &&
+        Math.abs(expectedDay - summaryDay) > 86400000) {
+      console.warn("[settlement] SportScore exact-match detail rejected because fixture date did not match:", JSON.stringify({
+        eventId: matchId, expectedDate, summaryDate
+      }));
+      return null;
+    }
+  }
+
+  const result = {
+    status: "post", statusText: "finished",
+    homeScore: parsed.homeScore, awayScore: parsed.awayScore,
+    homeHtScore: parsed.homeHtScore, awayHtScore: parsed.awayHtScore,
+    settlementProvider: "SportScore", settlementFixtureId: matchId,
+    settlementFixtureDate: summaryDate || expectedDate,
+    settlementLeague: parsed.league || ""
+  };
+  console.info("[settlement] SportScore exact-match detail supplied verified half-time result:", JSON.stringify({
+    eventId: matchId, home: parsed.home, away: parsed.away, date: result.settlementFixtureDate,
+    homeHtScore: result.homeHtScore, awayHtScore: result.awayHtScore
+  }));
+  return result;
+}
+
 // Keep historical settlement lookups from competing with the live-stat detail feed.
 let lastSportScoreSettlementLookupAt = 0;
 const SPORT_SCORE_SETTLEMENT_LOOKUP_GAP_MS = 60 * 1000;
@@ -1402,8 +1481,9 @@ async function fetchEspnSoccerSummary(leagueCode, eventId) {
   }
 }
 
-async function fetchSportScoreMatchDetail(slug, cycleAudit = null, scope = "default") {
-  const key = String(slug || "");
+async function fetchSportScoreMatchDetail(slug, cycleAudit = null, scope = "default", exactId = false) {
+  const matchIdentifier = String(slug || "");
+  const key = exactId ? "id:" + matchIdentifier : matchIdentifier;
   const now = Date.now();
   const cached = sportScoreMatchDetailCache.get(key);
   if (cached && now - cached.at < SPORT_SCORE_DETAIL_CACHE_MS) {
@@ -1423,7 +1503,7 @@ async function fetchSportScoreMatchDetail(slug, cycleAudit = null, scope = "defa
   // Reserving here (before the queue) would let those waiters leak through
   // after the cooldown starts.
   const request = (async () => {
-    const url = "https://sportscore.com/api/widget/match/?sport=football&slug=" + encodeURIComponent(key) + "&src=goal-pulse";
+    const url = "https://sportscore.com/api/widget/match/?sport=football&" + (exactId ? "id=" : "slug=") + encodeURIComponent(matchIdentifier) + "&src=goal-pulse";
     let lastStatus = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
       let response;
@@ -4525,6 +4605,18 @@ const server = http.createServer(async (req, res) => {
             // ESPN's scoreboard can omit period linescores even when its per-event summary
             // exposes the verified first-half goals. Use that summary only for an exact
             // completed ESPN fixture; cache results and cap this fallback at five calls/minute.
+            if (firstHalf && !completedHasHalfTime && alertHome && alertAway &&
+                /^sportscore:/i.test(String(alert.eventId || row.event_id || ""))) {
+              const sportScoreResult = await fetchSportScoreHistoricalSettlement(
+                String(alert.eventId || row.event_id || ""),
+                { home: alertHome, away: alertAway, date: alertDate }
+              );
+              if (sportScoreResult) {
+                completed = sportScoreResult;
+                completedHasHalfTime = true;
+              }
+            }
+
             if (firstHalf && !completedHasHalfTime && alertHome && alertAway) {
               // Use the alert's original ESPN event ID and league code even when its fixture
               // is older than the two-day scoreboard window. Validate both teams and date
