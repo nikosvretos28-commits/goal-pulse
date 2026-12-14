@@ -105,3 +105,18 @@ test("SportAPI numeric parser rejects blank and malformed values while preservin
   assert.equal(parsed.values.home.totalShots, 0);
   assert.equal(parsed.values.away.shotsOnTarget, 2.5);
 });
+
+test("SportAPI parser rejects all invalid numeric inputs and preserves zero percentages", () => {
+  for (const raw of [null, undefined, "", " ", "N/A", "-", "abc", "3abc", NaN, Infinity, -Infinity, -1, {}, []]) {
+    const result = extractSportApiFixtureStats({ available: true, data: {
+      home: { shots_on_target: raw }, away: { shots_on_target: 0 }
+    }});
+    assert.equal(result.values.home.shotsOnTarget, null, String(raw));
+    assert.equal(result.values.away.shotsOnTarget, 0);
+  }
+  const pct = extractSportApiFixtureStats({ available: true, data: {
+    home: { ball_possession: "0%" }, away: { ball_possession: "12,5%" }
+  }});
+  assert.equal(pct.values.home.possession, 0);
+  assert.equal(pct.values.away.possession, 12.5);
+});
