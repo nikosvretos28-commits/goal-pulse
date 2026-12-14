@@ -8987,7 +8987,7 @@ const server = http.createServer(async (req, res) => {
         const updatedAt = payload.updatedAt || null;
         const homeSnapshot = snapshot(home);
         const awaySnapshot = snapshot(away);
-        const shotTotals = match.liveIntelligenceShotTotals || {};
+        const shotTotals = match.liveIntelligenceShotCoverage === true ? (match.liveIntelligenceShotTotals || {}) : {};
         for (const [side, teamSnapshot] of [["home", homeSnapshot], ["away", awaySnapshot]]) {
           for (const metric of ["shotsOnTarget", "xg", "psxg"]) {
             const current = teamSnapshot[metric];
