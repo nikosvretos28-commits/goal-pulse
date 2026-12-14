@@ -41,7 +41,7 @@ const { buildIndependentAiTriggers, sotTriggerConfirmationKey } = require("./ai-
 const { summarizeEliteDataAudit } = require("./elite-data-audit");
 const { buildFiveBotDailyReport } = require("./elite-five-bots");
 const { addRollingTrends } = require("./rolling-trend-history");
-const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow } = require("./live-intelligence");
+const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow, normalizePitchApiShotEvents, summarizeShotEventTotals, orientPitchApiShotEvents } = require("./live-intelligence");
 const { createLiveIntelligenceRuntime } = require("./live-intelligence-runtime");
 const { createSharedLiveMetricsCoordinator } = require("./shared-live-metrics-coordinator");
 const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
@@ -7554,6 +7554,9 @@ const server = http.createServer(async (req, res) => {
                       }
                     }
                   }
+                  let liveIntelligenceShotEvents = [];
+                  let liveIntelligenceShotCoverage = false;
+                  let liveIntelligenceShotTotals = null;
                   if (candidates.length === 1 && /^m_[A-Za-z0-9]{6}$/.test(String(candidates[0].id || ""))) {
                     const pitchFixture = candidates[0];
                     pitchApiSportScoreFallbackDiagnostics.fixtureMatched++;
@@ -7577,6 +7580,27 @@ const server = http.createServer(async (req, res) => {
                           homeName,
                           awayName
                         ) === "same";
+                        // Pull shot-level events for SportScore/ESPN scoreboard fixtures too.
+                        // This is the data source for minute-resolution 5m/10m windows.
+                        try {
+                          const shotsPayload = await pitchGet("/v1/matches/" + encodeURIComponent(String(pitchFixture.id)) + "/shots", 15000);
+                          const shotsData = shotsPayload?.data || null;
+                          const shotPeriods = Array.isArray(shotsData?.periods) ? shotsData.periods : [];
+                          const shotRows = shotPeriods.flatMap(period => Array.isArray(period?.shots) ? period.shots : []);
+                          const pitchHomeTeamId = shotsData?.home_team?.id || pitchFixture?.home_team?.id || liveData.home_team?.id || liveData.homeTeam?.id || null;
+                          const pitchAwayTeamId = shotsData?.away_team?.id || pitchFixture?.away_team?.id || liveData.away_team?.id || liveData.awayTeam?.id || null;
+                          if (shotsData && Array.isArray(shotsData.periods) && pitchHomeTeamId != null && pitchAwayTeamId != null) {
+                            const normalizedEvents = normalizePitchApiShotEvents(shotPeriods, { homeTeamId: pitchHomeTeamId, awayTeamId: pitchAwayTeamId, source: "PitchAPI" });
+                            if (normalizedEvents.length === shotRows.length) {
+                              liveIntelligenceShotEvents = orientPitchApiShotEvents(normalizedEvents, sameOrientation);
+                              liveIntelligenceShotTotals = summarizeShotEventTotals(liveIntelligenceShotEvents);
+                              liveIntelligenceShotCoverage = true;
+                            }
+                          }
+                          console.log("[GoalMatrix SportScore PitchAPI shots fallback]", JSON.stringify({ eventId, pitchMatchId: pitchFixture.id, covered: liveIntelligenceShotCoverage, shotRows: shotRows.length, normalizedEvents: liveIntelligenceShotEvents.length, orientation: sameOrientation ? "same" : "reversed" }));
+                        } catch (shotsError) {
+                          console.warn("[GoalMatrix SportScore PitchAPI shots fallback unavailable]", JSON.stringify({ eventId, pitchMatchId: pitchFixture.id, status: shotsError.status || null, message: String(shotsError.message || "request failed").slice(0, 120) }));
+                        }
                         const readPitchLiveStat = (side, aliases, exactOnly = false) => {
                           for (const alias of aliases) {
                             const found = liveRows.find(stat =>
@@ -7764,6 +7788,9 @@ const server = http.createServer(async (req, res) => {
                 homeHtScore: scoreValue(event.home_ht_score ?? scoreboardHome?.linescores?.[0]?.value ?? scoreboardHome?.linescores?.[0]?.displayValue),
                 awayHtScore: scoreValue(event.away_ht_score ?? scoreboardAway?.linescores?.[0]?.value ?? scoreboardAway?.linescores?.[0]?.displayValue),
                 statsAvailable: values.some(value => ["shotsOnTarget","shotsInBox","shotsOnTargetInsideBox","bigChances","corners","possession","xG"].some(key => value[key] !== null)),
+                liveIntelligenceShotEvents,
+                liveIntelligenceShotCoverage,
+                liveIntelligenceShotTotals,
                 teams: values,
                 displaySotObservedAt: values.some(value => value.displayShotsOnTarget != null) ? staleDetailObservedAt : null,
                 redCardIncidents
