@@ -48,7 +48,7 @@ const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiF
 const { matchSportApiFixture, extractSportApiFixtureStats, applySportApiFixtureStats, isSportApiStatsCacheFresh, isSportApiStatsCacheEntryFresh } = require("./sportapi-live-stats");
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
 const { parsePitchLiveStat } = require("./pitchapi-live-stat-parser");
-const { isPitchLiveDataFresh } = require("./pitchapi-live-freshness");
+const { isPitchLivePayloadFresh } = require("./pitchapi-live-freshness");
 let Pool = null;
 try { ({ Pool } = require("pg")); } catch {}
 
@@ -7886,8 +7886,7 @@ const server = http.createServer(async (req, res) => {
                         encodeURIComponent(String(pitchFixture.id)) + "/live", 15000);
                       const liveData = livePayload?.data || {};
                       const liveRows = Array.isArray(liveData.stats) ? liveData.stats : [];
-                      if (liveData.live === true && liveRows.length &&
-                          isPitchLiveDataFresh(liveData.age_seconds, 60)) {
+                      if (isPitchLivePayloadFresh(liveData, liveRows, 60)) {
                         pitchApiSportScoreFallbackDiagnostics.liveFetched++;
                         const sameOrientation = getPitchApiFixtureOrientation(
                           pitchFixture?.home_team?.name,
