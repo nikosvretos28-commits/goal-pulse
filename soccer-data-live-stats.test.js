@@ -139,3 +139,12 @@ test("normalizes numeric provider match IDs and rejects stats for a different fi
   });
   assert.equal(match.teams[0].shotsOnTarget, null);
 });
+
+test("Soccer Data numeric parser rejects blank and malformed values while preserving explicit zero", () => {
+  const parsed = extractSoccerDataLiveStats({ data: { stats: {
+    shots_on_target: { all: { home: " ", away: "0" } },
+    corner_kicks: { all: { home: "3abc", away: "2" } }
+  }}});
+  assert.deepEqual(parsed.home, {});
+  assert.deepEqual(parsed.away, { shotsOnTarget: 0, corners: 2 });
+});
