@@ -350,4 +350,13 @@ function buildLiveIntelligencePushPayload({ analysis, match, triggeredAt = new D
   };
 }
 
-module.exports = { METRICS, readMetric, compareMetric, deriveMomentum, buildShotDerivedWindow, buildShotDerivedMinuteWindow, normalizePitchApiShotEvents, summarizeShotEventTotals, buildLiveIntelligenceAnalysis, describeGameStateChanges, selectLiveIntelligenceTrigger, buildLiveIntelligencePushPayload };
+function orientPitchApiShotEvents(events, sameOrientation = true) {
+  if (!Array.isArray(events)) return [];
+  if (sameOrientation) return events;
+  return events.map(event => ({
+    ...event,
+    team: event?.team === "home" ? "away" : event?.team === "away" ? "home" : event?.team
+  }));
+}
+
+module.exports = { METRICS, readMetric, compareMetric, deriveMomentum, buildShotDerivedWindow, buildShotDerivedMinuteWindow, normalizePitchApiShotEvents, orientPitchApiShotEvents, summarizeShotEventTotals, buildLiveIntelligenceAnalysis, describeGameStateChanges, selectLiveIntelligenceTrigger, buildLiveIntelligencePushPayload };
