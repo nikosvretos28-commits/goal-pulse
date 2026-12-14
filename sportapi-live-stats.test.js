@@ -47,8 +47,8 @@ test("returns provider orientation and reverses team stats safely", () => {
 
 test("extracts real zeros and aliases without fabricating missing stats", () => {
   const result = extractSportApiFixtureStats({ available: true, data: {
-    home: { shots_on_target: 0, corners: "3", dangerous_attacks: 18 },
-    away: { shots_on_goal: 2, ball_possession: "41%" }
+    home: { shots_on_target: 0, corners: "3", dangerous_attacks: 18, fouls: 12, total_passes: 512, pass_accuracy: 85.3, tackles: 12, tackle_success: 66.7, saves: 4, yellow_cards: 1 },
+    away: { shots_on_goal: 2, ball_possession: "41%", fouls: 20, passes: 356, pass_accuracy: 78.9, tackles: 10, tackle_success: 60, saves: 4, yellow_cards: 4 }
   }});
   assert.equal(result.values.home.shotsOnTarget, 0);
   assert.equal(result.values.home.corners, 3);
@@ -56,6 +56,14 @@ test("extracts real zeros and aliases without fabricating missing stats", () => 
   assert.equal(result.values.away.shotsOnTarget, 2);
   assert.equal(result.values.away.possession, 41);
   assert.equal(result.values.away.corners, null);
+  assert.equal(result.values.home.fouls, 12);
+  assert.equal(result.values.home.totalPasses, 512);
+  assert.equal(result.values.home.passAccuracy, 85.3);
+  assert.equal(result.values.home.tackles, 12);
+  assert.equal(result.values.home.tackleSuccess, 66.7);
+  assert.equal(result.values.home.saves, 4);
+  assert.equal(result.values.home.yellowCards, 1);
+  assert.equal(result.values.away.totalPasses, 356);
 });
 
 test("does not overwrite verified existing values", () => {
@@ -69,4 +77,20 @@ test("does not overwrite verified existing values", () => {
   assert.equal(result.suppliedFields, 1);
   assert.equal(match.teams[0].shotsOnTarget, 0);
   assert.equal(match.teams[1].shotsOnTarget, 2);
+});
+
+
+test("rejects statistics whose documented fixture_id differs from the requested fixture", () => {
+  const fixture = { id: 123, home_team: "A", away_team: "B" };
+  const match = { home: "A", away: "B", teams: [
+    { homeAway: "home", shotsOnTarget: null }, { homeAway: "away", shotsOnTarget: null }
+  ] };
+  const cached = extractSportApiFixtureStats({ fixture_id: 456, available: true, data: {
+    home: { shots_on_target: 3 }, away: { shots_on_target: 2 }
+  }});
+  assert.equal(cached.fixtureId, "456");
+  assert.deepEqual(applySportApiFixtureStats(match, fixture, cached), {
+    suppliedFields: 0, suppliedSot: false, rejected: "fixture_id_mismatch"
+  });
+  assert.equal(match.teams[0].shotsOnTarget, null);
 });
