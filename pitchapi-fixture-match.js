@@ -2,8 +2,11 @@
 
 function normalizePitchApiTeamName(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/ł/g, "l").replace(/\b(women|woman|ladies|female)\b/g, " women ").replace(/\b(fc|cf|sc|afc|fk|kf|club|football|soccer)\b/g, " ").replace(/^\d+\.?\s+/, "")
-    .replace(/[^a-z0-9]+/g, " ").trim();
+    .toLowerCase().replace(/ł/g, "l").replace(/\b(ksa)\b/g, " ")
+    .replace(/\b(women|woman|ladies|female)\b/g, " women ")
+    .replace(/\b(fc|cf|sc|afc|fk|kf|club|football|soccer)\b/g, " ")
+    .replace(/^\d+\.?\s+/, "")
+    .replace(/[^a-z0-9]+/g, " ").trim().replace(/\bal taee\b/g, "al tai");
 }
 
 function parsePitchApiKickoff(value) {
@@ -104,9 +107,18 @@ function findPitchApiLeaguesByCountry(leagues, country) {
 function findPitchApiLeagueCandidates(leagues, { name, country } = {}) {
   const expectedName = normalizePitchApiLeagueName(name);
   if (!expectedName || !Array.isArray(leagues)) return [];
-  const scopedLeagues = country ? findPitchApiLeaguesByCountry(leagues, country) : leagues;
+  const normalizedCountry = normalizePitchApiCountryName(country);
+  const genericCountry = new Set(["international", "unknown", "global", "world"]);
+  const scopedLeagues = country && !genericCountry.has(normalizedCountry)
+    ? findPitchApiLeaguesByCountry(leagues, country)
+    : leagues;
+  const aliases = {
+    "saudi arabia division 1": ["saudi first division"],
+    "saudi first division": ["saudi arabia division 1"]
+  };
+  const expectedNames = new Set([expectedName, ...(aliases[expectedName] || []).map(normalizePitchApiLeagueName)]);
   return scopedLeagues.filter(league =>
-    normalizePitchApiLeagueName(league?.name) === expectedName
+    expectedNames.has(normalizePitchApiLeagueName(league?.name))
   );
 }
 
