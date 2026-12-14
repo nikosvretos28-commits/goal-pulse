@@ -275,6 +275,21 @@ function summarizeShotEventTotals(events) {
   return result;
 }
 
+
+function sumAvailableTeamMetric(teams, metric) {
+  if (!Array.isArray(teams) || teams.length < 2) return null;
+  const values = teams.map(team => {
+    const raw = team?.[metric];
+    if (raw === null || raw === undefined || typeof raw === "boolean" || typeof raw === "object") return null;
+    if (typeof raw === "string" && !raw.trim()) return null;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  });
+  return values.every(value => value !== null)
+    ? values.reduce((sum, value) => sum + value, 0)
+    : null;
+}
+
 function buildLiveIntelligenceAnalysis(input = {}) {
   const source = input.source || null;
   const last5 = summarizeWindow(input.windows?.last5, source);
@@ -369,4 +384,4 @@ function buildLiveIntelligencePushPayload({ analysis, match, triggeredAt = new D
   };
 }
 
-module.exports = { METRICS, readMetric, compareMetric, deriveMomentum, buildShotDerivedWindow, buildShotDerivedMinuteWindow, normalizePitchApiShotEvents, hasPitchApiShotCoverage, summarizeShotEventTotals, buildLiveIntelligenceAnalysis, describeGameStateChanges, selectLiveIntelligenceTrigger, buildLiveIntelligencePushPayload };
+module.exports = { METRICS, readMetric, compareMetric, deriveMomentum, buildShotDerivedWindow, buildShotDerivedMinuteWindow, normalizePitchApiShotEvents, hasPitchApiShotCoverage, summarizeShotEventTotals, sumAvailableTeamMetric, buildLiveIntelligenceAnalysis, describeGameStateChanges, selectLiveIntelligenceTrigger, buildLiveIntelligencePushPayload };
