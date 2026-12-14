@@ -488,7 +488,7 @@ async function prefetchPendingSportScoreSettlementDetails() {
   let cachedSkipped = 0;
   try {
     const pending = await analyticsPool.query(
-      "SELECT alert_id,payload,created_at FROM alert_history WHERE (lower(trim(COALESCE(payload->>'outcome',''))) IN ('','εκκρεμεί','pending','σε εκκρεμότητα','εκκρεμές') OR lower(trim(COALESCE(payload->>'betOutcome',''))) IN ('','εκκρεμεί','pending','σε εκκρεμότητα','εκκρεμές')) AND COALESCE(payload->>'level','AI')='AI' AND payload->>'source'='server-push' AND COALESCE(payload->>'eventId','') LIKE 'sportscore:%' AND COALESCE(payload->>'market','') ILIKE '%over%' AND COALESCE(payload->>'market','') NOT ILIKE '%asian%' AND COALESCE(payload->>'market','') NOT ILIKE '%corner%' ORDER BY created_at ASC LIMIT 50"
+      "SELECT alert_id,payload,created_at FROM alert_history WHERE (lower(trim(COALESCE(payload->>'outcome',''))) IN ('','εκκρεμεί','pending','σε εκκρεμότητα','εκκρεμές') OR lower(trim(COALESCE(payload->>'betOutcome',''))) IN ('','εκκρεμεί','pending','σε εκκρεμότητα','εκκρεμές')) AND COALESCE(payload->>'level','AI')='AI' AND COALESCE(payload->>'eventId','') LIKE 'sportscore:%' AND COALESCE(payload->>'market','') ILIKE '%over%' AND COALESCE(payload->>'market','') NOT ILIKE '%asian%' AND COALESCE(payload->>'market','') NOT ILIKE '%corner%' ORDER BY created_at ASC LIMIT 50"
     );
     for (const row of pending.rows || []) {
       if (attempted >= SPORT_SCORE_SETTLEMENT_PREFETCH_MAX) break;
