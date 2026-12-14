@@ -48,6 +48,7 @@ const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiF
 const { matchSportApiFixture, extractSportApiFixtureStats, applySportApiFixtureStats } = require("./sportapi-live-stats");
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
 const { parsePitchLiveStat } = require("./pitchapi-live-stat-parser");
+const { isPitchLiveDataFresh } = require("./pitchapi-live-freshness");
 let Pool = null;
 try { ({ Pool } = require("pg")); } catch {}
 
