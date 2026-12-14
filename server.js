@@ -9228,8 +9228,11 @@ const server = http.createServer(async (req, res) => {
       const read = (team, keys, source, updatedAt) => {
         for (const key of keys) {
           const raw = team?.[key];
-          if (raw !== null && raw !== undefined && raw !== "" && Number.isFinite(Number(raw)) && Number(raw) >= 0) {
-            return { available: true, value: Number(raw), source: source || null, updatedAt: updatedAt || null };
+          if (raw === null || raw === undefined || typeof raw === "boolean" || typeof raw === "object") continue;
+          if (typeof raw === "string" && !/^(?:\\d+(?:[.,]\\d+)?|[.,]\\d+)$/.test(raw.trim())) continue;
+          const parsed = Number(typeof raw === "string" ? raw.trim().replace(",", ".") : raw);
+          if (Number.isFinite(parsed) && parsed >= 0) {
+            return { available: true, value: parsed, source: source || null, updatedAt: updatedAt || null };
           }
         }
         return { available: false, value: null, source: source || null, updatedAt: updatedAt || null };
