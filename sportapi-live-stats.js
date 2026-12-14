@@ -70,17 +70,31 @@ function extractSportApiFixtureStats(payload) {
       shotsInBox: numberOrNull(raw.shots_in_box ?? raw.shots_inside_box ?? raw.shots_in_penalty_area ?? raw.total_shots_inside_box),
       bigChances: numberOrNull(raw.big_chances ?? raw.big_chance ?? raw.big_chances_created),
       corners: numberOrNull(raw.corners ?? raw.corner_kicks),
-      possession: numberOrNull(raw.possession ?? raw.ball_possession)
+      possession: numberOrNull(raw.possession ?? raw.ball_possession),
+      fouls: numberOrNull(raw.fouls),
+      totalPasses: numberOrNull(raw.total_passes ?? raw.passes),
+      passAccuracy: numberOrNull(raw.pass_accuracy),
+      tackles: numberOrNull(raw.tackles),
+      tackleSuccess: numberOrNull(raw.tackle_success),
+      saves: numberOrNull(raw.saves ?? raw.goalkeeper_saves),
+      yellowCards: numberOrNull(raw.yellow_cards),
+      redCards: numberOrNull(raw.red_cards)
     };
   };
   return {
     available: payload?.available === true,
+    fixtureId: payload?.fixture_id == null ? null : String(payload.fixture_id),
     values: { home: normalizeSide("home"), away: normalizeSide("away") }
   };
 }
 
 function applySportApiFixtureStats(match, fixture, cached, orientation = "") {
   if (!match || !fixture || !cached?.values) return { suppliedFields: 0, suppliedSot: false };
+  const responseFixtureId = cached.fixtureId == null ? "" : String(cached.fixtureId);
+  const requestedFixtureId = fixture.id == null ? "" : String(fixture.id);
+  if (responseFixtureId && requestedFixtureId && responseFixtureId !== requestedFixtureId) {
+    return { suppliedFields: 0, suppliedSot: false, rejected: "fixture_id_mismatch" };
+  }
   const fixtureTeams = sportApiFixtureTeams(fixture);
   const matchHome = normalizeSportApiTeamName(match.home);
   const matchAway = normalizeSportApiTeamName(match.away);
