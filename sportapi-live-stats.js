@@ -54,8 +54,12 @@ function matchSportApiFixture(match, fixtures) {
 }
 
 function numberOrNull(value) {
-  if (value == null || value === "") return null;
-  const parsed = Number.parseFloat(String(value).replace("%", "").replace(",", "."));
+  if (value == null || typeof value === "boolean" || typeof value === "object") return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  const normalized = typeof value === "string"
+    ? value.trim().replace(/,(?=\\d)/g, ".").replace(/%$/, "").trim()
+    : value;
+  const parsed = Number(normalized);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
