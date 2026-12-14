@@ -8,6 +8,7 @@ const {
   extractGoalApiFixtureStats,
   describeGoalApiFixtureStatsPayload,
   matchGoalApiFixture,
+  isGoalApiStatsCacheFresh,
   applyGoalApiFixtureStats,
   getGoalApiRetryDelayMs
 } = require("./goal-api-live-stats");
