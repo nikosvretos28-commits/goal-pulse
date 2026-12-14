@@ -44,3 +44,33 @@ test("does not link a fixture already consumed by another scoreboard event", () 
   const result = findUniqueEspnLiveCandidate({ ...base, used: new Set(["rou.1:123"]) });
   assert.equal(result.candidate, null);
 });
+
+
+test("links Turkish club aliases only when both sides and competition identify one fixture", () => {
+  const result = findUniqueEspnLiveCandidate({
+    home: "Corum Belediyespor",
+    away: "Amedspor",
+    league: "Turkish Super League",
+    kickoff: Date.parse("2026-12-11T17:00:00Z"),
+    candidates: [{
+      home: normalize("Çorum FK"),
+      away: normalize("Amed SFK"),
+      league: "Turkish Super League",
+      kickoff: Date.parse("2026-12-11T17:05:00Z"),
+      feedCode: "tur.1",
+      event: { id: "401888364" }
+    }],
+    normalizeTeam: normalize,
+    compatibleCompetitions: compatible
+  });
+  assert.equal(result.candidate?.event.id, "401888364");
+});
+
+test("does not accept short or unrelated team-name prefixes as aliases", () => {
+  const result = findUniqueEspnLiveCandidate({
+    ...base,
+    home: "Ame",
+    candidates: base.candidates.map(item => ({ ...item, home: "Amed" }))
+  });
+  assert.equal(result.candidate, null);
+});
