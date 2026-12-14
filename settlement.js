@@ -87,8 +87,10 @@ function parseScorePair(value) {
     return home === null || away === null ? null : { home, away };
   }
   if (!value || typeof value !== "object") return null;
-  const home = scoreNumber(value.home ?? value.home_score ?? value.homeScore ?? value.home_goals ?? value.homeGoals);
-  const away = scoreNumber(value.away ?? value.away_score ?? value.awayScore ?? value.away_goals ?? value.awayGoals);
+  const homeValue = value.home && typeof value.home === "object" ? value.home.score ?? value.home.goals : value.home;
+  const awayValue = value.away && typeof value.away === "object" ? value.away.score ?? value.away.goals : value.away;
+  const home = scoreNumber(homeValue ?? value.home_score ?? value.homeScore ?? value.home_goals ?? value.homeGoals);
+  const away = scoreNumber(awayValue ?? value.away_score ?? value.awayScore ?? value.away_goals ?? value.awayGoals);
   return home === null || away === null ? null : { home, away };
 }
 
@@ -119,7 +121,7 @@ function extractSportScoreSummarySettlement(payload) {
   const awayName = readTeamName(match.away || match.away_team || match.awayTeam || match.away_name || match.teams?.away);
   const score = match.score || match.scores || {};
   const homeScorePair = firstScorePair([
-    match.full_time_score, match.fulltime_score, match.fullTimeScore,
+    match.full_time_score, match.fulltime_score, match.fullTimeScore, score,
     score.fulltime, score.full_time, score.fullTime, score.ft,
     match.full_time, match.fullTime,
     { home: match.home_score ?? match.homeScore, away: match.away_score ?? match.awayScore },
@@ -128,7 +130,7 @@ function extractSportScoreSummarySettlement(payload) {
   const halfTimePair = firstScorePair([
     match.half_time_score, match.halftime_score, match.halfTimeScore,
     match.half_time, match.halftime, match.ht_score,
-    score.halftime, score.half_time, score.halfTime, score.ht,
+    score.halftime, score.half_time, score.halfTime, score.half_time_score, score.halftime_score, score.halfTimeScore, score.ht,
     match.period_scores?.first_half, match.periodScores?.firstHalf,
     {
       home: match.home_half_time_score ?? match.home_ht_score ?? match.homeHalfTimeScore,
