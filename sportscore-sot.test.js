@@ -176,3 +176,15 @@ test("SportScore SOT parser rejects blank and malformed numeric strings but pres
   assert.equal(zero.home, 0);
   assert.equal(zero.away, 1.5);
 });
+
+test("SportScore parser distinguishes explicit zero from all invalid raw values", () => {
+  for (const raw of [null, undefined, "", " ", "N/A", "-", "abc", "3abc", NaN, Infinity, -Infinity, -1, {}, []]) {
+    const result = parseSportScoreSot({ home: { name: home }, away: { name: away },
+      stats: [{ key: "sot", home: raw, away: 1 }] }, home, away);
+    assert.equal(result.home, null, String(raw));
+  }
+  const zero = parseSportScoreSot({ home: { name: home }, away: { name: away },
+    stats: [{ key: "sot", home: "0%", away: 0 }] }, home, away);
+  assert.equal(zero.home, 0);
+  assert.equal(zero.away, 0);
+});
