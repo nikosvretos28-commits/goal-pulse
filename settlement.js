@@ -77,7 +77,7 @@ function extractEspnSummarySettlement(summary) {
 
 function parseScorePair(value) {
   if (typeof value === "string") {
-    const match = value.trim().match(/^(\\d+)\\s*[-:]\\s*(\\d+)$/);
+    const match = value.trim().match(/^(\d+)\s*[-:]\s*(\d+)$/);
     if (!match) return null;
     return { home: scoreNumber(match[1]), away: scoreNumber(match[2]) };
   }
@@ -142,7 +142,7 @@ function extractSportScoreSummarySettlement(payload) {
   ].filter(Boolean).join(" ")).toLowerCase();
   const finished = match.finished === true || match.is_finished === true || match.completed === true ||
     statusValue?.completed === true || statusValue?.type?.completed === true ||
-    /finished|full.?time|ended|\\bft\\b|\\bpost\\b/.test(statusText);
+    /finished|full.?time|ended|\bft\b|\bpost\b/.test(statusText);
   if (!finished || !homeName || !awayName || !homeScorePair || !halfTimePair) return null;
   return {
     home: homeName, away: awayName,
