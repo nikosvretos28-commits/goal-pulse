@@ -401,7 +401,11 @@ async function fetchSportScoreHistoricalSettlement(eventId, expected = {}) {
   if (parsed === undefined) {
     const detail = await fetchSportScoreMatchDetail(matchId, null, "settlement", true);
     if (!detail.ok) {
-      if (detail.status === 429) console.info("[settlement] SportScore exact-match lookup deferred by shared 12/60 budget or cooldown:", JSON.stringify({ eventId: matchId, rateLimited: Boolean(detail.rateLimited), cooldown: Boolean(detail.cooldown) }));
+      if (detail.status === 429) {
+        console.info("[settlement] SportScore exact-match lookup deferred by shared 12/60 budget or cooldown:", JSON.stringify({ eventId: matchId, rateLimited: Boolean(detail.rateLimited), cooldown: Boolean(detail.cooldown) }));
+      } else {
+        console.warn("[settlement] SportScore exact-match detail request failed:", JSON.stringify({ eventId: matchId, status: detail.status || null }));
+      }
       if (detail.status === 404) {
         sportScoreHistoricalSettlementCache.set(matchId, { at: Date.now(), result: null, ttlMs: 60 * 60 * 1000 });
       } else if (detail.status !== 429) {
@@ -473,6 +477,61 @@ async function fetchSportScoreHistoricalSettlement(eventId, expected = {}) {
     homeHtScore: result.homeHtScore, awayHtScore: result.awayHtScore
   }));
   return result;
+}
+
+const SPORT_SCORE_SETTLEMENT_PREFETCH_MAX = 2;
+
+async function prefetchPendingSportScoreSettlementDetails() {
+  if (!analyticsPool) return;
+  let attempted = 0;
+  let resolved = 0;
+  let cachedSkipped = 0;
+  try {
+    const pending = await analyticsPool.query(
+      "SELECT alert_id,payload,created_at FROM alert_history WHERE (lower(trim(COALESCE(payload->>'outcome',''))) IN ('','εκκρεμεί','pending','σε εκκρεμότητα','εκκρεμές') OR lower(trim(COALESCE(payload->>'betOutcome',''))) IN ('','εκκρεμεί','pending','σε εκκρεμότητα','εκκρεμές')) AND COALESCE(payload->>'level','AI')='AI' AND COALESCE(payload->>'eventId','') LIKE 'sportscore:%' AND COALESCE(payload->>'market','') ILIKE '%over%' AND COALESCE(payload->>'market','') NOT ILIKE '%asian%' AND COALESCE(payload->>'market','') NOT ILIKE '%corner%' ORDER BY created_at ASC LIMIT 50"
+    );
+    for (const row of pending.rows || []) {
+      if (attempted >= SPORT_SCORE_SETTLEMENT_PREFETCH_MAX) break;
+      const alert = typeof row.payload === "string" ? JSON.parse(row.payload) : (row.payload || {});
+      const eventId = String(alert.eventId || "").trim();
+      const matchId = eventId.replace(/^sportscore:/i, "");
+      if (!/^[a-z0-9]+$/i.test(matchId)) continue;
+      const cached = sportScoreHistoricalSettlementCache.get(matchId);
+      if (cached && Date.now() - cached.at < cached.ttlMs) {
+        cachedSkipped++;
+        continue;
+      }
+      const minuteMatch = String(alert.minuteNumber ?? alert.minute ?? "").match(/(\d{1,3})/);
+      const signalMinute = Number(alert.minuteNumber ?? (minuteMatch ? minuteMatch[1] : NaN));
+      const explicitPeriod = String(alert.periodAtSignal || "").toLowerCase();
+      const firstHalf = explicitPeriod
+        ? explicitPeriod === "first_half"
+        : Number.isFinite(signalMinute) && signalMinute <= 45;
+      const secondHalf = explicitPeriod
+        ? explicitPeriod === "second_half" || explicitPeriod === "halftime"
+        : !firstHalf && Number.isFinite(signalMinute) && signalMinute > 45;
+      if (!firstHalf && !secondHalf) continue;
+      const home = alert.home || (Array.isArray(alert.teams) ? alert.teams[0] : "");
+      const away = alert.away || (Array.isArray(alert.teams) ? alert.teams[1] : "");
+      if (!home || !away) continue;
+      const date = String(alert.kickoffAt || alert.matchDate || alert.fixtureDate || "").slice(0, 10) ||
+        (row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : "");
+      attempted++;
+      console.info("[settlement] Early exact-ID prefetch attempting:", JSON.stringify({
+        eventId, home, away, date, period: firstHalf ? "first_half" : "second_half"
+      }));
+      const result = await fetchSportScoreHistoricalSettlement(eventId, {
+        home, away, date, requireHalfTime: firstHalf
+      });
+      if (result) resolved++;
+    }
+    console.info("[settlement] Early exact-ID prefetch completed:", JSON.stringify({
+      pendingRows: pending.rows?.length || 0, attempted, resolved, cachedSkipped,
+      maxPerScan: SPORT_SCORE_SETTLEMENT_PREFETCH_MAX
+    }));
+  } catch (error) {
+    console.warn("[settlement] Early exact-ID prefetch skipped:", String(error.message || error).slice(0, 180));
+  }
 }
 
 // Keep historical settlement lookups from competing with the live-stat detail feed.
@@ -4378,6 +4437,9 @@ const server = http.createServer(async (req, res) => {
     try {
       const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
       const base = "http://127.0.0.1:" + PORT;
+      // Reserve up to two existing SportScore detail slots for the oldest pending
+      // exact-ID settlements before live-stat collectors consume the shared 12/60 budget.
+      await prefetchPendingSportScoreSettlementDetails();
       // Scoreboard identity/score data and live statistics are independent inputs.
       // Fetch them together so the scanner does not wait for one endpoint before
       // starting the other; keep the existing timeouts and all downstream logic.
