@@ -34,6 +34,22 @@ function getPeriodSettlementScore(input = {}) {
   return null;
 }
 
+function extractEspnHalfTimeScore(summary) {
+  const competitors = summary?.header?.competitions?.[0]?.competitors;
+  if (!Array.isArray(competitors)) return null;
+  const home = competitors.find(team => String(team?.homeAway || "").toLowerCase() === "home");
+  const away = competitors.find(team => String(team?.homeAway || "").toLowerCase() === "away");
+  const readPeriodScore = team => {
+    const firstPeriod = Array.isArray(team?.linescores) ? team.linescores[0] : null;
+    const value = scoreNumber(firstPeriod?.value ?? firstPeriod?.displayValue);
+    return Number.isInteger(value) ? value : null;
+  };
+  const homeHtScore = readPeriodScore(home);
+  const awayHtScore = readPeriodScore(away);
+  if (homeHtScore === null || awayHtScore === null) return null;
+  return { homeHtScore, awayHtScore };
+}
+
 function parseOverLine(market) {
   const match = String(market || '').match(/\bover\s*(\d+(?:[.,]\d+)?)/i);
   if (!match) return null;
@@ -177,6 +193,7 @@ function rotateSettlementRows(rows, offset = 0) {
 
 module.exports = {
   scoreNumber,
+  extractEspnHalfTimeScore,
   getPeriodSettlementScore,
   parseOverLine,
   gradeOverMarket,
