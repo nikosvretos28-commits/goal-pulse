@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   getPeriodSettlementScore,
+  extractEspnHalfTimeScore,
   parseOverLine,
   gradeOverMarket,
   getProviderFixtureId,
@@ -15,6 +16,26 @@ test('first-half settlement uses confirmed half-time score, never full-time scor
     homeScore: 3, awayScore: 2, homeHtScore: 1, awayHtScore: 0
   });
   assert.deepEqual(result, { home: 1, away: 0, total: 1, scope: 'first_half' });
+});
+
+test('ESPN summary extracts first-half goals from home/away competitors, regardless of array order', () => {
+  const result = extractEspnHalfTimeScore({
+    header: { competitions: [{ competitors: [
+      { homeAway: 'away', linescores: [{ displayValue: '0' }, { displayValue: '1' }] },
+      { homeAway: 'home', linescores: [{ value: 2 }, { value: 0 }] }
+    ] }] }
+  });
+  assert.deepEqual(result, { homeHtScore: 2, awayHtScore: 0 });
+});
+
+test('ESPN summary does not invent a half-time score when either side is missing', () => {
+  assert.equal(extractEspnHalfTimeScore({
+    header: { competitions: [{ competitors: [
+      { homeAway: 'home', linescores: [{ displayValue: '1' }] },
+      { homeAway: 'away', linescores: [] }
+    ] }] }
+  }), null);
+  assert.equal(extractEspnHalfTimeScore({ header: { competitions: [] } }), null);
 });
 
 test('first-half alert stays pending when half-time score is missing, even if full-time exists', () => {
