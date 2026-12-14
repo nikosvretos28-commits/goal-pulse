@@ -8840,7 +8840,8 @@ const server = http.createServer(async (req, res) => {
               if (response.ok) {
                 const payload = await response.json();
                 const stats = extractGoalApiFixtureStats(payload);
-                if (stats) goalApiLiveStatsCache.set(fixtureId, { at: now, stats });\n                else goalApiLiveStatsCache.delete(fixtureId);
+                if (stats) goalApiLiveStatsCache.set(fixtureId, { at: now, stats });
+                else goalApiLiveStatsCache.delete(fixtureId);
                 goalApiConsecutiveFailures = 0;
                 goalApiBackoffUntil = 0;
                 const supplied = stats ? applyGoalApiFixtureStats(candidate.match, candidate.fixture, stats) :
