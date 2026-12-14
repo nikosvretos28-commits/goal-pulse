@@ -10,7 +10,7 @@ const { createMatrixAlertSettlement } = require("./matrix-alert-settlement");
 const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
-const { getPeriodSettlementScore, parseOverLine, gradeOverMarket, canSettleOverWithoutStartScore, normalizeFixtureName, getProviderFixtureId, findUniqueCompletedFixture, rotateSettlementRows, prioritizeSettlementRows } = require("./settlement");
+const { getPeriodSettlementScore, extractEspnSummarySettlement, extractSportScoreSummarySettlement, parseOverLine, gradeOverMarket, canSettleOverWithoutStartScore, normalizeFixtureName, getProviderFixtureId, findUniqueCompletedFixture, rotateSettlementRows, prioritizeSettlementRows } = require("./settlement");
 const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = require("./manual-settlement");
 const { normalizeLiveMinute, getLiveMinuteNumber } = require("./live-minute");
 const { isLiveEvent } = require("./live-state");
@@ -274,6 +274,199 @@ const pushScanSnapshots = new Map();
 const pushScanSotConfirmations = new Map();
 const pushScanRedCardSince = new Map();
 const historicalTeamResultCache = new Map();
+const espnSettlementSummaryCache = new Map();
+const espnSettlementSummaryLookupTimes = [];
+const ESPN_SETTLEMENT_SUMMARY_RATE_WINDOW_MS = 60 * 1000;
+const ESPN_SETTLEMENT_SUMMARY_MAX_REQUESTS_PER_WINDOW = 5;
+const ESPN_SETTLEMENT_SUMMARY_CACHE_MS = 24 * 60 * 60 * 1000;
+
+async function fetchEspnSettlementResult(fixture, expected = {}) {
+  const leagueCode = String(fixture?.settlementLeagueCode || expected.leagueCode || "").trim();
+  const eventId = String(fixture?.settlementFixtureId || expected.eventId || "").trim();
+  if (!/^[a-z0-9_-]+(?:\.[a-z0-9_-]+)+$/i.test(leagueCode) || !/^\d+$/.test(eventId)) return null;
+
+  const key = leagueCode + "|" + eventId;
+  const now = Date.now();
+  const cached = espnSettlementSummaryCache.get(key);
+  let summaryResult = cached && now - cached.at < cached.ttlMs ? cached.summary : undefined;
+
+  if (summaryResult === undefined) {
+    while (espnSettlementSummaryLookupTimes.length &&
+        now - espnSettlementSummaryLookupTimes[0] >= ESPN_SETTLEMENT_SUMMARY_RATE_WINDOW_MS) {
+      espnSettlementSummaryLookupTimes.shift();
+    }
+    if (espnSettlementSummaryLookupTimes.length >= ESPN_SETTLEMENT_SUMMARY_MAX_REQUESTS_PER_WINDOW) return null;
+    espnSettlementSummaryLookupTimes.push(now);
+
+    let status = 0;
+    try {
+      const url = "https://site.api.espn.com/apis/site/v2/sports/soccer/" +
+        encodeURIComponent(leagueCode) + "/summary?event=" + encodeURIComponent(eventId);
+      let response = await fetch(url, {
+        headers: ESPN_HEADERS,
+        signal: AbortSignal.timeout(9000)
+      });
+      // Match the scoreboard's existing regional fallback: some Render regions
+      // receive HTTP 403 from site.api while the equivalent site.web host works.
+      if (response.status === 403 || response.status === 429 || response.status >= 500) {
+        const fallbackUrl = "https://site.web.api.espn.com/apis/site/v2/sports/soccer/" +
+          encodeURIComponent(leagueCode) + "/summary?event=" + encodeURIComponent(eventId);
+        response = await fetch(fallbackUrl, {
+          headers: ESPN_HEADERS,
+          signal: AbortSignal.timeout(9000)
+        });
+      }
+      status = response.status;
+      if (!response.ok) throw new Error("ESPN summary HTTP " + response.status);
+      const summary = await response.json();
+      summaryResult = extractEspnSummarySettlement(summary);
+      espnSettlementSummaryCache.set(key, {
+        at: Date.now(), summary: summaryResult,
+        ttlMs: summaryResult ? ESPN_SETTLEMENT_SUMMARY_CACHE_MS : 15 * 60 * 1000
+      });
+      if (espnSettlementSummaryCache.size > 2000) {
+        espnSettlementSummaryCache.delete(espnSettlementSummaryCache.keys().next().value);
+      }
+      if (!summaryResult) {
+        console.info("[settlement] ESPN summary has no verified completed half-time result:", JSON.stringify({
+          leagueCode, eventId, headerAvailable: Boolean(summary?.header),
+          competitionCount: Array.isArray(summary?.header?.competitions) ? summary.header.competitions.length : 0
+        }));
+        return null;
+      }
+    } catch (error) {
+      espnSettlementSummaryCache.set(key, {
+        at: Date.now(), summary: null,
+        ttlMs: status === 404 ? 60 * 60 * 1000 : 2 * 60 * 1000
+      });
+      console.warn("[settlement] ESPN historical summary lookup deferred:", JSON.stringify({
+        leagueCode, eventId, status: status || null, error: String(error.message || error).slice(0, 140)
+      }));
+      return null;
+    }
+  }
+
+  if (!summaryResult) return null;
+  const expectedHome = normalizeFixtureName(expected.home);
+  const expectedAway = normalizeFixtureName(expected.away);
+  if (!expectedHome || !expectedAway ||
+      normalizeFixtureName(summaryResult.home) !== expectedHome ||
+      normalizeFixtureName(summaryResult.away) !== expectedAway) {
+    console.warn("[settlement] ESPN summary rejected because fixture identity did not match:", JSON.stringify({
+      leagueCode, eventId, expectedHome: expected.home || null, expectedAway: expected.away || null,
+      summaryHome: summaryResult.home, summaryAway: summaryResult.away
+    }));
+    return null;
+  }
+
+  const expectedDate = String(expected.date || "").slice(0, 10);
+  const summaryDate = String(summaryResult.date || "").slice(0, 10);
+  if (expectedDate && summaryDate) {
+    const expectedDay = Date.parse(expectedDate + "T00:00:00Z");
+    const summaryDay = Date.parse(summaryDate + "T00:00:00Z");
+    if (Number.isFinite(expectedDay) && Number.isFinite(summaryDay) &&
+        Math.abs(expectedDay - summaryDay) > 86400000) {
+      console.warn("[settlement] ESPN summary rejected because fixture date did not match:", JSON.stringify({
+        leagueCode, eventId, expectedDate, summaryDate
+      }));
+      return null;
+    }
+  }
+
+  const result = {
+    status: "post", statusText: "finished",
+    homeScore: summaryResult.homeScore, awayScore: summaryResult.awayScore,
+    homeHtScore: summaryResult.homeHtScore, awayHtScore: summaryResult.awayHtScore,
+    settlementProvider: "ESPN", settlementFixtureId: eventId,
+    settlementFixtureDate: summaryDate || expectedDate,
+    settlementLeague: summaryResult.league || leagueCode,
+    settlementLeagueCode: leagueCode
+  };
+  console.info("[settlement] ESPN historical summary supplied verified half-time result:", JSON.stringify({
+    leagueCode, eventId, home: summaryResult.home, away: summaryResult.away,
+    date: result.settlementFixtureDate, homeHtScore: result.homeHtScore, awayHtScore: result.awayHtScore
+  }));
+  return result;
+}
+const sportScoreHistoricalSettlementCache = new Map();
+const SPORT_SCORE_HISTORICAL_SETTLEMENT_CACHE_MS = 24 * 60 * 60 * 1000;
+
+async function fetchSportScoreHistoricalSettlement(eventId, expected = {}) {
+  const matchId = String(eventId || "").replace(/^sportscore:/i, "").trim();
+  if (!/^[a-z0-9]+$/i.test(matchId)) return null;
+  const now = Date.now();
+  const cached = sportScoreHistoricalSettlementCache.get(matchId);
+  let parsed = cached && now - cached.at < cached.ttlMs ? cached.result : undefined;
+
+  if (parsed === undefined) {
+    const detail = await fetchSportScoreMatchDetail(matchId, null, "default", true);
+    if (!detail.ok) {
+      if (detail.status === 404) {
+        sportScoreHistoricalSettlementCache.set(matchId, { at: Date.now(), result: null, ttlMs: 60 * 60 * 1000 });
+      } else if (detail.status !== 429) {
+        sportScoreHistoricalSettlementCache.set(matchId, { at: Date.now(), result: null, ttlMs: 2 * 60 * 1000 });
+      }
+      return null;
+    }
+    parsed = extractSportScoreSummarySettlement(detail.payload);
+    sportScoreHistoricalSettlementCache.set(matchId, {
+      at: Date.now(), result: parsed,
+      ttlMs: parsed ? SPORT_SCORE_HISTORICAL_SETTLEMENT_CACHE_MS : 15 * 60 * 1000
+    });
+    if (sportScoreHistoricalSettlementCache.size > 2000) {
+      sportScoreHistoricalSettlementCache.delete(sportScoreHistoricalSettlementCache.keys().next().value);
+    }
+    if (!parsed) {
+      console.info("[settlement] SportScore exact-match detail has no verified completed half-time result:", JSON.stringify({
+        eventId: matchId, status: detail.status,
+        payloadKeys: detail.payload && typeof detail.payload === "object" ? Object.keys(detail.payload).slice(0, 20) : []
+      }));
+      return null;
+    }
+  }
+
+  if (!parsed) return null;
+  const expectedHome = normalizeFixtureName(expected.home);
+  const expectedAway = normalizeFixtureName(expected.away);
+  if (!expectedHome || !expectedAway ||
+      normalizeFixtureName(parsed.home) !== expectedHome ||
+      normalizeFixtureName(parsed.away) !== expectedAway) {
+    console.warn("[settlement] SportScore exact-match detail rejected because fixture identity did not match:", JSON.stringify({
+      eventId: matchId, expectedHome: expected.home || null, expectedAway: expected.away || null,
+      summaryHome: parsed.home, summaryAway: parsed.away
+    }));
+    return null;
+  }
+
+  const expectedDate = String(expected.date || "").slice(0, 10);
+  const summaryDate = String(parsed.date || "").slice(0, 10);
+  if (expectedDate && summaryDate) {
+    const expectedDay = Date.parse(expectedDate + "T00:00:00Z");
+    const summaryDay = Date.parse(summaryDate + "T00:00:00Z");
+    if (Number.isFinite(expectedDay) && Number.isFinite(summaryDay) &&
+        Math.abs(expectedDay - summaryDay) > 86400000) {
+      console.warn("[settlement] SportScore exact-match detail rejected because fixture date did not match:", JSON.stringify({
+        eventId: matchId, expectedDate, summaryDate
+      }));
+      return null;
+    }
+  }
+
+  const result = {
+    status: "post", statusText: "finished",
+    homeScore: parsed.homeScore, awayScore: parsed.awayScore,
+    homeHtScore: parsed.homeHtScore, awayHtScore: parsed.awayHtScore,
+    settlementProvider: "SportScore", settlementFixtureId: matchId,
+    settlementFixtureDate: summaryDate || expectedDate,
+    settlementLeague: parsed.league || ""
+  };
+  console.info("[settlement] SportScore exact-match detail supplied verified half-time result:", JSON.stringify({
+    eventId: matchId, home: parsed.home, away: parsed.away, date: result.settlementFixtureDate,
+    homeHtScore: result.homeHtScore, awayHtScore: result.awayHtScore
+  }));
+  return result;
+}
+
 // Keep historical settlement lookups from competing with the live-stat detail feed.
 let lastSportScoreSettlementLookupAt = 0;
 const SPORT_SCORE_SETTLEMENT_LOOKUP_GAP_MS = 60 * 1000;
@@ -1291,8 +1484,9 @@ async function fetchEspnSoccerSummary(leagueCode, eventId) {
   }
 }
 
-async function fetchSportScoreMatchDetail(slug, cycleAudit = null, scope = "default") {
-  const key = String(slug || "");
+async function fetchSportScoreMatchDetail(slug, cycleAudit = null, scope = "default", exactId = false) {
+  const matchIdentifier = String(slug || "");
+  const key = exactId ? "id:" + matchIdentifier : matchIdentifier;
   const now = Date.now();
   const cached = sportScoreMatchDetailCache.get(key);
   if (cached && now - cached.at < SPORT_SCORE_DETAIL_CACHE_MS) {
@@ -1312,7 +1506,7 @@ async function fetchSportScoreMatchDetail(slug, cycleAudit = null, scope = "defa
   // Reserving here (before the queue) would let those waiters leak through
   // after the cooldown starts.
   const request = (async () => {
-    const url = "https://sportscore.com/api/widget/match/?sport=football&slug=" + encodeURIComponent(key) + "&src=goal-pulse";
+    const url = "https://sportscore.com/api/widget/match/?sport=football&" + (exactId ? "id=" : "slug=") + encodeURIComponent(matchIdentifier) + "&src=goal-pulse";
     let lastStatus = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
       let response;
@@ -4366,7 +4560,8 @@ const server = http.createServer(async (req, res) => {
             const leagueName = String(competition?.name || "");
             const completedResult = { status: "post", statusText: "finished", homeScore: home.score, awayScore: away.score,
               homeHtScore: Number.isFinite(homeFirstPeriod) ? homeFirstPeriod : null, awayHtScore: Number.isFinite(awayFirstPeriod) ? awayFirstPeriod : null,
-              settlementProvider: "ESPN", settlementFixtureId: String(event.id || ""), settlementFixtureDate: fixtureDate, settlementLeague: leagueName };
+              settlementProvider: "ESPN", settlementFixtureId: String(event.id || ""), settlementFixtureDate: fixtureDate, settlementLeague: leagueName,
+              settlementLeagueCode: String(event.__goalPulseLeagueCode || "") };
             completedScoreboardFixtures.push({ id: event.id == null ? "" : String(event.id), date: fixtureDate, kickoffAt: event.date || null, league: leagueName,
               home: home.team.displayName, away: away.team.displayName, result: completedResult });
           }
@@ -4422,6 +4617,8 @@ const server = http.createServer(async (req, res) => {
             } });
           if (settlementRows.length) console.info("[settlement] Backlog:", JSON.stringify({ pending: settlementRows.length,
             awaitingLookup: lookupNeeds.length, oldestSignalAt: settlementRows[settlementRows.length - 1].created_at, plannedLookupKey }));
+          const plannedLookupAttemptedAt = settlementLookupAttempts.get(plannedLookupKey);
+          let plannedLookupRateLimited = false;
           for (const row of orderedSettlementRows) {
             const { alert, firstHalf, secondHalf, explicitPeriod, alertHome, alertAway, alertDate, matchedCompletedFixture } = describePendingRow(row);
             // Completed scoreboard entries can recover final scores and, when supplied by
@@ -4433,7 +4630,40 @@ const server = http.createServer(async (req, res) => {
             // unresolved alert, query SportScore by team so busy dates cannot hide its result.
             // Also query SportScore when ESPN found the fixture but omitted half-time linescores:
             // a final score alone must never block a provider that can verify the requested half.
-            const completedHasHalfTime = completed?.homeHtScore != null && completed?.awayHtScore != null;
+            let completedHasHalfTime = completed?.homeHtScore != null && completed?.awayHtScore != null;
+            // ESPN's scoreboard can omit period linescores even when its per-event summary
+            // exposes the verified first-half goals. Use that summary only for an exact
+            // completed ESPN fixture; cache results and cap this fallback at five calls/minute.
+            if (firstHalf && !completedHasHalfTime && alertHome && alertAway &&
+                /^sportscore:/i.test(String(alert.eventId || row.event_id || ""))) {
+              const sportScoreResult = await fetchSportScoreHistoricalSettlement(
+                String(alert.eventId || row.event_id || ""),
+                { home: alertHome, away: alertAway, date: alertDate }
+              );
+              if (sportScoreResult) {
+                completed = sportScoreResult;
+                completedHasHalfTime = true;
+              }
+            }
+
+            if (firstHalf && !completedHasHalfTime && alertHome && alertAway) {
+              // Use the alert's original ESPN event ID and league code even when its fixture
+              // is older than the two-day scoreboard window. Validate both teams and date
+              // against the returned summary before accepting its completed half-time score.
+              const summaryTarget = completed?.settlementProvider === "ESPN" ? completed : {
+                settlementFixtureId: String(alert.eventId || row.event_id || ""),
+                settlementLeagueCode: String(alert.league || "")
+              };
+              const summaryResult = await fetchEspnSettlementResult(summaryTarget, {
+                home: alertHome, away: alertAway, date: alertDate,
+                leagueCode: String(alert.league || "")
+              });
+              if (summaryResult) {
+                completed = summaryResult;
+                completedHasHalfTime = true;
+              }
+            }
+
             if ((!completed || (firstHalf && !completedHasHalfTime)) && alertHome && alertAway && row.created_at && alertDate <= athensToday) {
               const parseScore = value => value == null || value === "" || !Number.isFinite(Number(value)) ? null : Number(value);
               const toCompleted = match => {
@@ -4470,7 +4700,8 @@ const server = http.createServer(async (req, res) => {
                   const cacheTtl = cached?.matches?.length ? 15 * 60 * 1000 : 2 * 60 * 1000;
                   if (!cached || Date.now() - cached.at > cacheTtl) {
                     // One historical request per minute maximum; live match stats have priority.
-                    if (key !== plannedLookupKey || Date.now() - lastSportScoreSettlementLookupAt < SPORT_SCORE_SETTLEMENT_LOOKUP_GAP_MS) continue;
+                    if (key !== plannedLookupKey) continue;
+                    if (Date.now() - lastSportScoreSettlementLookupAt < SPORT_SCORE_SETTLEMENT_LOOKUP_GAP_MS) { plannedLookupRateLimited = true; continue; }
                     lastSportScoreSettlementLookupAt = Date.now();
                     settlementLookupAttempts.set(key, lastSportScoreSettlementLookupAt);
                     try {
@@ -4738,6 +4969,12 @@ const server = http.createServer(async (req, res) => {
               minute: alert.minute ?? null,
               rule: alert.evaluationRule
             }));
+          }
+          // If another source resolved the row that needed this key, no request was made.
+          // Move the key to the back of the queue so it cannot block the rest of the backlog.
+          if (plannedLookupKey && !plannedLookupRateLimited &&
+              settlementLookupAttempts.get(plannedLookupKey) === plannedLookupAttemptedAt) {
+            settlementLookupAttempts.set(plannedLookupKey, Date.now());
           }
           // Unverified VIP alerts stay pending in persistent history indefinitely.
           // The browser moves them out of the Live card after 48h; missing scores

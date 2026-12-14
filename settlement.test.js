@@ -3,6 +3,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   getPeriodSettlementScore,
+  extractEspnHalfTimeScore,
+  extractEspnSummarySettlement,
+  extractSportScoreSummarySettlement,
   parseOverLine,
   gradeOverMarket,
   getProviderFixtureId,
@@ -15,6 +18,93 @@ test('first-half settlement uses confirmed half-time score, never full-time scor
     homeScore: 3, awayScore: 2, homeHtScore: 1, awayHtScore: 0
   });
   assert.deepEqual(result, { home: 1, away: 0, total: 1, scope: 'first_half' });
+});
+
+test('ESPN summary extracts first-half goals from home/away competitors, regardless of array order', () => {
+  const result = extractEspnHalfTimeScore({
+    header: { competitions: [{ competitors: [
+      { homeAway: 'away', linescores: [{ displayValue: '0' }, { displayValue: '1' }] },
+      { homeAway: 'home', linescores: [{ value: 2 }, { value: 0 }] }
+    ] }] }
+  });
+  assert.deepEqual(result, { homeHtScore: 2, awayHtScore: 0 });
+});
+
+test('ESPN settlement summary requires a finished fixture and both full-time and half-time scores', () => {
+  const summary = {
+    header: { competitions: [{
+      date: '2026-12-12T15:00:00Z',
+      name: 'English Championship',
+      status: { type: { state: 'post', completed: true, name: 'STATUS_FINAL' } },
+      competitors: [
+        { homeAway: 'away', team: { displayName: 'Southampton' }, score: '1', linescores: [{ displayValue: '0' }, { displayValue: '1' }] },
+        { homeAway: 'home', team: { displayName: 'Cardiff City' }, score: '2', linescores: [{ value: 1 }, { value: 1 }] }
+      ]
+    }] }
+  };
+  assert.deepEqual(extractEspnSummarySettlement(summary), {
+    home: 'Cardiff City', away: 'Southampton', homeScore: 2, awayScore: 1,
+    homeHtScore: 1, awayHtScore: 0, date: '2026-12-12', league: 'English Championship'
+  });
+  const inProgress = structuredClone(summary);
+  inProgress.header.competitions[0].status.type = { state: 'in', completed: false, name: 'STATUS_IN_PROGRESS' };
+  assert.equal(extractEspnSummarySettlement(inProgress), null);
+  const missingHalf = structuredClone(summary);
+  missingHalf.header.competitions[0].competitors[0].linescores = [];
+  assert.equal(extractEspnSummarySettlement(missingHalf), null);
+});
+
+test('SportScore exact-match detail parses finished full-time and half-time scores', () => {
+  const result = extractSportScoreSummarySettlement({
+    match: {
+      id: '6ypq3nhk01g9md7',
+      home: 'Kalamata AO U19',
+      away: 'Iraklis 1908 FC U19',
+      home_score: '2',
+      away_score: '0',
+      half_time_score: '1-0',
+      status: 'finished',
+      date: '2026-11-01T13:00:00Z',
+      competition: 'Greek U19'
+    }
+  });
+  assert.deepEqual(result, {
+    home: 'Kalamata AO U19', away: 'Iraklis 1908 FC U19',
+    homeScore: 2, awayScore: 0, homeHtScore: 1, awayHtScore: 0,
+    date: '2026-11-01', league: 'Greek U19'
+  });
+});
+
+test('SportScore exact-match detail supports nested score objects and refuses incomplete results', () => {
+  const payload = {
+    data: {
+      home_team: { name: 'Dundee' },
+      away_team: { name: 'Celtic' },
+      score: { fulltime: { home: 1, away: 2 }, halftime: { home: 0, away: 1 } },
+      status: { state: 'post', completed: true },
+      date: '2026-12-02T20:00:00Z'
+    }
+  };
+  assert.deepEqual(extractSportScoreSummarySettlement(payload), {
+    home: 'Dundee', away: 'Celtic', homeScore: 1, awayScore: 2,
+    homeHtScore: 0, awayHtScore: 1, date: '2026-12-02', league: ''
+  });
+  const inProgress = structuredClone(payload);
+  inProgress.data.status = { state: 'in', completed: false };
+  assert.equal(extractSportScoreSummarySettlement(inProgress), null);
+  const missingHalf = structuredClone(payload);
+  delete missingHalf.data.score.halftime;
+  assert.equal(extractSportScoreSummarySettlement(missingHalf), null);
+});
+
+test('ESPN summary does not invent a half-time score when either side is missing', () => {
+  assert.equal(extractEspnHalfTimeScore({
+    header: { competitions: [{ competitors: [
+      { homeAway: 'home', linescores: [{ displayValue: '1' }] },
+      { homeAway: 'away', linescores: [] }
+    ] }] }
+  }), null);
+  assert.equal(extractEspnHalfTimeScore({ header: { competitions: [] } }), null);
 });
 
 test('first-half alert stays pending when half-time score is missing, even if full-time exists', () => {
