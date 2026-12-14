@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { normalizeLiveMinute } = require("./live-minute");
+const { normalizeLiveMinute, getLiveMinuteNumber } = require("./live-minute");
 
 test("normalizes regular provider clocks", () => {
   assert.equal(normalizeLiveMinute("67:32"), "67′");
@@ -24,4 +24,13 @@ test("uses the first explicit clock when earlier status fields are labels", () =
 
 test("does not invent a minute from status labels", () => {
   assert.equal(normalizeLiveMinute("HT", "2nd Half", "LIVE"), null);
+});
+
+test("converts provider clocks into usable match-minute numbers", () => {
+  assert.equal(getLiveMinuteNumber("67:32"), 67);
+  assert.equal(getLiveMinuteNumber("45:00"), 45);
+  assert.equal(getLiveMinuteNumber("90+3"), 93);
+  assert.equal(getLiveMinuteNumber("45+2′"), 47);
+  assert.ok(Number.isNaN(getLiveMinuteNumber("HT")));
+  assert.ok(Number.isNaN(getLiveMinuteNumber(null)));
 });
