@@ -41,7 +41,7 @@ const { buildIndependentAiTriggers, sotTriggerConfirmationKey } = require("./ai-
 const { summarizeEliteDataAudit } = require("./elite-data-audit");
 const { buildFiveBotDailyReport } = require("./elite-five-bots");
 const { addRollingTrends } = require("./rolling-trend-history");
-const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow } = require("./live-intelligence");
+const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow, sumAvailableTeamMetric } = require("./live-intelligence");
 const { createLiveIntelligenceRuntime } = require("./live-intelligence-runtime");
 const { createSharedLiveMetricsCoordinator } = require("./shared-live-metrics-coordinator");
 const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
@@ -5346,12 +5346,7 @@ const server = http.createServer(async (req, res) => {
         );
         if (!match.statsAvailable && !hasPersistedSotWindow) continue;
         const teams = match.teams;
-        const total = key => {
-          const values = teams.map(team => team[key] == null ? null : Number(team[key]));
-          return values.every(value => Number.isFinite(value) && value >= 0)
-            ? values.reduce((sum, value) => sum + value, 0)
-            : null;
-        };
+        const total = key => sumAvailableTeamMetric(teams, key);
         const minuteRawForEligibility = getMatchMinute(match);
         const minuteForEligibility = parseLiveMinute(minuteRawForEligibility);
         const statusForEligibility = [match.statusText, match.status, match.status_text]
