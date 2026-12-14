@@ -92,6 +92,13 @@ function extractSportApiFixtureStats(payload) {
   };
 }
 
+
+function isSportApiStatsCacheFresh(cached, now, ttlMs) {
+  return cached?.available === true && Number.isFinite(cached.at) &&
+    Number.isFinite(now) && Number.isFinite(ttlMs) && ttlMs >= 0 &&
+    now - cached.at >= 0 && now - cached.at < ttlMs;
+}
+
 function applySportApiFixtureStats(match, fixture, cached, orientation = "") {
   if (!match || !fixture || cached?.available !== true || !cached?.values) {
     return { suppliedFields: 0, suppliedSot: false, rejected: "stats_unavailable" };
@@ -147,5 +154,6 @@ module.exports = {
   sportApiFixtureTeams,
   matchSportApiFixture,
   extractSportApiFixtureStats,
-  applySportApiFixtureStats
+  applySportApiFixtureStats,
+  isSportApiStatsCacheFresh
 };
