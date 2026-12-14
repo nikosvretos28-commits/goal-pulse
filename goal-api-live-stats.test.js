@@ -32,11 +32,13 @@ test("extracts exact match statistics and preserves numeric zero", () => {
     { type: "Shots on Target", home: 0, away: 3 },
     { type: "Total Shots", home: 7, away: 9 },
     { type: "Ball Possession", home: "54%", away: "46%" },
+    { type: "Attacks", home: 62, away: 48 },
+    { type: "Dangerous Attacks", home: 31, away: 19 },
     { type: "Expected Goals", home: 1.4, away: 0.8 }
   ] } } });
   assert.deepEqual(stats, {
-    home: { shotsOnTarget: 0, totalShots: 7, possession: 54 },
-    away: { shotsOnTarget: 3, totalShots: 9, possession: 46 }
+    home: { shotsOnTarget: 0, totalShots: 7, possession: 54, attacks: 62, dangerousAttacks: 31 },
+    away: { shotsOnTarget: 3, totalShots: 9, possession: 46, attacks: 48, dangerousAttacks: 19 }
   });
   assert.equal(extractGoalApiFixtureStats({ data: { match: { fullTime: [] } } }), null);
 });
