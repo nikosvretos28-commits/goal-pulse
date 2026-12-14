@@ -93,10 +93,14 @@ function extractSportApiFixtureStats(payload) {
 }
 
 
-function isSportApiStatsCacheFresh(cached, now, ttlMs) {
-  return cached?.available === true && Number.isFinite(cached.at) &&
-    Number.isFinite(now) && Number.isFinite(ttlMs) && ttlMs >= 0 &&
+function isSportApiStatsCacheEntryFresh(cached, now, ttlMs) {
+  return Number.isFinite(cached?.at) && Number.isFinite(now) &&
+    Number.isFinite(ttlMs) && ttlMs >= 0 &&
     now - cached.at >= 0 && now - cached.at < ttlMs;
+}
+
+function isSportApiStatsCacheFresh(cached, now, ttlMs) {
+  return cached?.available === true && isSportApiStatsCacheEntryFresh(cached, now, ttlMs);
 }
 
 function applySportApiFixtureStats(match, fixture, cached, orientation = "") {
@@ -155,5 +159,6 @@ module.exports = {
   matchSportApiFixture,
   extractSportApiFixtureStats,
   applySportApiFixtureStats,
-  isSportApiStatsCacheFresh
+  isSportApiStatsCacheFresh,
+  isSportApiStatsCacheEntryFresh
 };
