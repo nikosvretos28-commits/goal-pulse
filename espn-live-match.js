@@ -4,7 +4,7 @@ function normalizeEspnTeamAliases(value, normalizeTeam) {
   const normalized = normalizeTeam(value);
   if (!normalized) return new Set();
   const keys = new Set([normalized]);
-  const tokens = normalized.split(/\\s+/).filter(Boolean);
+  const tokens = normalized.split(/\s+/).filter(Boolean);
   if (tokens.length > 1 && /^(?:belediyespor|sfk|sfc|afc|fc|fk|sc|sk)$/.test(tokens[tokens.length - 1])) {
     keys.add(tokens.slice(0, -1).join(" "));
   }
@@ -38,7 +38,8 @@ function findUniqueEspnLiveCandidate({
     return { candidate: null, reason: "missing_identity" };
   }
   const matches = (Array.isArray(candidates) ? candidates : []).filter(candidate => {
-    if (!teamsCompatible(candidate.home, homeKey, normalizeTeam) ||\n        !teamsCompatible(candidate.away, awayKey, normalizeTeam)) return false;
+    if (!teamsCompatible(candidate.home, homeKey, normalizeTeam) ||
+        !teamsCompatible(candidate.away, awayKey, normalizeTeam)) return false;
     if (!compatibleCompetitions(league, candidate.league)) return false;
     const candidateId = String(candidate.feedCode || "") + ":" + String(candidate.event?.id || "");
     if (!candidate.event?.id || used.has(candidateId)) return false;
