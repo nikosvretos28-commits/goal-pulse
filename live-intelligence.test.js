@@ -220,3 +220,16 @@ test("minute-resolution windows include stoppage-time shots using minute plus mi
   assert.equal(result.home.shotsOnTarget,1);
   assert.equal(result.home.xg,0.3);
 });
+
+
+test("reorients PitchAPI shot events when provider home and away are reversed", () => {
+  const events = normalizePitchApiShotEvents([{ period:"all", shots:[
+    { id:"h1", team_id:"pitch-home", is_on_target:true, minute:61, expected_goals:0.2 },
+    { id:"a1", team_id:"pitch-away", is_on_target:false, minute:62, expected_goals:0.1 }
+  ]}], { homeTeamId:"pitch-home", awayTeamId:"pitch-away" });
+  const oriented = orientPitchApiShotEvents(events, false);
+  assert.equal(oriented[0].team, "away");
+  assert.equal(oriented[1].team, "home");
+  assert.equal(oriented[0].minute, 61);
+  assert.equal(oriented[0].timestampSeconds, null);
+});
