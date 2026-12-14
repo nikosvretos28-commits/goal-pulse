@@ -142,3 +142,19 @@ test("lists same-country PitchAPI leagues for diagnosing missing competition cov
   assert.deepEqual(findPitchApiLeaguesByCountry(mexico, "Mexico"), mexico);
   assert.deepEqual(findPitchApiLeaguesByCountry(india, "India"), india);
 });
+
+
+test("keeps women's fixture identity distinct while normalizing women aliases", () => {
+  const rows = [{ id: "m_women", home_team: { name: "Arsenal Women" },
+    away_team: { name: "Chelsea Ladies" }, time_utc: kickoff }];
+  assert.deepEqual(findPitchApiFixtureCandidates(rows, {
+    homeName: "Arsenal", awayName: "Chelsea", kickoff
+  }), []);
+  assert.deepEqual(findPitchApiFixtureCandidates(rows, {
+    homeName: "Arsenal W", awayName: "Chelsea Women", kickoff
+  }), []);
+  assert.deepEqual(findPitchApiFixtureCandidates(rows, {
+    homeName: "Arsenal Women", awayName: "Chelsea Women", kickoff
+  }), [rows[0]]);
+  assert.equal(getPitchApiFixtureOrientation("Arsenal Ladies", "Chelsea Women", "Arsenal Women", "Chelsea Ladies"), "same");
+});
