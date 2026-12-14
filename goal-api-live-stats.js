@@ -147,6 +147,21 @@ function goalApiKickoffMs(fixture) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function setGoalApiStatsCacheEntry(cache, fixtureId, stats, at) {
+  if (!(cache instanceof Map) || fixtureId == null) return false;
+  if (stats == null) {
+    cache.delete(String(fixtureId));
+    return false;
+  }
+  cache.set(String(fixtureId), { at, stats });
+  return true;
+}
+
+function countGoalApiStatsCached(cache) {
+  if (!(cache instanceof Map)) return 0;
+  return [...cache.values()].filter(entry => entry?.stats != null).length;
+}
+
 function isGoalApiStatsCacheFresh(cached, now, ttlMs) {
   return cached?.stats != null && Number.isFinite(cached?.at) &&
     Number.isFinite(now) && Number.isFinite(ttlMs) && ttlMs >= 0 &&
@@ -246,6 +261,8 @@ module.exports = {
   goalApiFixtureTeams,
   matchGoalApiFixture,
   isGoalApiStatsCacheFresh,
+  setGoalApiStatsCacheEntry,
+  countGoalApiStatsCached,
   applyGoalApiFixtureStats,
   getGoalApiRetryDelayMs
 };
