@@ -1024,8 +1024,10 @@ async function runProtocolAnalyst() {
         totalSotSupport: stats.totalSotSupport !== null && stats.totalSotSupport !== undefined && Number.isFinite(Number(stats.totalSotSupport)) ? Number(stats.totalSotSupport) : null,
         historicalOverSupport: stats.historicalOverSupport !== null && stats.historicalOverSupport !== undefined && String(stats.historicalOverSupport).trim() !== "" && Number.isFinite(Number(stats.historicalOverSupport)) ? Number(stats.historicalOverSupport) : null,
         shotQualityBand: stats.shotsOnTargetInsideBox == null && stats.bigChances == null ? "missing"
-          : (Number(stats.shotsOnTargetInsideBox || 0) >= 4 || Number(stats.bigChances || 0) >= 3 ? "strong"
-            : (Number(stats.shotsOnTargetInsideBox || 0) >= 2 || Number(stats.bigChances || 0) >= 1 ? "some" : "low")),
+          : ((stats.shotsOnTargetInsideBox != null && Number.isFinite(Number(stats.shotsOnTargetInsideBox)) && Number(stats.shotsOnTargetInsideBox) >= 4) ||
+             (stats.bigChances != null && Number.isFinite(Number(stats.bigChances)) && Number(stats.bigChances) >= 3) ? "strong"
+            : ((stats.shotsOnTargetInsideBox != null && Number.isFinite(Number(stats.shotsOnTargetInsideBox)) && Number(stats.shotsOnTargetInsideBox) >= 2) ||
+               (stats.bigChances != null && Number.isFinite(Number(stats.bigChances)) && Number(stats.bigChances) >= 1) ? "some" : "low")),
         liveConversionBand: stats.liveConversionSupport == null ? "missing"
           : (Number(stats.liveConversionSupport) >= 1.5 ? "high" : Number(stats.liveConversionSupport) > 0 ? "some" : "none"),
         shotBand: "missing",
