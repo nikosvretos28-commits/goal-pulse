@@ -164,3 +164,15 @@ test("refresh candidate ordering prioritizes longest cycle wait before overdue a
   ]);
   assert.equal(entries[0].item, "not-due", "sorting must not mutate the caller's array");
 });
+
+test("SportScore SOT parser rejects blank and malformed numeric strings but preserves explicit zero", () => {
+  for (const raw of [null, undefined, "", "   ", "3abc", "abc", -1]) {
+    const parsed = parseSportScoreSot({ home: { name: home }, away: { name: away },
+      stats: [{ key: "sot", home: raw, away: 1 }] }, home, away);
+    assert.equal(parsed.home, null, String(raw));
+  }
+  const zero = parseSportScoreSot({ home: { name: home }, away: { name: away },
+    stats: [{ key: "sot", home: "0", away: "1,5" }] }, home, away);
+  assert.equal(zero.home, 0);
+  assert.equal(zero.away, 1.5);
+});
