@@ -5,6 +5,7 @@ const {
   getPeriodSettlementScore,
   extractEspnHalfTimeScore,
   extractEspnSummarySettlement,
+  extractSportScoreSummarySettlement,
   parseOverLine,
   gradeOverMarket,
   getProviderFixtureId,
@@ -51,6 +52,49 @@ test('ESPN settlement summary requires a finished fixture and both full-time and
   const missingHalf = structuredClone(summary);
   missingHalf.header.competitions[0].competitors[0].linescores = [];
   assert.equal(extractEspnSummarySettlement(missingHalf), null);
+});
+
+test('SportScore exact-match detail parses finished full-time and half-time scores', () => {
+  const result = extractSportScoreSummarySettlement({
+    match: {
+      id: '6ypq3nhk01g9md7',
+      home: 'Kalamata AO U19',
+      away: 'Iraklis 1908 FC U19',
+      home_score: '2',
+      away_score: '0',
+      half_time_score: '1-0',
+      status: 'finished',
+      date: '2026-11-01T13:00:00Z',
+      competition: 'Greek U19'
+    }
+  });
+  assert.deepEqual(result, {
+    home: 'Kalamata AO U19', away: 'Iraklis 1908 FC U19',
+    homeScore: 2, awayScore: 0, homeHtScore: 1, awayHtScore: 0,
+    date: '2026-11-01', league: 'Greek U19'
+  });
+});
+
+test('SportScore exact-match detail supports nested score objects and refuses incomplete results', () => {
+  const payload = {
+    data: {
+      home_team: { name: 'Dundee' },
+      away_team: { name: 'Celtic' },
+      score: { fulltime: { home: 1, away: 2 }, halftime: { home: 0, away: 1 } },
+      status: { state: 'post', completed: true },
+      date: '2026-12-02T20:00:00Z'
+    }
+  };
+  assert.deepEqual(extractSportScoreSummarySettlement(payload), {
+    home: 'Dundee', away: 'Celtic', homeScore: 1, awayScore: 2,
+    homeHtScore: 0, awayHtScore: 1, date: '2026-12-02', league: ''
+  });
+  const inProgress = structuredClone(payload);
+  inProgress.data.status = { state: 'in', completed: false };
+  assert.equal(extractSportScoreSummarySettlement(inProgress), null);
+  const missingHalf = structuredClone(payload);
+  delete missingHalf.data.score.halftime;
+  assert.equal(extractSportScoreSummarySettlement(missingHalf), null);
 });
 
 test('ESPN summary does not invent a half-time score when either side is missing', () => {
