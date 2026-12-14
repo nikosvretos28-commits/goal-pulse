@@ -199,12 +199,29 @@ test("GOAL API cache cycle deletes null results, then caches and counts later va
   assert.equal(cache.has(fixtureId), false);
   assert.equal(countGoalApiStatsCached(cache), 0);
 
-  const stats = { home: { shotsOnTarget: 0 }, away: { shotsOnTarget: 2 } };
+  const stats = { home: { shotsOnTarget: 0, corners: 3 }, away: { shotsOnTarget: 2 } };
   assert.equal(setGoalApiStatsCacheEntry(cache, fixtureId, stats, 181000), true);
   assert.equal(cache.has(fixtureId), true);
   assert.deepEqual(cache.get(fixtureId), { at: 181000, stats });
   assert.equal(countGoalApiStatsCached(cache), 1);
   assert.equal(isGoalApiStatsCacheFresh(cache.get(fixtureId), 181001, 180000), true);
+
+  const match = {
+    home: "A", away: "B",
+    teams: [
+      { homeAway: "home", shotsOnTarget: null, corners: 9, possession: null },
+      { homeAway: "away", shotsOnTarget: null, corners: null, possession: null }
+    ]
+  };
+  const fixture = { id: fixtureId, homeTeam: "A", awayTeam: "B" };
+  const applied = applyGoalApiFixtureStats(match, fixture, cache.get(fixtureId).stats);
+  assert.equal(applied.suppliedSot, true);
+  assert.equal(match.teams[0].shotsOnTarget, 0);
+  assert.equal(match.teams[0].corners, 9);
+  assert.equal(match.teams[1].shotsOnTarget, 2);
+  assert.equal(match.teams[1].corners, null);
+  assert.equal(match.teams[0].possession, null);
+  assert.equal(countGoalApiStatsCached(cache), 1);
 
   assert.equal(setGoalApiStatsCacheEntry(cache, fixtureId, null, 182000), false);
   assert.equal(countGoalApiStatsCached(cache), 0);
