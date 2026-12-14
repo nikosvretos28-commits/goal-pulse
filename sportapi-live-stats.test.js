@@ -5,7 +5,8 @@ const {
   normalizeSportApiTeamName,
   matchSportApiFixture,
   extractSportApiFixtureStats,
-  applySportApiFixtureStats
+  applySportApiFixtureStats,
+  isSportApiStatsCacheFresh
 } = require("./sportapi-live-stats");
 
 test("preserves women's team identity while normalizing common suffixes", () => {
