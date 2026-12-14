@@ -50,6 +50,31 @@ function extractEspnHalfTimeScore(summary) {
   return { homeHtScore, awayHtScore };
 }
 
+function extractEspnSummarySettlement(summary) {
+  const competition = summary?.header?.competitions?.[0];
+  const competitors = competition?.competitors;
+  if (!Array.isArray(competitors)) return null;
+  const home = competitors.find(team => String(team?.homeAway || "").toLowerCase() === "home");
+  const away = competitors.find(team => String(team?.homeAway || "").toLowerCase() === "away");
+  const homeName = String(home?.team?.displayName || home?.team?.name || "").trim();
+  const awayName = String(away?.team?.displayName || away?.team?.name || "").trim();
+  const homeScore = scoreNumber(home?.score);
+  const awayScore = scoreNumber(away?.score);
+  const halfTime = extractEspnHalfTimeScore(summary);
+  const status = competition?.status?.type || competition?.status || summary?.header?.status?.type || {};
+  const statusLabel = [status?.name, status?.detail, status?.shortDetail, competition?.status?.name]
+    .filter(Boolean).join(" ").toLowerCase();
+  const finished = status?.completed === true || String(status?.state || "").toLowerCase() === "post" ||
+    /final|full.?time|finished|ended|\\bft\\b/.test(statusLabel);
+  if (!finished || !homeName || !awayName || homeScore === null || awayScore === null || !halfTime) return null;
+  return {
+    home: homeName, away: awayName, homeScore, awayScore,
+    homeHtScore: halfTime.homeHtScore, awayHtScore: halfTime.awayHtScore,
+    date: String(competition?.date || summary?.header?.date || "").slice(0, 10),
+    league: String(competition?.name || summary?.header?.league?.name || "")
+  };
+}
+
 function parseOverLine(market) {
   const match = String(market || '').match(/\bover\s*(\d+(?:[.,]\d+)?)/i);
   if (!match) return null;
@@ -194,6 +219,7 @@ function rotateSettlementRows(rows, offset = 0) {
 module.exports = {
   scoreNumber,
   extractEspnHalfTimeScore,
+  extractEspnSummarySettlement,
   getPeriodSettlementScore,
   parseOverLine,
   gradeOverMarket,
