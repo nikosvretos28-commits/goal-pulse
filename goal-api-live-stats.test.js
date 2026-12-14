@@ -106,3 +106,9 @@ test("normalizes repeated whitespace in exact SOT labels", () => {
   assert.equal(stats.home.shotsOnTarget, 4);
   assert.equal(stats.away.shotsOnTarget, 2);
 });
+
+
+test("keeps women's team identity distinct from the men's team", () => {
+  assert.notEqual(normalizeGoalApiTeamName("Arsenal Women"), normalizeGoalApiTeamName("Arsenal"));
+  assert.equal(normalizeGoalApiTeamName("Arsenal Ladies"), normalizeGoalApiTeamName("Arsenal Women"));
+});
