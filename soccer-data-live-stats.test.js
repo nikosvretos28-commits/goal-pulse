@@ -122,3 +122,20 @@ test("normalizes women suffixes even when provider omits a separating space", ()
     normalizeSoccerDataTeamName("Altach/Vorderland Women")
   );
 });
+
+
+test("keeps women's team identity distinct from men's teams", () => {
+  assert.notEqual(normalizeSoccerDataTeamName("Arsenal Women"), normalizeSoccerDataTeamName("Arsenal"));
+  assert.equal(normalizeSoccerDataTeamName("Arsenal Ladies"), normalizeSoccerDataTeamName("Arsenal Women"));
+});
+
+test("normalizes numeric provider match IDs and rejects stats for a different fixture", () => {
+  const stats = extractSoccerDataLiveStats({ data: { match_id: 123, stats: { shots_on_target: { all: { home: 2, away: 1 } } } } });
+  assert.equal(stats.matchId, "123");
+  const match = { home: "A", away: "B", teams: [{ shotsOnTarget: null }, { shotsOnTarget: null }] };
+  const fixture = { id: "456", home_team: { name: "A" }, away_team: { name: "B" } };
+  assert.deepEqual(applySoccerDataLiveStats(match, fixture, stats), {
+    suppliedFields: 0, suppliedSot: false, rejected: "fixture_id_mismatch"
+  });
+  assert.equal(match.teams[0].shotsOnTarget, null);
+});
