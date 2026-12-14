@@ -50,7 +50,11 @@
 
   function canRepresentSameFixture(a, b) {
     const ak = kickoffTime(a), bk = kickoffTime(b);
-    if (ak === null || bk === null) return true;
+    // Without both kick-off timestamps, collapse only an identical provider fixture ID.
+    // Different IDs with missing times are ambiguous and must remain visible.
+    if (ak === null || bk === null) {
+      return Boolean(a?.id && b?.id && String(a.id) === String(b.id));
+    }
     return Math.abs(ak - bk) <= MAX_KICKOFF_DIFFERENCE_MS;
   }
 
