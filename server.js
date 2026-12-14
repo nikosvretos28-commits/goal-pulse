@@ -244,6 +244,7 @@ const VAPID_SUBJECT = process.env.VAPID_SUBJECT || "mailto:nikosvretos28@gmail.c
 const pushSubscriptions = new Map();
 const pushRateLimit = new Map();
 const PUSH_SCAN_TOKEN = process.env.PUSH_SCAN_TOKEN || require("node:crypto").randomBytes(32).toString("hex");
+let pushScanInFlight = false;
 const POWER_GAMES_ADMIN_PIN = process.env.POWER_GAMES_ADMIN_PIN || "";
 // Temporary preview switch. Disabled by default; when enabled, private read-only panels are accessible without PIN.
 const GOALMATRIX_PREVIEW_UNLOCK = process.env.GOALMATRIX_PREVIEW_UNLOCK === "true";
@@ -398,8 +399,9 @@ async function fetchSportScoreHistoricalSettlement(eventId, expected = {}) {
   let parsed = cached && now - cached.at < cached.ttlMs ? cached.result : undefined;
 
   if (parsed === undefined) {
-    const detail = await fetchSportScoreMatchDetail(matchId, null, "default", true);
+    const detail = await fetchSportScoreMatchDetail(matchId, null, "settlement", true);
     if (!detail.ok) {
+      if (detail.status === 429) console.info("[settlement] SportScore exact-match lookup deferred by shared 12/60 budget or cooldown:", JSON.stringify({ eventId: matchId, rateLimited: Boolean(detail.rateLimited), cooldown: Boolean(detail.cooldown) }));
       if (detail.status === 404) {
         sportScoreHistoricalSettlementCache.set(matchId, { at: Date.now(), result: null, ttlMs: 60 * 60 * 1000 });
       } else if (detail.status !== 429) {
@@ -1427,7 +1429,7 @@ function getSportScoreRetryAfterMs(response, now = Date.now()) {
 }
 const sportScoreMatchDetailInflight = new Map();
 const sportScoreDetailScheduler = createFairRequestScheduler({
-  scopeOrder: ["cloud-alert", "matrix-alert", "high-activity", "default"],
+  scopeOrder: ["settlement", "cloud-alert", "matrix-alert", "high-activity", "default"],
   // Provider pacing is enforced immediately before outbound requests below.
   // The scheduler itself must drain blocked work promptly so a full 12/minute
   // budget cannot keep the entire /api/live-metrics response waiting for minutes.
@@ -4361,6 +4363,11 @@ const server = http.createServer(async (req, res) => {
     if (!PUSH_SCAN_TOKEN || req.headers.authorization !== "Bearer " + PUSH_SCAN_TOKEN) {
       return send(res, 401, { error: "Unauthorized scanner" });
     }
+    if (pushScanInFlight) {
+      console.info("[settlement] Push scan skipped because another scan is already in progress.");
+      return send(res, 202, { ok: true, skipped: true, reason: "scan_in_progress" });
+    }
+    pushScanInFlight = true;
     try {
       const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
       const base = "http://127.0.0.1:" + PORT;
@@ -4865,7 +4872,8 @@ const server = http.createServer(async (req, res) => {
                   alert.evaluatedAt = now;
                   alert.evaluationRule = "legacy_power_ranking_sibling_reconciliation";
                   alert.betSettlementReason = "Unanimous settlement inherited from settled Over alerts for the same fixture and half";
-                  await analyticsPool.query("UPDATE alert_history SET payload=$2::jsonb,updated_at=NOW() WHERE alert_id=$1", [row.alert_id, JSON.stringify(alert)]);
+                  const siblingWrite = await analyticsPool.query("UPDATE alert_history SET payload=$2::jsonb,updated_at=NOW() WHERE alert_id=$1 AND COALESCE(payload->>'betOutcome','pending') IN ('pending','') RETURNING alert_id", [row.alert_id, JSON.stringify(alert)]);
+                  if (siblingWrite.rowCount !== 1) continue;
                   console.info("[settlement] Legacy Power Ranking alert reconciled from unanimous siblings:", JSON.stringify({ alertId: row.alert_id, eventId: alert.eventId || row.event_id || null, outcome: alert.betOutcome, score: alert.betFinalScore, siblingCount: siblings.length }));
                   continue;
                 }
@@ -4923,10 +4931,14 @@ const server = http.createServer(async (req, res) => {
             }
             alert.evaluatedAt = now;
             alert.evaluationRule = firstHalf ? "end_of_first_half_score" : "end_of_match_score";
-            await analyticsPool.query(
-              "UPDATE alert_history SET payload=$2::jsonb,updated_at=NOW() WHERE alert_id=$1",
+            const settledWrite = await analyticsPool.query(
+              "UPDATE alert_history SET payload=$2::jsonb,updated_at=NOW() WHERE alert_id=$1 AND COALESCE(payload->>'betOutcome','pending') IN ('pending','') RETURNING alert_id",
               [row.alert_id, JSON.stringify(alert)]
             );
+            if (settledWrite.rowCount !== 1) {
+              console.warn("[settlement] AI alert write skipped because it was no longer pending or was not unique:", JSON.stringify({ alertId: row.alert_id, rowCount: settledWrite.rowCount }));
+              continue;
+            }
             console.info("AI alert auto-settled:", JSON.stringify({
               alertId: row.alert_id,
               eventId: alert.eventId || null,
@@ -6453,6 +6465,8 @@ const server = http.createServer(async (req, res) => {
     } catch (error) {
       console.error("Background push scan failed:", error.message);
       return send(res, 503, { error: "Background scan failed", detail: error.message });
+    } finally {
+      pushScanInFlight = false;
     }
   }
 
@@ -9348,7 +9362,8 @@ if (PUSH_SCAN_TOKEN && process.env.PUSH_SCAN_INTERVAL_ENABLED !== "false") {
         signal: AbortSignal.timeout(90_000)
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) console.error("Startup push scan returned HTTP " + response.status + ": " + (result.detail || result.error || "unknown error"));
+      if (result.skipped) console.log("Startup push scan skipped: another scan is already in progress.");
+      else if (!response.ok) console.error("Startup push scan returned HTTP " + response.status + ": " + (result.detail || result.error || "unknown error"));
       else console.log("Startup push scan completed:", JSON.stringify({
         liveMatches: Number(result.liveMatches || 0), statsMatches: Number(result.statsMatches || 0),
         checked: Number(result.checked || 0), candidates: Number(result.candidates || 0),
@@ -9367,7 +9382,9 @@ if (PUSH_SCAN_TOKEN && process.env.PUSH_SCAN_INTERVAL_ENABLED !== "false") {
         signal: AbortSignal.timeout(90_000)
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
+      if (result.skipped) {
+        console.log("Scheduled push scan skipped: another scan is already in progress.");
+      } else if (!response.ok) {
         console.error("Scheduled push scan returned HTTP " + response.status + ": " + (result.detail || result.error || "unknown error"));
       } else {
         console.log("Scheduled push scan completed:", JSON.stringify({
