@@ -21,7 +21,7 @@ const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshInt
 const { createFairRequestScheduler } = require("./sportscore-request-scheduler");
 const { normalizeCrossFeedTeamName } = require("./cross-feed-team-name");
 const { findUniqueEspnLiveCandidate } = require("./espn-live-match");
-const { findPitchApiFixtureCandidates, normalizePitchApiTeamName, getPitchApiFixtureOrientation, findPitchApiLeagueCandidates, findPitchApiLeaguesByCountry } = require("./pitchapi-fixture-match");
+const { findPitchApiFixtureCandidates, normalizePitchApiTeamName, getPitchApiFixtureOrientation, findPitchApiLeagueCandidates, findPitchApiLeaguesByCountry, normalizePitchApiCountryName } = require("./pitchapi-fixture-match");
 const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirstHalfEightSotMinute } = require("./ai-minute-window");
 const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth } = require("./competition-history");
 const { createCompetitionHistoryStore } = require("./competition-history-store");
