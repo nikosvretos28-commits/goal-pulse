@@ -282,7 +282,7 @@ const ESPN_SETTLEMENT_SUMMARY_CACHE_MS = 24 * 60 * 60 * 1000;
 async function fetchEspnSettlementHalfTimeScore(fixture) {
   const leagueCode = String(fixture?.settlementLeagueCode || "").trim();
   const eventId = String(fixture?.settlementFixtureId || "").trim();
-  if (!/^[a-z0-9._-]+$/i.test(leagueCode) || !/^\\d+$/.test(eventId)) return null;
+  if (!/^[a-z0-9._-]+$/i.test(leagueCode) || ! /^\d+$/.test(eventId)) return null;
 
   const key = leagueCode + "|" + eventId;
   const now = Date.now();
@@ -4417,7 +4417,10 @@ const server = http.createServer(async (req, res) => {
             const awayFirstPeriod = Number(away.linescores?.[0]?.value ?? away.linescores?.[0]?.displayValue);
             const fixtureDate = String(event.date || "").slice(0, 10);
             const leagueName = String(competition?.name || "");
-            const completedResult = { status: "post", statusText: "finished", homeScore: home.score, awayScore: away.score,\n              homeHtScore: Number.isFinite(homeFirstPeriod) ? homeFirstPeriod : null, awayHtScore: Number.isFinite(awayFirstPeriod) ? awayFirstPeriod : null,\n              settlementProvider: "ESPN", settlementFixtureId: String(event.id || ""), settlementFixtureDate: fixtureDate, settlementLeague: leagueName,\n              settlementLeagueCode: String(event.__goalPulseLeagueCode || "") };
+            const completedResult = { status: "post", statusText: "finished", homeScore: home.score, awayScore: away.score,
+              homeHtScore: Number.isFinite(homeFirstPeriod) ? homeFirstPeriod : null, awayHtScore: Number.isFinite(awayFirstPeriod) ? awayFirstPeriod : null,
+              settlementProvider: "ESPN", settlementFixtureId: String(event.id || ""), settlementFixtureDate: fixtureDate, settlementLeague: leagueName,
+              settlementLeagueCode: String(event.__goalPulseLeagueCode || "") };
             completedScoreboardFixtures.push({ id: event.id == null ? "" : String(event.id), date: fixtureDate, kickoffAt: event.date || null, league: leagueName,
               home: home.team.displayName, away: away.team.displayName, result: completedResult });
           }
