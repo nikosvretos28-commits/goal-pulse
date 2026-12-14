@@ -48,3 +48,11 @@ test("leaves country empty rather than guessing when neither feed supplies it", 
     competition: "Unknown League"
   }), { competitionName: "Unknown League", countryName: "" });
 });
+
+test("prefers a specific league name when the generic competition label is Football", () => {
+  assert.deepEqual(extractSportScoreCompetitionMetadata({
+    competition: "Football",
+    league: { name: "Saudi First Division" },
+    country: "Saudi Arabia"
+  }), { competitionName: "Saudi First Division", countryName: "Saudi Arabia" });
+});
