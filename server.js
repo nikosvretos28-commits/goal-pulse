@@ -5346,8 +5346,12 @@ const server = http.createServer(async (req, res) => {
         );
         if (!match.statsAvailable && !hasPersistedSotWindow) continue;
         const teams = match.teams;
-        const total = key => teams.every(team => team[key] != null)
-          ? teams.reduce((sum, team) => sum + Number(team[key] || 0), 0) : null;
+        const total = key => {
+          const values = teams.map(team => team[key] == null ? null : Number(team[key]));
+          return values.every(value => Number.isFinite(value) && value >= 0)
+            ? values.reduce((sum, value) => sum + value, 0)
+            : null;
+        };
         const minuteRawForEligibility = getMatchMinute(match);
         const minuteForEligibility = parseLiveMinute(minuteRawForEligibility);
         const statusForEligibility = [match.statusText, match.status, match.status_text]
