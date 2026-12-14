@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildLiveIntelligenceAnalysis, buildShotDerivedWindow, buildShotDerivedMinuteWindow, normalizePitchApiShotEvents, summarizeShotEventTotals, readMetric, METRICS, selectLiveIntelligenceTrigger, buildLiveIntelligencePushPayload } = require("./live-intelligence");
+const { buildLiveIntelligenceAnalysis, buildShotDerivedWindow, buildShotDerivedMinuteWindow, normalizePitchApiShotEvents, hasPitchApiShotCoverage, summarizeShotEventTotals, readMetric, METRICS, selectLiveIntelligenceTrigger, buildLiveIntelligencePushPayload } = require("./live-intelligence");
 
 function metric(value, extra = {}) { return { available: true, value, source: "test-provider", ...extra }; }
 function team({ sot=0, xg=0, box=0 } = {}) {
@@ -181,6 +181,16 @@ test("minute-resolution PitchAPI events are never misread as second-precision ro
   assert.equal(window.available,false);
   assert.equal(window.home.shotsOnTarget,null);
   assert.equal(window.home.xg,null);
+});
+
+
+test("PitchAPI zero-shot coverage requires valid periods and both team identities", () => {
+  assert.equal(hasPitchApiShotCoverage([], {homeTeamId:"h",awayTeamId:"a"}), false);
+  assert.equal(hasPitchApiShotCoverage([{period:"all",shots:[]}], {homeTeamId:null,awayTeamId:"a"}), false);
+  assert.equal(hasPitchApiShotCoverage([{period:"all",shots:[]}], {homeTeamId:"h",awayTeamId:"a"}), true);
+  assert.equal(hasPitchApiShotCoverage([{period:"all",shots:[{team_id:"h",minute:null}]}], {homeTeamId:"h",awayTeamId:"a"}), false);
+  assert.equal(hasPitchApiShotCoverage([{period:"all",shots:[{team_id:"unknown",minute:61}]}], {homeTeamId:"h",awayTeamId:"a"}), false);
+  assert.equal(hasPitchApiShotCoverage([{period:"1H",shots:[]},{period:"2H",shots:[]}], {homeTeamId:"h",awayTeamId:"a"}), true);
 });
 
 test("refuses to send when provider context is only a placeholder", () => {
