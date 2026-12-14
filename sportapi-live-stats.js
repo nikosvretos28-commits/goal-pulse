@@ -93,7 +93,9 @@ function extractSportApiFixtureStats(payload) {
 }
 
 function applySportApiFixtureStats(match, fixture, cached, orientation = "") {
-  if (!match || !fixture || !cached?.values) return { suppliedFields: 0, suppliedSot: false };
+  if (!match || !fixture || cached?.available !== true || !cached?.values) {
+    return { suppliedFields: 0, suppliedSot: false, rejected: "stats_unavailable" };
+  }
   const responseFixtureId = cached.fixtureId == null ? "" : String(cached.fixtureId);
   const requestedFixtureId = fixture.id == null ? "" : String(fixture.id);
   if (responseFixtureId && requestedFixtureId && responseFixtureId !== requestedFixtureId) {
