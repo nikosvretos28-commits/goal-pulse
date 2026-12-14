@@ -6,7 +6,8 @@ const {
   matchSportApiFixture,
   extractSportApiFixtureStats,
   applySportApiFixtureStats,
-  isSportApiStatsCacheFresh
+  isSportApiStatsCacheFresh,
+  isSportApiStatsCacheEntryFresh
 } = require("./sportapi-live-stats");
 
 test("preserves women's team identity while normalizing common suffixes", () => {
@@ -169,6 +170,8 @@ test("SportAPI cache freshness rejects unavailable, invalid-time and expired ent
   assert.equal(isSportApiStatsCacheFresh({ available: true, at: now - ttl }, now, ttl), false);
   assert.equal(isSportApiStatsCacheFresh({ available: true, at: now + 1 }, now, ttl), false);
   assert.equal(isSportApiStatsCacheFresh({ available: false, at: now, values: null }, now, ttl), false);
+  assert.equal(isSportApiStatsCacheEntryFresh({ available: false, at: now, values: null }, now, ttl), true);
+  assert.equal(isSportApiStatsCacheEntryFresh({ available: false, at: now - ttl, values: null }, now, ttl), false);
   assert.equal(isSportApiStatsCacheFresh({ available: false, at: now, values: { home: { shotsOnTarget: 0 } } }, now, ttl), false);
   assert.equal(isSportApiStatsCacheFresh({ available: true, at: NaN }, now, ttl), false);
   assert.equal(isSportApiStatsCacheFresh(null, now, ttl), false);
