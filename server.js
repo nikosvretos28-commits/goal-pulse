@@ -41,12 +41,14 @@ const { buildIndependentAiTriggers, sotTriggerConfirmationKey } = require("./ai-
 const { summarizeEliteDataAudit } = require("./elite-data-audit");
 const { buildFiveBotDailyReport } = require("./elite-five-bots");
 const { addRollingTrends } = require("./rolling-trend-history");
-const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow } = require("./live-intelligence");
+const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow, sumAvailableTeamMetric } = require("./live-intelligence");
 const { createLiveIntelligenceRuntime } = require("./live-intelligence-runtime");
 const { createSharedLiveMetricsCoordinator } = require("./shared-live-metrics-coordinator");
-const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
-const { matchSportApiFixture, extractSportApiFixtureStats, applySportApiFixtureStats } = require("./sportapi-live-stats");
+const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, isGoalApiStatsCacheFresh, setGoalApiStatsCacheEntry, countGoalApiStatsCached, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
+const { matchSportApiFixture, extractSportApiFixtureStats, applySportApiFixtureStats, isSportApiStatsCacheFresh, isSportApiStatsCacheEntryFresh } = require("./sportapi-live-stats");
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
+const { parsePitchLiveStat, fillPitchLiveStatIfMissing } = require("./pitchapi-live-stat-parser");
+const { isPitchLivePayloadFresh } = require("./pitchapi-live-freshness");
 let Pool = null;
 try { ({ Pool } = require("pg")); } catch {}
 
@@ -1022,8 +1024,10 @@ async function runProtocolAnalyst() {
         totalSotSupport: stats.totalSotSupport !== null && stats.totalSotSupport !== undefined && Number.isFinite(Number(stats.totalSotSupport)) ? Number(stats.totalSotSupport) : null,
         historicalOverSupport: stats.historicalOverSupport !== null && stats.historicalOverSupport !== undefined && String(stats.historicalOverSupport).trim() !== "" && Number.isFinite(Number(stats.historicalOverSupport)) ? Number(stats.historicalOverSupport) : null,
         shotQualityBand: stats.shotsOnTargetInsideBox == null && stats.bigChances == null ? "missing"
-          : (Number(stats.shotsOnTargetInsideBox || 0) >= 4 || Number(stats.bigChances || 0) >= 3 ? "strong"
-            : (Number(stats.shotsOnTargetInsideBox || 0) >= 2 || Number(stats.bigChances || 0) >= 1 ? "some" : "low")),
+          : ((stats.shotsOnTargetInsideBox != null && Number.isFinite(Number(stats.shotsOnTargetInsideBox)) && Number(stats.shotsOnTargetInsideBox) >= 4) ||
+             (stats.bigChances != null && Number.isFinite(Number(stats.bigChances)) && Number(stats.bigChances) >= 3) ? "strong"
+            : ((stats.shotsOnTargetInsideBox != null && Number.isFinite(Number(stats.shotsOnTargetInsideBox)) && Number(stats.shotsOnTargetInsideBox) >= 2) ||
+               (stats.bigChances != null && Number.isFinite(Number(stats.bigChances)) && Number(stats.bigChances) >= 1) ? "some" : "low")),
         liveConversionBand: stats.liveConversionSupport == null ? "missing"
           : (Number(stats.liveConversionSupport) >= 1.5 ? "high" : Number(stats.liveConversionSupport) > 0 ? "some" : "none"),
         shotBand: "missing",
@@ -5342,8 +5346,7 @@ const server = http.createServer(async (req, res) => {
         );
         if (!match.statsAvailable && !hasPersistedSotWindow) continue;
         const teams = match.teams;
-        const total = key => teams.every(team => team[key] != null)
-          ? teams.reduce((sum, team) => sum + Number(team[key] || 0), 0) : null;
+        const total = key => sumAvailableTeamMetric(teams, key);
         const minuteRawForEligibility = getMatchMinute(match);
         const minuteForEligibility = parseLiveMinute(minuteRawForEligibility);
         const statusForEligibility = [match.statusText, match.status, match.status_text]
@@ -5481,8 +5484,10 @@ const server = http.createServer(async (req, res) => {
         const sot10Validation = validateRollingSot({
           memoryDelta: memory10mSot, persistedDelta: persisted10mSot, cumulativeTotal: current.onTarget
         });
-        const onTarget = sot5Validation.value;
-        const onTarget10m = sot10Validation.value;
+        // Keep invalid/unavailable rolling windows as null at the server boundary.
+        // The validator's numeric zero is an internal fail-closed sentinel, not an observed statistic.
+        const onTarget = sot5Validation.valid ? sot5Validation.value : null;
+        const onTarget10m = sot10Validation.valid ? sot10Validation.value : null;
         const perTeamMetricWindow = (currentRows, memoryBaseline, trend, metric, minAge, maxAge) => {
           let values = null;
           if (Array.isArray(currentRows) && Array.isArray(memoryBaseline) && currentRows.length >= 2) {
@@ -5804,7 +5809,9 @@ const server = http.createServer(async (req, res) => {
         const evidenceKinds = [onTarget, corners, attacks, dangerous].filter(value => value > 0).length;
         // Corners add limited supporting weight; they can never trigger an alert alone.
         // Clean-sheet history is not supplied consistently by this live feed, so it is not imputed.
+        // Numeric zero is retained only for fail-closed internal scoring; never serialize it as an observed SOT count.
         const totalOnTarget = current.onTarget == null ? 0 : Number(current.onTarget);
+        const reportedTotalOnTarget = current.onTarget == null ? null : totalOnTarget;
         const totalAttacks = current.attacks == null ? 0 : Number(current.attacks);
         const totalDangerous = current.dangerous == null ? 0 : Number(current.dangerous);
         const totalCorners = current.corners == null ? 0 : Number(current.corners);
@@ -6399,7 +6406,7 @@ const server = http.createServer(async (req, res) => {
             periodAtSignal: oddsPeriod, reason, outcome: "εκκρεμεί", betOutcome: "pending",
             evaluationRule: "end_of_relevant_half",
             ...(currentHomeScore != null && currentAwayScore != null ? { startScore: Number(currentHomeScore) + Number(currentAwayScore), startHomeScore: Number(currentHomeScore), startAwayScore: Number(currentAwayScore) } : {}),
-            statsAtSignal: { onTarget, onTarget10m, totalOnTarget, manAdvantagePressure, redCardTeam: redCardInfo?.team || null, advantagedTeam: redCardInfo?.advantagedTeam || null, manAdvantageSot5, manAdvantageSot10, manAdvantageDanger5, manAdvantageDanger10, sotPressure5, sotPressure10, dangerousAttacks5, dangerousAttacks10, corners, attacks, dangerous, preMatchHistory: preMatchSeason.context || null, ...(totalXG != null ? { xG: totalXG } : {}) }
+            statsAtSignal: { onTarget, onTarget10m, totalOnTarget: reportedTotalOnTarget, manAdvantagePressure, redCardTeam: redCardInfo?.team || null, advantagedTeam: redCardInfo?.advantagedTeam || null, manAdvantageSot5, manAdvantageSot10, manAdvantageDanger5, manAdvantageDanger10, sotPressure5, sotPressure10, dangerousAttacks5, dangerousAttacks10, corners, attacks, dangerous, preMatchHistory: preMatchSeason.context || null, ...(totalXG != null ? { xG: totalXG } : {}) }
           }, ["betOutcome", "outcome", "betSettlementLabel", "betFinalScore", "betSettledAt", "evaluatedAt", "evaluationRule"]);
           // Persist every protocol-qualified AI alert independently of push delivery.
           // Push subscriptions are optional; an empty subscriber list must not hide alerts in-app.
@@ -6455,7 +6462,7 @@ const server = http.createServer(async (req, res) => {
                        Array.isArray(dangerousAttacks10) && dangerousAttacks10.some(value => value != null && value >= 10)
                       ? ["dangerous_attacks_pressure"] : [])
                   ],
-                  statsAtSignal: { onTarget, onTarget10m, totalOnTarget, xGQualifies, recentSotQualifies, cumulativeSotQualifies, manAdvantagePressure, manAdvantageSot5, manAdvantageSot10, manAdvantageDanger5, manAdvantageDanger10, dangerousAttacks5, dangerousAttacks10, teamShotProfiles, liveConversionSupport, ...(current.shotsOnTargetInsideBox != null ? { shotsOnTargetInsideBox: current.shotsOnTargetInsideBox } : {}), ...(current.bigChances != null ? { bigChances: current.bigChances } : {}), corners, attacks, dangerous, ...(totalXG != null && Number.isFinite(totalXG) ? { xG: totalXG } : {}), ...(xGDelta != null ? { xGDelta } : {}), dirtySheetSupport, dirtySheetHomeRate: dirtySheet.homeRate, dirtySheetAwayRate: dirtySheet.awayRate, dirtySheetSample: dirtySheet.sample, historicalOverLine: historicalOver.line, historicalOverSupport: historicalOver.support, historicalOverHomeRate: historicalOver.homeRate, historicalOverAwayRate: historicalOver.awayRate, historicalOverHomeSample: historicalOver.homeSample, historicalOverAwaySample: historicalOver.awaySample, preMatchHistory: preMatchSeason.context || null, preMatchHistoryScore: matchupEvidence.score, preMatchHistoryReasons: matchupEvidence.reasons, supportingCriteriaScore, evidenceKinds, points }
+                  statsAtSignal: { onTarget, onTarget10m, totalOnTarget: reportedTotalOnTarget, xGQualifies, recentSotQualifies, cumulativeSotQualifies, manAdvantagePressure, manAdvantageSot5, manAdvantageSot10, manAdvantageDanger5, manAdvantageDanger10, dangerousAttacks5, dangerousAttacks10, teamShotProfiles, liveConversionSupport, ...(current.shotsOnTargetInsideBox != null ? { shotsOnTargetInsideBox: current.shotsOnTargetInsideBox } : {}), ...(current.bigChances != null ? { bigChances: current.bigChances } : {}), corners, attacks, dangerous, ...(totalXG != null && Number.isFinite(totalXG) ? { xG: totalXG } : {}), ...(xGDelta != null ? { xGDelta } : {}), dirtySheetSupport, dirtySheetHomeRate: dirtySheet.homeRate, dirtySheetAwayRate: dirtySheet.awayRate, dirtySheetSample: dirtySheet.sample, historicalOverLine: historicalOver.line, historicalOverSupport: historicalOver.support, historicalOverHomeRate: historicalOver.homeRate, historicalOverAwayRate: historicalOver.awayRate, historicalOverHomeSample: historicalOver.homeSample, historicalOverAwaySample: historicalOver.awaySample, preMatchHistory: preMatchSeason.context || null, preMatchHistoryScore: matchupEvidence.score, preMatchHistoryReasons: matchupEvidence.reasons, supportingCriteriaScore, evidenceKinds, points }
                 };
                 await analyticsPool.query(
                   "INSERT INTO alert_history(alert_id,event_id,level,created_at,payload,updated_at) VALUES($1,$2,$3,to_timestamp($4/1000.0),$5::jsonb,NOW()) ON CONFLICT(alert_id) DO NOTHING",
@@ -7879,8 +7886,7 @@ const server = http.createServer(async (req, res) => {
                         encodeURIComponent(String(pitchFixture.id)) + "/live", 15000);
                       const liveData = livePayload?.data || {};
                       const liveRows = Array.isArray(liveData.stats) ? liveData.stats : [];
-                      if (liveData.live === true && liveRows.length &&
-                          (!Number.isFinite(Number(liveData.age_seconds)) || Number(liveData.age_seconds) <= 60)) {
+                      if (isPitchLivePayloadFresh(liveData, liveRows, 60)) {
                         pitchApiSportScoreFallbackDiagnostics.liveFetched++;
                         const sameOrientation = getPitchApiFixtureOrientation(
                           pitchFixture?.home_team?.name,
@@ -7896,8 +7902,9 @@ const server = http.createServer(async (req, res) => {
                             );
                             if (found) {
                               const raw = found[side];
-                              const parsed = Number.parseFloat(String(raw ?? "").replace("%", "").replace(",", "."));
-                              if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+                              const isPossession = ["ball_possession", "possession", "possession_percentage"].includes(alias);
+                              const parsed = parsePitchLiveStat(raw, isPossession ? { max: 100 } : {});
+                              if (parsed !== null) return parsed;
                             }
                           }
                           if (!exactOnly) return null;
@@ -7908,10 +7915,7 @@ const server = http.createServer(async (req, res) => {
                           const targetSide = team.homeAway === "away" ? "away" : "home";
                           const sourceSide = sameOrientation ? targetSide : (targetSide === "home" ? "away" : "home");
                           const fill = (key, value) => {
-                            if (team[key] == null && value != null) {
-                              team[key] = value;
-                              supplied = true;
-                            }
+                            if (fillPitchLiveStatIfMissing(team, key, value)) supplied = true;
                           };
                           fill("shotsOnTarget", readExactSotStat(liveRows, sourceSide));
                           fill("psxg", readPitchLiveStat(sourceSide, ["psxg","post_shot_xg","post_shot_expected_goals","expected_goals_on_target","xgot"]));
@@ -8809,7 +8813,7 @@ const server = http.createServer(async (req, res) => {
           const sides = item.match.teams || [];
           const missingSot = sides.length >= 2 && sides.slice(0, 2).some(team => team.shotsOnTarget == null);
           const cached = goalApiLiveStatsCache.get(String(item.fixture.id));
-          return missingSot && (!cached || now - cached.at >= GOAL_API_STATS_CACHE_MS);
+          return missingSot && !isGoalApiStatsCacheFresh(cached, now, GOAL_API_STATS_CACHE_MS);
         }).sort((a, b) => {
           const aAt = goalApiLiveStatsCache.get(String(a.fixture.id))?.at ?? 0;
           const bAt = goalApiLiveStatsCache.get(String(b.fixture.id))?.at ?? 0;
@@ -8836,7 +8840,7 @@ const server = http.createServer(async (req, res) => {
               if (response.ok) {
                 const payload = await response.json();
                 const stats = extractGoalApiFixtureStats(payload);
-                goalApiLiveStatsCache.set(fixtureId, { at: now, stats });
+                setGoalApiStatsCacheEntry(goalApiLiveStatsCache, fixtureId, stats, now);
                 goalApiConsecutiveFailures = 0;
                 goalApiBackoffUntil = 0;
                 const supplied = stats ? applyGoalApiFixtureStats(candidate.match, candidate.fixture, stats) :
@@ -8875,7 +8879,7 @@ const server = http.createServer(async (req, res) => {
           keyConfigured: true, catalogueFixtures: goalApiLiveCatalog.rows.length,
           matchedFixtures: matched.length,
           ambiguousMatches: matches.filter(match => matchGoalApiFixture(match, goalApiLiveCatalog.rows).ambiguous).length,
-          statsCached: goalApiLiveStatsCache.size,
+          statsCached: countGoalApiStatsCached(goalApiLiveStatsCache),
           candidate: candidate ? { home: candidate.match.home, away: candidate.match.away } : null,
           dailyLimit: GOAL_API_DAILY_REQUEST_LIMIT
         }));
@@ -8991,7 +8995,9 @@ const server = http.createServer(async (req, res) => {
         // Reuse cached samples for every matching fixture without extra API calls.
         for (const item of matched) {
           const cached = sportApiFixtureStatsCache.get(String(item.fixture.id));
-          if (cached) applySportApiStats(item.match, item.fixture, cached, item.orientation);
+          if (isSportApiStatsCacheFresh(cached, now, SPORTAPI_STATS_REFRESH_MS)) {
+            applySportApiStats(item.match, item.fixture, cached, item.orientation);
+          }
         }
         // Canary budget: one fixture's stats endpoint at most every five minutes.
         // This intentionally tests real provider coverage before scaling beyond the
@@ -9004,7 +9010,7 @@ const server = http.createServer(async (req, res) => {
             const sides = item.match.teams || [];
             const missingSot = sides.length >= 2 && sides.slice(0, 2).some(team => team.shotsOnTarget == null);
             const cached = sportApiFixtureStatsCache.get(String(item.fixture.id));
-            return missingSot && (!cached || now - cached.at >= SPORTAPI_STATS_REFRESH_MS);
+            return missingSot && !isSportApiStatsCacheEntryFresh(cached, now, SPORTAPI_STATS_REFRESH_MS);
           })
           .sort((a, b) => {
             const aCached = sportApiFixtureStatsCache.get(String(a.fixture.id));
@@ -9216,8 +9222,11 @@ const server = http.createServer(async (req, res) => {
       const read = (team, keys, source, updatedAt) => {
         for (const key of keys) {
           const raw = team?.[key];
-          if (raw !== null && raw !== undefined && raw !== "" && Number.isFinite(Number(raw)) && Number(raw) >= 0) {
-            return { available: true, value: Number(raw), source: source || null, updatedAt: updatedAt || null };
+          if (raw === null || raw === undefined || typeof raw === "boolean" || typeof raw === "object") continue;
+          if (typeof raw === "string" && !/^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(raw.trim())) continue;
+          const parsed = Number(typeof raw === "string" ? raw.trim().replace(",", ".") : raw);
+          if (Number.isFinite(parsed) && parsed >= 0) {
+            return { available: true, value: parsed, source: source || null, updatedAt: updatedAt || null };
           }
         }
         return { available: false, value: null, source: source || null, updatedAt: updatedAt || null };
@@ -9235,6 +9244,11 @@ const server = http.createServer(async (req, res) => {
         defensivePressures: ["defensivePressures", "pressures"],
         pressureRecoveries: ["pressureRecoveries", "pressure_recoveries"]
       };
+      const snapshot = team => Object.fromEntries(
+        Object.entries(metricKeys).map(([metric, keys]) => [
+          metric, read(team, keys, source, updatedAt)
+        ])
+      );
       const matches = (Array.isArray(payload.matches) ? payload.matches : []).map(match => {
         const teams = Array.isArray(match.teams) ? match.teams : [];
         const home = teams.find(team => team?.homeAway === "home") || teams[0] || {};

@@ -5,7 +5,9 @@ const {
   normalizeSportApiTeamName,
   matchSportApiFixture,
   extractSportApiFixtureStats,
-  applySportApiFixtureStats
+  applySportApiFixtureStats,
+  isSportApiStatsCacheFresh,
+  isSportApiStatsCacheEntryFresh
 } = require("./sportapi-live-stats");
 
 test("preserves women's team identity while normalizing common suffixes", () => {
@@ -38,7 +40,7 @@ test("returns provider orientation and reverses team stats safely", () => {
   const result = matchSportApiFixture(match, [fixture]);
   assert.equal(result.orientation, "reversed");
   const applied = applySportApiFixtureStats(match, fixture, {
-    values: { home: { shotsOnTarget: 1 }, away: { shotsOnTarget: 4 } }
+    available: true, values: { home: { shotsOnTarget: 1 }, away: { shotsOnTarget: 4 } }
   }, result.orientation);
   assert.deepEqual(applied, { suppliedFields: 2, suppliedSot: true });
   assert.equal(match.teams[0].shotsOnTarget, 4);
@@ -72,7 +74,7 @@ test("does not overwrite verified existing values", () => {
     { homeAway: "home", shotsOnTarget: 0 }, { homeAway: "away", shotsOnTarget: null }
   ]};
   const result = applySportApiFixtureStats(match, fixture, {
-    values: { home: { shotsOnTarget: 5 }, away: { shotsOnTarget: 2 } }
+    available: true, values: { home: { shotsOnTarget: 5 }, away: { shotsOnTarget: 2 } }
   }, "same");
   assert.equal(result.suppliedFields, 1);
   assert.equal(match.teams[0].shotsOnTarget, 0);
@@ -93,4 +95,99 @@ test("rejects statistics whose documented fixture_id differs from the requested 
     suppliedFields: 0, suppliedSot: false, rejected: "fixture_id_mismatch"
   });
   assert.equal(match.teams[0].shotsOnTarget, null);
+});
+
+test("SportAPI numeric parser rejects blank and malformed values while preserving explicit zero", () => {
+  const parsed = extractSportApiFixtureStats({ available: true, data: {
+    home: { shots_on_target: " ", corners: "3abc", total_shots: "0" },
+    away: { shots_on_target: "2,5" }
+  }});
+  assert.equal(parsed.values.home.shotsOnTarget, null);
+  assert.equal(parsed.values.home.corners, null);
+  assert.equal(parsed.values.home.totalShots, 0);
+  assert.equal(parsed.values.away.shotsOnTarget, 2.5);
+});
+
+test("SportAPI parser rejects all invalid numeric inputs and preserves zero percentages", () => {
+  for (const raw of [null, undefined, "", " ", "N/A", "-", "abc", "3abc", NaN, Infinity, -Infinity, -1, {}, []]) {
+    const result = extractSportApiFixtureStats({ available: true, data: {
+      home: { shots_on_target: raw }, away: { shots_on_target: 0 }
+    }});
+    assert.equal(result.values.home.shotsOnTarget, null, String(raw));
+    assert.equal(result.values.away.shotsOnTarget, 0);
+  }
+  const pct = extractSportApiFixtureStats({ available: true, data: {
+    home: { ball_possession: "0%" }, away: { ball_possession: "12,5%" }
+  }});
+  assert.equal(pct.values.home.possession, 0);
+  assert.equal(pct.values.away.possession, 12.5);
+});
+
+test("SportAPI merger preserves existing values and fills only missing fields with valid zero", () => {
+  const fixture = { id: "m1", home_team: "A", away_team: "B" };
+  const match = { home: "A", away: "B", teams: [
+    { homeAway: "home", shotsOnTarget: 2, corners: 0, possession: null },
+    { homeAway: "away", shotsOnTarget: null, corners: 4, possession: null }
+  ]};
+  const result = applySportApiFixtureStats(match, fixture, {
+    available: true, values: {
+      home: { shotsOnTarget: 9, corners: 7, possession: "0%" },
+      away: { shotsOnTarget: "0", corners: null, possession: "N/A" }
+    }
+  }, "same");
+  assert.equal(match.teams[0].shotsOnTarget, 2);
+  assert.equal(match.teams[0].corners, 0);
+  assert.equal(match.teams[0].possession, 0);
+  assert.equal(match.teams[1].shotsOnTarget, 0);
+  assert.equal(match.teams[1].corners, 4);
+  assert.equal(match.teams[1].possession, null);
+  assert.equal(result.suppliedSot, true);
+});
+
+
+test("SportAPI unavailable cache entries never apply values or fabricate zero", () => {
+  const fixture = { id: "m2", home_team: "A", away_team: "B" };
+  const match = { home: "A", away: "B", teams: [
+    { homeAway: "home", shotsOnTarget: null }, { homeAway: "away", shotsOnTarget: null }
+  ] };
+  for (const cached of [
+    { available: false, values: null },
+    { available: false, values: { home: { shotsOnTarget: 0 }, away: { shotsOnTarget: 3 } } },
+    { available: undefined, values: { home: { shotsOnTarget: 0 }, away: { shotsOnTarget: 3 } } }
+  ]) {
+    const result = applySportApiFixtureStats(match, fixture, cached, "same");
+    assert.equal(result.suppliedFields, 0);
+    assert.equal(result.rejected, "stats_unavailable");
+    assert.equal(match.teams[0].shotsOnTarget, null);
+    assert.equal(match.teams[1].shotsOnTarget, null);
+  }
+});
+
+test("SportAPI cache freshness rejects unavailable, invalid-time and expired entries", () => {
+  const now = 100000;
+  const ttl = 300000;
+  assert.equal(isSportApiStatsCacheFresh({ available: true, at: now - 1 }, now, ttl), true);
+  assert.equal(isSportApiStatsCacheFresh({ available: true, at: now - ttl }, now, ttl), false);
+  assert.equal(isSportApiStatsCacheFresh({ available: true, at: now + 1 }, now, ttl), false);
+  assert.equal(isSportApiStatsCacheFresh({ available: false, at: now, values: null }, now, ttl), false);
+  assert.equal(isSportApiStatsCacheEntryFresh({ available: false, at: now, values: null }, now, ttl), true);
+  assert.equal(isSportApiStatsCacheEntryFresh({ available: false, at: now - ttl, values: null }, now, ttl), false);
+  assert.equal(isSportApiStatsCacheFresh({ available: false, at: now, values: { home: { shotsOnTarget: 0 } } }, now, ttl), false);
+  assert.equal(isSportApiStatsCacheFresh({ available: true, at: NaN }, now, ttl), false);
+  assert.equal(isSportApiStatsCacheFresh(null, now, ttl), false);
+});
+
+test("does not apply SportAPI cache unless available is exactly true", () => {
+  const fixture = { id: 8, home_team: "A", away_team: "B" };
+  for (const available of [false, undefined, null, 1, "true"]) {
+    const match = { home: "A", away: "B", teams: [
+      { homeAway: "home", shotsOnTarget: null }, { homeAway: "away", shotsOnTarget: null }
+    ] };
+    const result = applySportApiFixtureStats(match, fixture, {
+      available, values: { home: { shotsOnTarget: 0 }, away: { shotsOnTarget: 4 } }
+    }, "same");
+    assert.equal(result.suppliedFields, 0);
+    assert.equal(match.teams[0].shotsOnTarget, null);
+    assert.equal(match.teams[1].shotsOnTarget, null);
+  }
 });

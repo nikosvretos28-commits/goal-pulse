@@ -15,8 +15,12 @@ function teamName(value) {
 }
 
 function numericOrNull(value) {
-  if (value === null || value === undefined || value === "") return null;
-  const parsed = Number(String(value).replace("%", "").replace(",", "."));
+  if (value == null || typeof value === "boolean" || typeof value === "object") return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  const normalized = typeof value === "string"
+    ? value.trim().replace(/,/g, ".").replace(/%$/, "").trim()
+    : value;
+  const parsed = Number(normalized);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
@@ -114,18 +118,82 @@ function goalApiFixtureTeams(fixture) {
   };
 }
 
+function goalApiCompetitionName(value) {
+  if (value && typeof value === "object") {
+    value = value.name || value.displayName || value.display_name || value.title || value.slug || "";
+  }
+  const normalized = String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return normalized || null;
+}
+
+function goalApiFixtureCompetition(fixture) {
+  return fixture?.competition || fixture?.league || fixture?.tournament ||
+    fixture?.competitionName || fixture?.competition_name || fixture?.leagueName ||
+    fixture?.league_name || fixture?.competition?.name || null;
+}
+
+function goalApiKickoffMs(fixture) {
+  const raw = fixture?.kickoff || fixture?.kickoffTime || fixture?.kickoff_time ||
+    fixture?.startTime || fixture?.start_time || fixture?.utcDate ||
+    fixture?.matchDate || fixture?.match_date || fixture?.date || null;
+  if (raw == null || raw === "") return null;
+  if (typeof raw === "number" || (typeof raw === "string" && /^\\d{10,13}$/.test(raw.trim()))) {
+    const numeric = Number(raw);
+    if (!Number.isFinite(numeric)) return null;
+    return numeric < 1e12 ? numeric * 1000 : numeric;
+  }
+  const parsed = Date.parse(String(raw));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function setGoalApiStatsCacheEntry(cache, fixtureId, stats, at) {
+  if (!(cache instanceof Map) || fixtureId == null) return false;
+  if (stats == null) {
+    cache.delete(String(fixtureId));
+    return false;
+  }
+  cache.set(String(fixtureId), { at, stats });
+  return true;
+}
+
+function countGoalApiStatsCached(cache) {
+  if (!(cache instanceof Map)) return 0;
+  return [...cache.values()].filter(entry => entry?.stats != null).length;
+}
+
+function isGoalApiStatsCacheFresh(cached, now, ttlMs) {
+  return cached?.stats != null && Number.isFinite(cached?.at) &&
+    Number.isFinite(now) && Number.isFinite(ttlMs) && ttlMs >= 0 &&
+    now - cached.at >= 0 && now - cached.at < ttlMs;
+}
+
 function matchGoalApiFixture(match, fixtures) {
   const home = normalizeGoalApiTeamName(match?.home);
   const away = normalizeGoalApiTeamName(match?.away);
   if (!home || !away) return { fixture: null, ambiguous: false };
+  const matchCompetition = goalApiCompetitionName(
+    match?.competition || match?.league || match?.tournament ||
+    match?.competitionName || match?.competition_name || match?.leagueName || match?.league_name
+  );
+  const matchKickoff = goalApiKickoffMs(match);
   const candidates = (Array.isArray(fixtures) ? fixtures : []).filter(fixture => {
     const teams = goalApiFixtureTeams(fixture);
     const fixtureHome = normalizeGoalApiTeamName(teams.home);
     const fixtureAway = normalizeGoalApiTeamName(teams.away);
-    return fixture?.id != null && (
-      (fixtureHome === home && fixtureAway === away) ||
-      (fixtureHome === away && fixtureAway === home)
-    );
+    const sameTeams = (fixtureHome === home && fixtureAway === away) ||
+      (fixtureHome === away && fixtureAway === home);
+    if (fixture?.id == null || !sameTeams) return false;
+
+    const fixtureCompetition = goalApiCompetitionName(goalApiFixtureCompetition(fixture));
+    if (matchCompetition && fixtureCompetition && matchCompetition !== fixtureCompetition) return false;
+
+    const fixtureKickoff = goalApiKickoffMs(fixture);
+    // Compare kickoff only when both sides expose it. An eight-hour window
+    // tolerates timezone/feed formatting differences while rejecting a different event.
+    if (matchKickoff !== null && fixtureKickoff !== null &&
+        Math.abs(matchKickoff - fixtureKickoff) > 8 * 60 * 60 * 1000) return false;
+    return true;
   });
   if (candidates.length === 1) return { fixture: candidates[0], ambiguous: false };
   return { fixture: null, ambiguous: candidates.length > 1 };
@@ -192,6 +260,9 @@ module.exports = {
   describeGoalApiFixtureStatsPayload,
   goalApiFixtureTeams,
   matchGoalApiFixture,
+  isGoalApiStatsCacheFresh,
+  setGoalApiStatsCacheEntry,
+  countGoalApiStatsCached,
   applyGoalApiFixtureStats,
   getGoalApiRetryDelayMs
 };

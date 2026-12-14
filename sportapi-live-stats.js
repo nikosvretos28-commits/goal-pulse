@@ -54,8 +54,12 @@ function matchSportApiFixture(match, fixtures) {
 }
 
 function numberOrNull(value) {
-  if (value == null || value === "") return null;
-  const parsed = Number.parseFloat(String(value).replace("%", "").replace(",", "."));
+  if (value == null || typeof value === "boolean" || typeof value === "object") return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  const normalized = typeof value === "string"
+    ? value.trim().replace(/,/g, ".").replace(/%$/, "").trim()
+    : value;
+  const parsed = Number(normalized);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
@@ -88,8 +92,21 @@ function extractSportApiFixtureStats(payload) {
   };
 }
 
+
+function isSportApiStatsCacheEntryFresh(cached, now, ttlMs) {
+  return Number.isFinite(cached?.at) && Number.isFinite(now) &&
+    Number.isFinite(ttlMs) && ttlMs >= 0 &&
+    now - cached.at >= 0 && now - cached.at < ttlMs;
+}
+
+function isSportApiStatsCacheFresh(cached, now, ttlMs) {
+  return cached?.available === true && isSportApiStatsCacheEntryFresh(cached, now, ttlMs);
+}
+
 function applySportApiFixtureStats(match, fixture, cached, orientation = "") {
-  if (!match || !fixture || !cached?.values) return { suppliedFields: 0, suppliedSot: false };
+  if (!match || !fixture || cached?.available !== true || !cached?.values) {
+    return { suppliedFields: 0, suppliedSot: false, rejected: "stats_unavailable" };
+  }
   const responseFixtureId = cached.fixtureId == null ? "" : String(cached.fixtureId);
   const requestedFixtureId = fixture.id == null ? "" : String(fixture.id);
   if (responseFixtureId && requestedFixtureId && responseFixtureId !== requestedFixtureId) {
@@ -141,5 +158,7 @@ module.exports = {
   sportApiFixtureTeams,
   matchSportApiFixture,
   extractSportApiFixtureStats,
-  applySportApiFixtureStats
+  applySportApiFixtureStats,
+  isSportApiStatsCacheFresh,
+  isSportApiStatsCacheEntryFresh
 };

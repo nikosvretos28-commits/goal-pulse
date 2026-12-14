@@ -139,3 +139,46 @@ test("normalizes numeric provider match IDs and rejects stats for a different fi
   });
   assert.equal(match.teams[0].shotsOnTarget, null);
 });
+
+test("Soccer Data numeric parser rejects blank and malformed values while preserving explicit zero", () => {
+  const parsed = extractSoccerDataLiveStats({ data: { stats: {
+    shots_on_target: { all: { home: " ", away: "0" } },
+    corner_kicks: { all: { home: "3abc", away: "2" } }
+  }}});
+  assert.deepEqual(parsed.home, {});
+  assert.deepEqual(parsed.away, { shotsOnTarget: 0, corners: 2 });
+});
+
+test("Soccer Data parser rejects invalid raw values and preserves explicit zero", () => {
+  for (const raw of [null, undefined, "", " ", "N/A", "-", "abc", "3abc", NaN, Infinity, -Infinity, -1, {}, []]) {
+    const result = extractSoccerDataLiveStats({ data: { stats: {
+      shots_on_target: { all: { home: raw, away: 0 } }
+    }}});
+    assert.equal(result?.home?.shotsOnTarget, undefined, String(raw));
+    assert.equal(result?.away?.shotsOnTarget, 0);
+  }
+  const pct = extractSoccerDataLiveStats({ data: { stats: {
+    ball_possession: { all: { home: "0%", away: "12,5%" } }
+  }}});
+  assert.equal(pct.home.possession, 0);
+  assert.equal(pct.away.possession, 12.5);
+});
+
+test("Soccer Data merger preserves existing values and fills only missing fields with valid zero", () => {
+  const match = { home: "A", away: "B", teams: [
+    { homeAway: "home", shotsOnTarget: 2, corners: 0, possession: null },
+    { homeAway: "away", shotsOnTarget: null, corners: 4, possession: null }
+  ]};
+  const fixture = { id: "m1", home_team: { name: "A" }, away_team: { name: "B" } };
+  const result = applySoccerDataLiveStats(match, fixture, {
+    home: { shotsOnTarget: 9, corners: 7, possession: "0%" },
+    away: { shotsOnTarget: "0", corners: null, possession: "N/A" }
+  });
+  assert.equal(match.teams[0].shotsOnTarget, 2);
+  assert.equal(match.teams[0].corners, 0);
+  assert.equal(match.teams[0].possession, 0);
+  assert.equal(match.teams[1].shotsOnTarget, 0);
+  assert.equal(match.teams[1].corners, 4);
+  assert.equal(match.teams[1].possession, null);
+  assert.equal(result.suppliedSot, true);
+});
