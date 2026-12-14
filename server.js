@@ -4931,8 +4931,7 @@ const server = http.createServer(async (req, res) => {
             }
             alert.evaluatedAt = now;
             alert.evaluationRule = firstHalf ? "end_of_first_half_score" : "end_of_match_score";
-            await analyticsPool.query(
-              const settledWrite = await analyticsPool.query(
+            const settledWrite = await analyticsPool.query(
               "UPDATE alert_history SET payload=$2::jsonb,updated_at=NOW() WHERE alert_id=$1 AND COALESCE(payload->>'betOutcome','pending') IN ('pending','') RETURNING alert_id",
               [row.alert_id, JSON.stringify(alert)]
             );
