@@ -45,6 +45,7 @@ const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow } = require(
 const { createLiveIntelligenceRuntime } = require("./live-intelligence-runtime");
 const { createSharedLiveMetricsCoordinator } = require("./shared-live-metrics-coordinator");
 const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
+const { matchSportApiFixture, extractSportApiFixtureStats, applySportApiFixtureStats } = require("./sportapi-live-stats");
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
 let Pool = null;
 try { ({ Pool } = require("pg")); } catch {}
@@ -8981,50 +8982,16 @@ const server = http.createServer(async (req, res) => {
         const mergedFixtureRows = [...baseFixtureRows, ...(israelLeagueFixtures?.rows || [])];
         const uniqueFixtureRows = Array.from(new Map(mergedFixtureRows.filter(fixture => fixture?.id != null).map(fixture => [String(fixture.id), fixture])).values());
         sportApiFixtures = { ...(sportApiFixtures || {}), rows: uniqueFixtureRows };
-        const normalizeSportApiTeam = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\b(fc|cf|sc|afc|club|football|soccer|women|woman|ladies|female|w)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
-        const fixtureByPair = new Map();
-        for (const fixture of sportApiFixtures?.rows || []) {
-          const home = normalizeSportApiTeam(fixture.home_team || fixture.home || fixture.home_short);
-          const away = normalizeSportApiTeam(fixture.away_team || fixture.away || fixture.away_short);
-          if (home && away && fixture.id != null) {
-            fixtureByPair.set(home + "|" + away, fixture);
-            fixtureByPair.set(away + "|" + home, fixture);
-          }
-        }
         const matched = matches.map(match => {
-          const home = normalizeSportApiTeam(match.home);
-          const away = normalizeSportApiTeam(match.away);
-          return { match, fixture: fixtureByPair.get(home + "|" + away) || fixtureByPair.get(away + "|" + home) || null };
+          const result = matchSportApiFixture(match, sportApiFixtures?.rows || []);
+          return { match, fixture: result.fixture, orientation: result.orientation, ambiguous: result.ambiguous };
         }).filter(item => item.fixture);
-        const applySportApiStats = (match, fixture, cached) => {
-          if (!cached?.values) return false;
-          const fixtureHome = normalizeSportApiTeam(fixture.home_team || fixture.home || fixture.home_short);
-          const sameOrientation = fixtureHome === normalizeSportApiTeam(match.home);
-          const homeStats = sameOrientation ? cached.values.home : cached.values.away;
-          const awayStats = sameOrientation ? cached.values.away : cached.values.home;
-          const sides = [match.teams?.find(team => team.homeAway === "home") || match.teams?.[0], match.teams?.find(team => team.homeAway === "away") || match.teams?.[1]];
-          let supplied = false;
-          for (const [index, team] of sides.entries()) {
-            if (!team) continue;
-            const source = index === 0 ? homeStats : awayStats;
-            for (const [key, value] of Object.entries(source || {})) {
-              if (team[key] == null && value != null && Number.isFinite(Number(value))) {
-                team[key] = Number(value);
-                supplied = true;
-              }
-            }
-          }
-          if (supplied) {
-            const currentSource = String(match.statsSource || "unknown");
-            if (!currentSource.includes("SportAPI")) match.statsSource = currentSource + "+SportAPI";
-            match.statsAvailable = true;
-          }
-          return supplied;
-        };
+        const applySportApiStats = (match, fixture, cached, orientation) =>
+          applySportApiFixtureStats(match, fixture, cached, orientation).suppliedFields > 0;
         // Reuse cached samples for every matching fixture without extra API calls.
         for (const item of matched) {
           const cached = sportApiFixtureStatsCache.get(String(item.fixture.id));
-          if (cached) applySportApiStats(item.match, item.fixture, cached);
+          if (cached) applySportApiStats(item.match, item.fixture, cached, item.orientation);
         }
         // Canary budget: one fixture's stats endpoint at most every five minutes.
         // This intentionally tests real provider coverage before scaling beyond the
@@ -9072,31 +9039,10 @@ const server = http.createServer(async (req, res) => {
             });
             if (response.ok) {
               const payload = await response.json();
-              const normalizeSide = side => {
-                const raw = payload?.data?.[side] || {};
-                const number = value => {
-                  if (value == null || value === "") return null;
-                  const parsed = Number.parseFloat(String(value).replace("%", "").replace(",", "."));
-                  return Number.isFinite(parsed) ? parsed : null;
-                };
-                return {
-                  shotsOnTarget: number(raw.shots_on_target ?? raw.shots_on_goal),
-                  totalShots: number(raw.total_shots ?? raw.shots_total ?? raw.shots ?? raw.shot_attempts),
-                  shotsOffTarget: number(raw.shots_off_target ?? raw.off_target_shots ?? raw.shots_off_goal),
-                  dangerousAttacks: number(raw.dangerous_attacks ?? raw.dangerous_attacks_for ?? raw.dangerous_attacks_created),
-                  shotsInBox: number(raw.shots_in_box ?? raw.shots_inside_box ?? raw.shots_in_penalty_area ?? raw.total_shots_inside_box),
-                  bigChances: number(raw.big_chances ?? raw.big_chance ?? raw.big_chances_created),
-                  corners: number(raw.corners ?? raw.corner_kicks),
-                  possession: number(raw.possession ?? raw.ball_possession)
-                };
-              };
-              const cached = {
-                at: now,
-                available: payload?.available === true,
-                values: { home: normalizeSide("home"), away: normalizeSide("away") }
-              };
+              const extracted = extractSportApiFixtureStats(payload);
+              const cached = { at: now, available: extracted.available, values: extracted.values };
               sportApiFixtureStatsCache.set(fixtureId, cached);
-              const supplied = applySportApiStats(candidate.match, candidate.fixture, cached);
+              const supplied = applySportApiStats(candidate.match, candidate.fixture, cached, candidate.orientation);
               console.log("[SportAPI canary] stats response:", JSON.stringify({
                 fixtureId,
                 home: candidate.match.home,

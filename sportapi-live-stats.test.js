@@ -1,0 +1,96 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  normalizeSportApiTeamName,
+  matchSportApiFixture,
+  extractSportApiFixtureStats,
+  applySportApiFixtureStats
+} = require("./sportapi-live-stats");
+
+test("preserves women's team identity while normalizing common suffixes", () => {
+  assert.notEqual(normalizeSportApiTeamName("Arsenal Women"), normalizeSportApiTeamName("Arsenal"));
+  assert.equal(normalizeSportApiTeamName("Arsenal Ladies"), normalizeSportApiTeamName("Arsenal Women"));
+  assert.equal(normalizeSportApiTeamName("1. FC Magdeburg"), normalizeSportApiTeamName("Magdeburg"));
+});
+
+test("matches one exact fixture and requires compatible competition when available", () => {
+  const fixture = { id: 1, home_team: "Al-Saqer", away_team: "Al Zulfi", league_name: "Saudi Arabia Division 1" };
+  assert.equal(matchSportApiFixture({ home: "Al-Saqer", away: "Al Zulfi", league: "Saudi Arabia Division 1" }, [fixture]).fixture, fixture);
+  assert.equal(matchSportApiFixture({ home: "Al-Saqer", away: "Al Zulfi", league: "Saudi Arabia Division 2" }, [fixture]).fixture, null);
+});
+
+test("rejects duplicate pair candidates instead of silently overwriting one", () => {
+  const fixtures = [
+    { id: 1, home_team: "Same FC", away_team: "Other SC", league_name: "League A" },
+    { id: 2, home_team: "Same", away_team: "Other", league_name: "League B" }
+  ];
+  const result = matchSportApiFixture({ home: "Same", away: "Other" }, fixtures);
+  assert.equal(result.fixture, null);
+  assert.equal(result.ambiguous, true);
+});
+
+test("returns provider orientation and reverses team stats safely", () => {
+  const fixture = { id: 1, home_team: "Away SC", away_team: "Home FC" };
+  const match = { home: "Home", away: "Away", statsSource: "ESPN", teams: [
+    { homeAway: "home", shotsOnTarget: null }, { homeAway: "away", shotsOnTarget: null }
+  ] };
+  const result = matchSportApiFixture(match, [fixture]);
+  assert.equal(result.orientation, "reversed");
+  const applied = applySportApiFixtureStats(match, fixture, {
+    values: { home: { shotsOnTarget: 1 }, away: { shotsOnTarget: 4 } }
+  }, result.orientation);
+  assert.deepEqual(applied, { suppliedFields: 2, suppliedSot: true });
+  assert.equal(match.teams[0].shotsOnTarget, 4);
+  assert.equal(match.teams[1].shotsOnTarget, 1);
+});
+
+test("extracts real zeros and aliases without fabricating missing stats", () => {
+  const result = extractSportApiFixtureStats({ available: true, data: {
+    home: { shots_on_target: 0, corners: "3", dangerous_attacks: 18, fouls: 12, total_passes: 512, pass_accuracy: 85.3, tackles: 12, tackle_success: 66.7, saves: 4, yellow_cards: 1 },
+    away: { shots_on_goal: 2, ball_possession: "41%", fouls: 20, passes: 356, pass_accuracy: 78.9, tackles: 10, tackle_success: 60, saves: 4, yellow_cards: 4 }
+  }});
+  assert.equal(result.values.home.shotsOnTarget, 0);
+  assert.equal(result.values.home.corners, 3);
+  assert.equal(result.values.home.dangerousAttacks, 18);
+  assert.equal(result.values.away.shotsOnTarget, 2);
+  assert.equal(result.values.away.possession, 41);
+  assert.equal(result.values.away.corners, null);
+  assert.equal(result.values.home.fouls, 12);
+  assert.equal(result.values.home.totalPasses, 512);
+  assert.equal(result.values.home.passAccuracy, 85.3);
+  assert.equal(result.values.home.tackles, 12);
+  assert.equal(result.values.home.tackleSuccess, 66.7);
+  assert.equal(result.values.home.saves, 4);
+  assert.equal(result.values.home.yellowCards, 1);
+  assert.equal(result.values.away.totalPasses, 356);
+});
+
+test("does not overwrite verified existing values", () => {
+  const fixture = { id: 1, home_team: "A", away_team: "B" };
+  const match = { home: "A", away: "B", teams: [
+    { homeAway: "home", shotsOnTarget: 0 }, { homeAway: "away", shotsOnTarget: null }
+  ]};
+  const result = applySportApiFixtureStats(match, fixture, {
+    values: { home: { shotsOnTarget: 5 }, away: { shotsOnTarget: 2 } }
+  }, "same");
+  assert.equal(result.suppliedFields, 1);
+  assert.equal(match.teams[0].shotsOnTarget, 0);
+  assert.equal(match.teams[1].shotsOnTarget, 2);
+});
+
+
+test("rejects statistics whose documented fixture_id differs from the requested fixture", () => {
+  const fixture = { id: 123, home_team: "A", away_team: "B" };
+  const match = { home: "A", away: "B", teams: [
+    { homeAway: "home", shotsOnTarget: null }, { homeAway: "away", shotsOnTarget: null }
+  ] };
+  const cached = extractSportApiFixtureStats({ fixture_id: 456, available: true, data: {
+    home: { shots_on_target: 3 }, away: { shots_on_target: 2 }
+  }});
+  assert.equal(cached.fixtureId, "456");
+  assert.deepEqual(applySportApiFixtureStats(match, fixture, cached), {
+    suppliedFields: 0, suppliedSot: false, rejected: "fixture_id_mismatch"
+  });
+  assert.equal(match.teams[0].shotsOnTarget, null);
+});
