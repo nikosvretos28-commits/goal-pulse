@@ -9,7 +9,8 @@ const {
   getSportScoreAdaptiveRefreshIntervalMs,
   sortSportScoreRefreshCandidates,
   shouldRefreshSportScoreDetail,
-  getSportScore429CooldownMs
+  getSportScore429CooldownMs,
+  getSportScore429Diagnostic
 } = require("./sportscore-sot");
 
 const home = "Kozani FC";
@@ -163,4 +164,39 @@ test("refresh candidate ordering prioritizes longest cycle wait before overdue a
     "longest-wait", "old-positive", "old-unknown", "recent-positive", "not-due"
   ]);
   assert.equal(entries[0].item, "not-due", "sorting must not mutate the caller's array");
+});
+
+
+test("extracts safe provider rate-limit headers and structured error details", () => {
+  const values = new Map([
+    ["retry-after", "90"],
+    ["x-ratelimit-limit", "12"],
+    ["x-ratelimit-remaining", "0"],
+    ["x-ratelimit-reset", "1797253320"],
+    ["x-request-id", "req-abc123"]
+  ]);
+  const response = { headers: { get: name => values.get(name) ?? null } };
+  assert.deepEqual(getSportScore429Diagnostic(response, {
+    error: { code: "RATE_LIMITED", message: "Too many detail requests" }
+  }), {
+    retryAfterHeader: "90",
+    rateLimitLimit: "12",
+    rateLimitRemaining: "0",
+    rateLimitReset: "1797253320",
+    providerRequestId: "req-abc123",
+    providerErrorCode: "RATE_LIMITED",
+    providerErrorMessage: "Too many detail requests"
+  });
+});
+
+test("does not expose raw payloads or throw when rate-limit metadata is absent", () => {
+  assert.deepEqual(getSportScore429Diagnostic({ headers: { get: () => null } }, null), {
+    retryAfterHeader: null,
+    rateLimitLimit: null,
+    rateLimitRemaining: null,
+    rateLimitReset: null,
+    providerRequestId: null,
+    providerErrorCode: null,
+    providerErrorMessage: null
+  });
 });
