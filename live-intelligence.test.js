@@ -230,3 +230,14 @@ test("minute-resolution windows include stoppage-time shots using minute plus mi
   assert.equal(result.home.shotsOnTarget,1);
   assert.equal(result.home.xg,0.3);
 });
+
+test("live intelligence rejects blank, malformed, non-finite and negative metrics without coercing to zero", () => {
+  for (const value of [null, undefined, "", " ", "N/A", "-", "3abc", NaN, Infinity, -Infinity, -1, {}, [], true]) {
+    const result = readMetric({ available: true, value });
+    assert.equal(result.status, "unavailable", String(value));
+    assert.equal(result.value, null, String(value));
+  }
+  assert.equal(readMetric({ available: true, value: 0 }).value, 0);
+  assert.equal(readMetric({ available: true, value: "0" }).value, 0);
+  assert.equal(readMetric({ available: true, value: "12,5" }).value, 12.5);
+});
