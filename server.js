@@ -47,7 +47,7 @@ const { createSharedLiveMetricsCoordinator } = require("./shared-live-metrics-co
 const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
 const { matchSportApiFixture, extractSportApiFixtureStats, applySportApiFixtureStats, isSportApiStatsCacheFresh, isSportApiStatsCacheEntryFresh } = require("./sportapi-live-stats");
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
-const { parsePitchLiveStat } = require("./pitchapi-live-stat-parser");
+const { parsePitchLiveStat, fillPitchLiveStatIfMissing } = require("./pitchapi-live-stat-parser");
 const { isPitchLivePayloadFresh } = require("./pitchapi-live-freshness");
 let Pool = null;
 try { ({ Pool } = require("pg")); } catch {}
@@ -7915,10 +7915,7 @@ const server = http.createServer(async (req, res) => {
                           const targetSide = team.homeAway === "away" ? "away" : "home";
                           const sourceSide = sameOrientation ? targetSide : (targetSide === "home" ? "away" : "home");
                           const fill = (key, value) => {
-                            if (team[key] == null && value != null) {
-                              team[key] = value;
-                              supplied = true;
-                            }
+                            if (fillPitchLiveStatIfMissing(team, key, value)) supplied = true;
                           };
                           fill("shotsOnTarget", readExactSotStat(liveRows, sourceSide));
                           fill("psxg", readPitchLiveStat(sourceSide, ["psxg","post_shot_xg","post_shot_expected_goals","expected_goals_on_target","xgot"]));
