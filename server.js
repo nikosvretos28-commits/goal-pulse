@@ -409,10 +409,10 @@ async function fetchSportScoreHistoricalSettlement(eventId, expected = {}) {
       }
       return null;
     }
-    parsed = extractSportScoreSummarySettlement(detail.payload);
+    parsed = extractSportScoreSummarySettlement(detail.payload, { requireHalfTime: false });
     sportScoreHistoricalSettlementCache.set(matchId, {
       at: Date.now(), result: parsed,
-      ttlMs: parsed ? SPORT_SCORE_HISTORICAL_SETTLEMENT_CACHE_MS : 15 * 60 * 1000
+      ttlMs: parsed && parsed.homeHtScore != null && parsed.awayHtScore != null ? SPORT_SCORE_HISTORICAL_SETTLEMENT_CACHE_MS : 15 * 60 * 1000
     });
     if (sportScoreHistoricalSettlementCache.size > 2000) {
       sportScoreHistoricalSettlementCache.delete(sportScoreHistoricalSettlementCache.keys().next().value);
@@ -427,6 +427,13 @@ async function fetchSportScoreHistoricalSettlement(eventId, expected = {}) {
   }
 
   if (!parsed) return null;
+  const requireHalfTime = expected.requireHalfTime !== false;
+  if (requireHalfTime && (parsed.homeHtScore == null || parsed.awayHtScore == null)) {
+    console.info("[settlement] SportScore exact-match result has no verified half-time score required by this alert:", JSON.stringify({
+      eventId: matchId, home: parsed.home, away: parsed.away
+    }));
+    return null;
+  }
   const expectedHome = normalizeFixtureName(expected.home);
   const expectedAway = normalizeFixtureName(expected.away);
   if (!expectedHome || !expectedAway ||
@@ -4612,11 +4619,11 @@ const server = http.createServer(async (req, res) => {
             // ESPN's scoreboard can omit period linescores even when its per-event summary
             // exposes the verified first-half goals. Use that summary only for an exact
             // completed ESPN fixture; cache results and cap this fallback at five calls/minute.
-            if (firstHalf && !completedHasHalfTime && alertHome && alertAway &&
+            if (((firstHalf && !completedHasHalfTime) || (secondHalf && !completed)) && alertHome && alertAway &&
                 /^sportscore:/i.test(String(alert.eventId || row.event_id || ""))) {
               const sportScoreResult = await fetchSportScoreHistoricalSettlement(
                 String(alert.eventId || row.event_id || ""),
-                { home: alertHome, away: alertAway, date: alertDate }
+                { home: alertHome, away: alertAway, date: alertDate, requireHalfTime: firstHalf }
               );
               if (sportScoreResult) {
                 completed = sportScoreResult;
