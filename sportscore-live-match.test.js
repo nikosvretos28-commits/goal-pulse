@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { extractSportScoreCompetitionMetadata } = require("./sportscore-live-match");
+const { findPitchApiLeagueCandidates } = require("./pitchapi-fixture-match");
 
 test("extracts competition and country from nested SportScore metadata", () => {
   assert.deepEqual(extractSportScoreCompetitionMetadata({
@@ -55,4 +56,19 @@ test("prefers a specific league name when the generic competition label is Footb
     league: { name: "Saudi First Division" },
     country: "Saudi Arabia"
   }), { competitionName: "Saudi First Division", countryName: "Saudi Arabia" });
+});
+
+test("preserved country lets PitchAPI select the correct same-name competition", () => {
+  const metadata = extractSportScoreCompetitionMetadata({
+    competition: { name: "Saudi First Division", country: { name: "Saudi Arabia" } }
+  });
+  const leagues = [
+    { id: "l_123456", name: "Saudi First Division", country: { name: "Saudi Arabia", code: "SAU" } },
+    { id: "l_654321", name: "Saudi First Division", country: { name: "Egypt", code: "EGY" } },
+    { id: "l_777777", name: "Saudi Pro League", country: { name: "Saudi Arabia", code: "SAU" } }
+  ];
+  assert.deepEqual(findPitchApiLeagueCandidates(leagues, {
+    name: metadata.competitionName,
+    country: metadata.countryName
+  }), [leagues[0]]);
 });
