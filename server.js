@@ -301,10 +301,20 @@ async function fetchEspnSettlementResult(fixture, expected = {}) {
     try {
       const url = "https://site.api.espn.com/apis/site/v2/sports/soccer/" +
         encodeURIComponent(leagueCode) + "/summary?event=" + encodeURIComponent(eventId);
-      const response = await fetch(url, {
+      let response = await fetch(url, {
         headers: ESPN_HEADERS,
         signal: AbortSignal.timeout(9000)
       });
+      // Match the scoreboard's existing regional fallback: some Render regions
+      // receive HTTP 403 from site.api while the equivalent site.web host works.
+      if (response.status === 403 || response.status === 429 || response.status >= 500) {
+        const fallbackUrl = "https://site.web.api.espn.com/apis/site/v2/sports/soccer/" +
+          encodeURIComponent(leagueCode) + "/summary?event=" + encodeURIComponent(eventId);
+        response = await fetch(fallbackUrl, {
+          headers: ESPN_HEADERS,
+          signal: AbortSignal.timeout(9000)
+        });
+      }
       status = response.status;
       if (!response.ok) throw new Error("ESPN summary HTTP " + response.status);
       const summary = await response.json();
