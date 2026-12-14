@@ -245,6 +245,7 @@ module.exports = {
   describeGoalApiFixtureStatsPayload,
   goalApiFixtureTeams,
   matchGoalApiFixture,
+  isGoalApiStatsCacheFresh,
   applyGoalApiFixtureStats,
   getGoalApiRetryDelayMs
 };
