@@ -120,3 +120,24 @@ test("SportAPI parser rejects all invalid numeric inputs and preserves zero perc
   assert.equal(pct.values.home.possession, 0);
   assert.equal(pct.values.away.possession, 12.5);
 });
+
+test("SportAPI merger preserves existing values and fills only missing fields with valid zero", () => {
+  const fixture = { id: "m1", home_team: "A", away_team: "B" };
+  const match = { home: "A", away: "B", teams: [
+    { homeAway: "home", shotsOnTarget: 2, corners: 0, possession: null },
+    { homeAway: "away", shotsOnTarget: null, corners: 4, possession: null }
+  ]};
+  const result = applySportApiFixtureStats(match, fixture, {
+    values: {
+      home: { shotsOnTarget: 9, corners: 7, possession: "0%" },
+      away: { shotsOnTarget: "0", corners: null, possession: "N/A" }
+    }
+  }, "same");
+  assert.equal(match.teams[0].shotsOnTarget, 2);
+  assert.equal(match.teams[0].corners, 0);
+  assert.equal(match.teams[0].possession, 0);
+  assert.equal(match.teams[1].shotsOnTarget, 0);
+  assert.equal(match.teams[1].corners, 4);
+  assert.equal(match.teams[1].possession, null);
+  assert.equal(result.suppliedSot, true);
+});
