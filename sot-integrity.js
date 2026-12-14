@@ -1,7 +1,12 @@
 "use strict";
 function finiteNonNegative(value) {
-  if (value == null || !Number.isFinite(Number(value))) return null;
-  return Math.max(0, Number(value));
+  if (value == null || typeof value === "boolean" || typeof value === "object") return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  const normalized = typeof value === "string"
+    ? value.trim().replace(/,(?=\\d)/g, ".").replace(/%$/, "").trim()
+    : value;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 function validateRollingSot({ memoryDelta, persistedDelta, cumulativeTotal }) {
   const memory = finiteNonNegative(memoryDelta);
@@ -100,8 +105,8 @@ function readExactSotStat(items, side) {
     const labels = [normalizeStatLabel(stat?.key), normalizeStatLabel(stat?.title)];
     if (!labels.some(label => EXACT_SOT_LABELS.has(label))) continue;
     const raw = stat?.[side];
-    const value = Number.parseFloat(String(raw ?? "").replace("%", "").replace(",", "."));
-    if (Number.isFinite(value) && value >= 0) return value;
+    const value = finiteNonNegative(raw);
+    if (value !== null) return value;
   }
   return null;
 }
