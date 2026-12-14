@@ -159,3 +159,30 @@ test("GOAL API merger preserves existing zero/nonzero values and only fills null
   assert.equal(match.teams[1].possession, null);
   assert.equal(result.suppliedSot, true);
 });
+
+test("matches GOAL API fixtures only when available competition and kickoff metadata are compatible", () => {
+  const base = {
+    id: "cup-1", homeTeam: { name: "A" }, awayTeam: { name: "B" },
+    competition: { name: "National Cup" }, kickoff: "2026-12-14T18:00:00Z"
+  };
+  const match = { home: "A", away: "B", competition: "National Cup", kickoff: "2026-12-14T19:00:00Z" };
+  assert.equal(matchGoalApiFixture(match, [base]).fixture, base);
+  assert.equal(matchGoalApiFixture(match, [{ ...base, competition: "League" }]).fixture, null);
+  assert.equal(matchGoalApiFixture(match, [{ ...base, kickoff: "2026-12-15T08:00:00Z" }]).fixture, null);
+  assert.equal(matchGoalApiFixture({ home: "A", away: "B" }, [{ ...base, competition: undefined, kickoff: undefined }]).fixture.id, "cup-1");
+});
+
+test("keeps ambiguous GOAL API candidates ambiguous after optional metadata filtering", () => {
+  const first = { id: "1", homeTeam: "A", awayTeam: "B", competition: "League", kickoff: "2026-12-14T18:00:00Z" };
+  const second = { id: "2", homeTeam: "A", awayTeam: "B", competition: "League", kickoff: "2026-12-14T19:00:00Z" };
+  const result = matchGoalApiFixture({ home: "A", away: "B", competition: "League" }, [first, second]);
+  assert.deepEqual(result, { fixture: null, ambiguous: true });
+});
+
+test("GOAL API cache freshness requires non-null stats and an unexpired valid timestamp", () => {
+  const now = 1000000, ttl = 180000;
+  assert.equal(isGoalApiStatsCacheFresh({ at: now - 1, stats: { home: { shotsOnTarget: 0 }, away: {} } }, now, ttl), true);
+  assert.equal(isGoalApiStatsCacheFresh({ at: now, stats: null }, now, ttl), false);
+  assert.equal(isGoalApiStatsCacheFresh({ at: NaN, stats: { home: {}, away: { corners: 1 } } }, now, ttl), false);
+  assert.equal(isGoalApiStatsCacheFresh({ at: now - ttl, stats: { home: {}, away: { corners: 1 } } }, now, ttl), false);
+});
