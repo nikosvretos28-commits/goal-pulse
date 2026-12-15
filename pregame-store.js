@@ -179,6 +179,25 @@ function createPregameStore({ pool, clock = () => new Date() } = {}) {
     return { created: false, settlement: existing.rows?.[0] ?? null };
   }
 
+  async function listPendingProposals({ leagueCode, limit = 100 } = {}) {
+    await ensureSchema();
+    const boundedLimit = Math.max(1, Math.min(500, Number(limit) || 100));
+    const code = String(leagueCode || "");
+    const result = await pool.query(
+      `SELECT p.id, p.fixture_id, p.league_code, p.kickoff_at, p.home_team, p.away_team,
+              p.market, p.model_version, p.source, p.source_fetched_at, p.evidence, p.created_at
+         FROM pregame_proposals p
+        WHERE p.kickoff_at <= NOW()
+          AND p.kickoff_at >= NOW() - INTERVAL '30 days'
+          AND ($1 = '' OR p.league_code = $1)
+          AND NOT EXISTS (SELECT 1 FROM pregame_settlements s WHERE s.proposal_id = p.id)
+        ORDER BY p.kickoff_at DESC
+        LIMIT $2`,
+      [code, boundedLimit]
+    );
+    return result.rows || [];
+  }
+
   async function getHistory({ from, to, leagueCode, market } = {}) {
     await ensureSchema();
     const clauses = [];
@@ -206,7 +225,7 @@ function createPregameStore({ pool, clock = () => new Date() } = {}) {
     return result.rows ?? [];
   }
 
-  return { ensureSchema, saveProposal, settleProposal, getHistory };
+  return { ensureSchema, saveProposal, settleProposal, listPendingProposals, getHistory };
 }
 
 module.exports = { createPregameStore, makeProposalKey, evaluateMarket, MARKETS };
