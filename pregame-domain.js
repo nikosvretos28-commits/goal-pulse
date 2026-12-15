@@ -47,4 +47,6 @@ function finiteProbability(value) {
   return value == null || !Number.isFinite(n) || n < 0 || n > 1 ? null : n;
 }
 
-module.exports = { ALLOWED_MARKETS, filterHistoryAsOf, evaluateAllowedMarkets, selectPrimaryMarket };
+const api = { ALLOWED_MARKETS, filterHistoryAsOf, evaluateAllowedMarkets, selectPrimaryMarket };
+if (typeof module !== "undefined" && module.exports) module.exports = api;
+if (typeof window !== "undefined") window.GoalMatrixPregame = api;
