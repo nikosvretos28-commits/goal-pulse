@@ -52,7 +52,7 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
   const pregameUi = mainPage.slice(pregameUiStart, pregameUiEnd);
   assert.doesNotThrow(() => new Function(pregameUi.slice(pregameUi.indexOf(">") + 1)), "embedded Pregame UI must parse");
   assert.ok(pregameUi.includes("GoalMatrixPregame.evaluateFixture"), "embedded panel must use the shared conservative evaluator");
-  assert.ok(pregameUi.includes("historyMeta:entry.data.meta"), "embedded panel must pass verified source freshness metadata");
+  assert.ok(pregameUi.includes("historyMeta:data.meta"), "embedded panel must pass verified source freshness metadata");
   assert.ok(!pregameUi.includes("evaluateAllowedMarkets") && !pregameUi.includes("selectPrimaryMarket"), "obsolete evaluator API must not be called");
   assert.ok(pregameUi.includes(".slice(0,8)"), "embedded Pregame must cap each pass at eight competitions");
   assert.ok(pregameUi.includes("for(let index=0;index<selectedCodes.length;index++)"), "embedded Pregame must process competitions incrementally");
