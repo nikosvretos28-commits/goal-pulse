@@ -1,0 +1,112 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createPregameStore, evaluateMarket, makeProposalKey } = require("../pregame-store");
+
+function fakePool() {
+  const calls = [];
+  let proposal = null;
+  let settlement = null;
+  return {
+    calls,
+    async query(sql, values = []) {
+      calls.push({ sql, values });
+      if (sql.includes("INSERT INTO pregame_proposals")) {
+        if (proposal) return { rows: [] };
+        proposal = { id: 7, proposal_key: values[0], fixture_id: values[1], market: values[6], model_version: values[7] };
+        return { rows: [proposal] };
+      }
+      if (sql.includes("FROM pregame_proposals WHERE proposal_key")) return { rows: proposal ? [proposal] : [] };
+      if (sql.includes("FROM pregame_proposals WHERE id=")) return { rows: proposal ? [proposal] : [] };
+      if (sql.includes("INSERT INTO pregame_settlements")) {
+        if (settlement) return { rows: [] };
+        settlement = { id: 9, proposal_id: values[0], outcome: values[1] };
+        return { rows: [settlement] };
+      }
+      if (sql.includes("FROM pregame_settlements WHERE proposal_id")) return { rows: settlement ? [settlement] : [] };
+      if (sql.includes("GROUP BY p.market")) return { rows: [] };
+      return { rows: [] };
+    }
+  };
+}
+
+const proposalInput = {
+  fixtureId: "fixture-100",
+  leagueCode: "eng.1",
+  kickoffAt: "2026-12-20T15:00:00.000Z",
+  homeTeam: "Home FC",
+  awayTeam: "Away FC",
+  market: "over_1_5",
+  modelVersion: "pregame-v1",
+  source: "ESPN public scoreboard",
+  sourceFetchedAt: "2026-12-15T06:00:00.000Z",
+  evidence: { homeSample: 10, awaySample: 11, support: 0.8 }
+};
+
+test("proposal key is deterministic and scoped to fixture, market and model", () => {
+  assert.equal(makeProposalKey(proposalInput), makeProposalKey(proposalInput));
+  assert.notEqual(makeProposalKey(proposalInput), makeProposalKey({ ...proposalInput, market: "btts_yes" }));
+});
+
+test("market settlement uses final scores and does not fabricate half-time data", () => {
+  assert.equal(evaluateMarket("over_1_5", { home: 1, away: 1 }), "won");
+  assert.equal(evaluateMarket("over_2_5", { home: 1, away: 1 }), "lost");
+  assert.equal(evaluateMarket("btts_yes", { home: 1, away: 0 }), "lost");
+  assert.throws(() => evaluateMarket("first_half_over_0_5", { home: 1, away: 1 }), /half-time scores/i);
+  assert.equal(evaluateMarket("first_half_over_0_5", { home: 1, away: 1, halfTime: { home: 0, away: 1 } }), "won");
+});
+
+test("proposal persistence is idempotent and keeps an evidence snapshot", async () => {
+  const pool = fakePool();
+  const store = createPregameStore({ pool });
+  const first = await store.saveProposal(proposalInput);
+  const second = await store.saveProposal(proposalInput);
+  assert.equal(first.created, true);
+  assert.equal(second.created, false);
+  assert.equal(first.proposal.id, second.proposal.id);
+  assert.ok(pool.calls.some(call => call.sql.includes("evidence JSONB NOT NULL")));
+});
+
+test("settlement rejects non-final, unverified, mismatched and invalid score inputs", async () => {
+  const store = createPregameStore({ pool: fakePool() });
+  const saved = await store.saveProposal(proposalInput);
+  await assert.rejects(() => store.settleProposal({
+    proposalId: saved.proposal.id, fixtureId: "fixture-100", state: "in", finalScore: { home: 1, away: 1 }, source: "ESPN public scoreboard"
+  }), /final fixture states/i);
+  await assert.rejects(() => store.settleProposal({
+    proposalId: saved.proposal.id, fixtureId: "other-fixture", state: "post", finalScore: { home: 1, away: 1 }, source: "ESPN public scoreboard"
+  }), /does not match/i);
+  await assert.rejects(() => store.settleProposal({
+    proposalId: saved.proposal.id, fixtureId: "fixture-100", state: "post", finalScore: { home: null, away: 1 }, source: "ESPN public scoreboard"
+  }), /integer score/i);
+  await assert.rejects(() => store.settleProposal({
+    proposalId: saved.proposal.id, fixtureId: "fixture-100", state: "post", finalScore: { home: 1, away: 1 }, source: "unknown feed"
+  }), /unverified settlement source/i);
+});
+
+test("settlement is immutable and duplicate attempts return the original result", async () => {
+  const store = createPregameStore({ pool: fakePool() });
+  const saved = await store.saveProposal(proposalInput);
+  const args = {
+    proposalId: saved.proposal.id,
+    fixtureId: "fixture-100",
+    state: "post",
+    finalScore: { home: 1, away: 1 },
+    source: "ESPN public scoreboard",
+    evidence: { verified: true }
+  };
+  const first = await store.settleProposal(args);
+  const second = await store.settleProposal({ ...args, finalScore: { home: 0, away: 0 } });
+  assert.equal(first.created, true);
+  assert.equal(second.created, false);
+  assert.equal(second.settlement.outcome, "won");
+});
+
+test("history query only aggregates recorded settlements", async () => {
+  const pool = fakePool();
+  const store = createPregameStore({ pool });
+  await store.getHistory({ leagueCode: "eng.1", market: "over_1_5" });
+  assert.ok(pool.calls.some(call => call.sql.includes("FROM pregame_settlements")));
+  assert.ok(pool.calls.some(call => call.sql.includes("GROUP BY p.market, p.league_code")));
+});

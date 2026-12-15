@@ -1,0 +1,212 @@
+"use strict";
+
+const { createHash } = require("node:crypto");
+
+const MARKETS = new Set(["over_1_5", "over_2_5", "first_half_over_0_5", "btts_yes"]);
+const FINAL_STATES = new Set(["post", "final", "finished"]);
+const VERIFIED_SOURCES = new Set(["ESPN public scoreboard", "PitchAPI", "Goal API"]);
+
+function requiredString(value, field) {
+  const result = String(value ?? "").trim();
+  if (!result) throw new TypeError(field + " is required");
+  return result;
+}
+
+function safeScore(value, field) {
+  if (value === null || value === undefined || value === "") {
+    throw new TypeError(field + " must be a verified non-negative integer score");
+  }
+  const score = Number(value);
+  if (!Number.isInteger(score) || score < 0 || score > 30) {
+    throw new TypeError(field + " must be a verified non-negative integer score");
+  }
+  return score;
+}
+
+function makeProposalKey({ fixtureId, market, modelVersion }) {
+  return createHash("sha256")
+    .update([fixtureId, market, modelVersion].join("|"))
+    .digest("hex");
+}
+
+function evaluateMarket(market, score) {
+  const home = safeScore(score.home, "homeScore");
+  const away = safeScore(score.away, "awayScore");
+  if (market === "over_1_5") return home + away >= 2 ? "won" : "lost";
+  if (market === "over_2_5") return home + away >= 3 ? "won" : "lost";
+  if (market === "btts_yes") return home > 0 && away > 0 ? "won" : "lost";
+  if (market === "first_half_over_0_5") {
+    if (!score.halfTime || score.halfTime.home == null || score.halfTime.away == null) {
+      throw new TypeError("Verified half-time scores are required for first_half_over_0_5");
+    }
+    const htHome = safeScore(score.halfTime.home, "halfTimeHomeScore");
+    const htAway = safeScore(score.halfTime.away, "halfTimeAwayScore");
+    return htHome + htAway >= 1 ? "won" : "lost";
+  }
+  throw new TypeError("Unsupported Pregame market");
+}
+
+function createPregameStore({ pool, clock = () => new Date() } = {}) {
+  if (!pool || typeof pool.query !== "function") throw new TypeError("A PostgreSQL-compatible pool is required");
+  let schemaPromise;
+
+  async function ensureSchema() {
+    if (!schemaPromise) {
+      schemaPromise = (async () => {
+        await pool.query(`
+          CREATE TABLE IF NOT EXISTS pregame_proposals (
+            id BIGSERIAL PRIMARY KEY,
+            proposal_key TEXT NOT NULL UNIQUE,
+            fixture_id TEXT NOT NULL,
+            league_code TEXT NOT NULL,
+            kickoff_at TIMESTAMPTZ NOT NULL,
+            home_team TEXT NOT NULL,
+            away_team TEXT NOT NULL,
+            market TEXT NOT NULL CHECK (market IN ('over_1_5','over_2_5','first_half_over_0_5','btts_yes')),
+            model_version TEXT NOT NULL,
+            source TEXT NOT NULL,
+            source_fetched_at TIMESTAMPTZ,
+            evidence JSONB NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (fixture_id, market, model_version)
+          )
+        `);
+        await pool.query(`
+          CREATE INDEX IF NOT EXISTS pregame_proposals_kickoff_idx
+          ON pregame_proposals(kickoff_at DESC)
+        `);
+        await pool.query(`
+          CREATE TABLE IF NOT EXISTS pregame_settlements (
+            id BIGSERIAL PRIMARY KEY,
+            proposal_id BIGINT NOT NULL UNIQUE REFERENCES pregame_proposals(id),
+            outcome TEXT NOT NULL CHECK (outcome IN ('won','lost')),
+            final_home_score INTEGER NOT NULL CHECK (final_home_score >= 0),
+            final_away_score INTEGER NOT NULL CHECK (final_away_score >= 0),
+            half_time_home_score INTEGER,
+            half_time_away_score INTEGER,
+            result_source TEXT NOT NULL,
+            result_fixture_id TEXT NOT NULL,
+            settled_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            evidence JSONB NOT NULL DEFAULT '{}'::jsonb
+          )
+        `);
+        await pool.query(`
+          CREATE INDEX IF NOT EXISTS pregame_settlements_settled_idx
+          ON pregame_settlements(settled_at DESC)
+        `);
+        return true;
+      })().catch(error => {
+        schemaPromise = null;
+        throw error;
+      });
+    }
+    return schemaPromise;
+  }
+
+  async function saveProposal(input) {
+    await ensureSchema();
+    const fixtureId = requiredString(input?.fixtureId, "fixtureId");
+    const market = requiredString(input?.market, "market");
+    if (!MARKETS.has(market)) throw new TypeError("Unsupported Pregame market");
+    const modelVersion = requiredString(input?.modelVersion, "modelVersion");
+    const source = requiredString(input?.source, "source");
+    if (!VERIFIED_SOURCES.has(source)) throw new TypeError("Unverified proposal source");
+    const kickoff = new Date(input.kickoffAt);
+    if (!Number.isFinite(kickoff.getTime())) throw new TypeError("A valid kickoffAt is required");
+    const proposalKey = makeProposalKey({ fixtureId, market, modelVersion });
+    const values = [
+      proposalKey, fixtureId, requiredString(input.leagueCode, "leagueCode"),
+      kickoff.toISOString(), requiredString(input.homeTeam, "homeTeam"),
+      requiredString(input.awayTeam, "awayTeam"), market, modelVersion, source,
+      input.sourceFetchedAt ? new Date(input.sourceFetchedAt).toISOString() : null,
+      JSON.stringify(input.evidence ?? {})
+    ];
+    const inserted = await pool.query(
+      `INSERT INTO pregame_proposals
+       (proposal_key,fixture_id,league_code,kickoff_at,home_team,away_team,market,model_version,source,source_fetched_at,evidence)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)
+       ON CONFLICT (proposal_key) DO NOTHING
+       RETURNING id, proposal_key, fixture_id, market, model_version, created_at`,
+      values
+    );
+    if (inserted.rows?.[0]) return { created: true, proposal: inserted.rows[0] };
+    const existing = await pool.query(
+      "SELECT id, proposal_key, fixture_id, market, model_version, created_at FROM pregame_proposals WHERE proposal_key=$1",
+      [proposalKey]
+    );
+    if (!existing.rows?.[0]) throw new Error("Proposal insert conflicted but existing record was not found");
+    return { created: false, proposal: existing.rows[0] };
+  }
+
+  async function settleProposal({ proposalId, fixtureId, state, finalScore, source, evidence = {} } = {}) {
+    await ensureSchema();
+    const id = Number(proposalId);
+    if (!Number.isSafeInteger(id) || id < 1) throw new TypeError("A valid proposalId is required");
+    if (!FINAL_STATES.has(String(state || "").toLowerCase())) {
+      throw new TypeError("Only verified final fixture states can be settled");
+    }
+    const resultSource = requiredString(source, "source");
+    if (!VERIFIED_SOURCES.has(resultSource)) throw new TypeError("Unverified settlement source");
+    const resultFixtureId = requiredString(fixtureId, "fixtureId");
+    const proposalResult = await pool.query(
+      "SELECT id, fixture_id, market FROM pregame_proposals WHERE id=$1",
+      [id]
+    );
+    const proposal = proposalResult.rows?.[0];
+    if (!proposal) throw new Error("Pregame proposal not found");
+    if (String(proposal.fixture_id) !== resultFixtureId) throw new Error("Settlement fixture does not match proposal");
+    const home = safeScore(finalScore?.home, "homeScore");
+    const away = safeScore(finalScore?.away, "awayScore");
+    const outcome = evaluateMarket(proposal.market, {
+      home, away,
+      halfTime: finalScore?.halfTime
+    });
+    const htHome = finalScore?.halfTime?.home == null ? null : safeScore(finalScore.halfTime.home, "halfTimeHomeScore");
+    const htAway = finalScore?.halfTime?.away == null ? null : safeScore(finalScore.halfTime.away, "halfTimeAwayScore");
+    const inserted = await pool.query(
+      `INSERT INTO pregame_settlements
+       (proposal_id,outcome,final_home_score,final_away_score,half_time_home_score,half_time_away_score,result_source,result_fixture_id,evidence)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)
+       ON CONFLICT (proposal_id) DO NOTHING
+       RETURNING id, proposal_id, outcome, settled_at`,
+      [id, outcome, home, away, htHome, htAway, resultSource, resultFixtureId, JSON.stringify(evidence)]
+    );
+    if (inserted.rows?.[0]) return { created: true, settlement: inserted.rows[0] };
+    const existing = await pool.query(
+      "SELECT id, proposal_id, outcome, settled_at FROM pregame_settlements WHERE proposal_id=$1",
+      [id]
+    );
+    return { created: false, settlement: existing.rows?.[0] ?? null };
+  }
+
+  async function getHistory({ from, to, leagueCode, market } = {}) {
+    await ensureSchema();
+    const clauses = [];
+    const values = [];
+    if (from) { values.push(new Date(from).toISOString()); clauses.push("s.settled_at >= $" + values.length); }
+    if (to) { values.push(new Date(to).toISOString()); clauses.push("s.settled_at < $" + values.length); }
+    if (leagueCode) { values.push(String(leagueCode)); clauses.push("p.league_code = $" + values.length); }
+    if (market) {
+      if (!MARKETS.has(market)) throw new TypeError("Unsupported Pregame market");
+      values.push(market); clauses.push("p.market = $" + values.length);
+    }
+    const where = clauses.length ? "WHERE " + clauses.join(" AND ") : "";
+    const result = await pool.query(
+      `SELECT p.market, p.league_code, COUNT(*)::int AS settled,
+              COUNT(*) FILTER (WHERE s.outcome='won')::int AS won,
+              COUNT(*) FILTER (WHERE s.outcome='lost')::int AS lost,
+              ROUND(100.0 * COUNT(*) FILTER (WHERE s.outcome='won') / NULLIF(COUNT(*),0), 2) AS hit_rate
+       FROM pregame_settlements s
+       JOIN pregame_proposals p ON p.id=s.proposal_id
+       ${where}
+       GROUP BY p.market, p.league_code
+       ORDER BY p.market, p.league_code`,
+      values
+    );
+    return result.rows ?? [];
+  }
+
+  return { ensureSchema, saveProposal, settleProposal, getHistory };
+}
+
+module.exports = { createPregameStore, makeProposalKey, evaluateMarket, MARKETS };
