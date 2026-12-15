@@ -69,6 +69,55 @@ function venueStats(history, teamName, venue) {
   };
 }
 
+function buildTrendContext(history, home, away) {
+  const teamRows = (team, venue) => history.filter(match => {
+    const name = venue === "home" ? match.home?.name : match.away?.name;
+    return normalizeTeam(name) === normalizeTeam(team);
+  }).sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+  const summarize = (team, venue) => {
+    const rows = teamRows(team, venue);
+    const recent = rows.slice(-6);
+    const count = (items, predicate) => items.filter(predicate).length;
+    const outcome = match => {
+      const gf = validScore(venue === "home" ? match.home.score : match.away.score);
+      const ga = validScore(venue === "home" ? match.away.score : match.home.score);
+      return { gf, ga, win: gf > ga, draw: gf === ga, loss: gf < ga };
+    };
+    const stats = items => ({
+      sample: items.length,
+      wins: count(items, m => outcome(m).win),
+      draws: count(items, m => outcome(m).draw),
+      losses: count(items, m => outcome(m).loss),
+      cleanSheets: count(items, m => outcome(m).ga === 0),
+      failedToScore: count(items, m => outcome(m).gf === 0),
+      scoredTwoPlus: count(items, m => outcome(m).gf >= 2),
+      concededTwoPlus: count(items, m => outcome(m).ga >= 2),
+      over15: count(items, m => validScore(m.home.score) + validScore(m.away.score) >= 2),
+      over25: count(items, m => validScore(m.home.score) + validScore(m.away.score) >= 3),
+      btts: count(items, m => validScore(m.home.score) > 0 && validScore(m.away.score) > 0)
+    });
+    return { venue, season: stats(rows), lastSix: stats(recent) };
+  };
+  const h2h = history.filter(match =>
+    (normalizeTeam(match.home?.name) === normalizeTeam(home) && normalizeTeam(match.away?.name) === normalizeTeam(away)) ||
+    (normalizeTeam(match.home?.name) === normalizeTeam(away) && normalizeTeam(match.away?.name) === normalizeTeam(home))
+  ).sort((a, b) => Date.parse(a.date) - Date.parse(b.date)).slice(-6);
+  return {
+    home: summarize(home, "home"),
+    away: summarize(away, "away"),
+    headToHead: {
+      sample: h2h.length,
+      over15: h2h.filter(m => validScore(m.home.score) + validScore(m.away.score) >= 2).length,
+      over25: h2h.filter(m => validScore(m.home.score) + validScore(m.away.score) >= 3).length,
+      btts: h2h.filter(m => validScore(m.home.score) > 0 && validScore(m.away.score) > 0).length,
+      homeWins: h2h.filter(m => normalizeTeam(m.home?.name) === normalizeTeam(home)
+        ? validScore(m.home.score) > validScore(m.away.score)
+        : validScore(m.away.score) > validScore(m.home.score)).length
+    },
+    firstHalf: { available: false, reason: "verified_half_time_scores_not_in_competition_history" }
+  };
+}
+
 function evaluateFixture({ home, away, kickoffAt, history = [], historyMeta = {}, now = Date.now() } = {}) {
   const noPick = (reason, extra = {}) => ({ status: "no_pick", reason, primaryMarketId: null, candidates: [], ...extra });
   if (!String(home || "").trim() || !String(away || "").trim() || !Number.isFinite(Date.parse(kickoffAt || ""))) {
@@ -86,8 +135,9 @@ function evaluateFixture({ home, away, kickoffAt, history = [], historyMeta = {}
   const usable = filterHistoryAsOf(history, kickoffAt);
   const homeStats = venueStats(usable, home, "home");
   const awayStats = venueStats(usable, away, "away");
+  const trends = buildTrendContext(usable, home, away);
   if (homeStats.sample < MIN_SAMPLE || awayStats.sample < MIN_SAMPLE) {
-    return noPick("insufficient_venue_sample", { homeStats, awayStats, historyMatches: usable.length });
+    return noPick("insufficient_venue_sample", { homeStats, awayStats, trends, historyMatches: usable.length });
   }
 
   const candidates = [];
@@ -116,11 +166,12 @@ function evaluateFixture({ home, away, kickoffAt, history = [], historyMeta = {}
     candidates,
     homeStats,
     awayStats,
+    trends,
     historyMatches: usable.length,
     policy: { minSamplePerVenue: MIN_SAMPLE, minObservedRate: MIN_SUPPORT, maxHistoryAgeMs: MAX_HISTORY_AGE_MS }
   };
 }
 
-const api = { ALLOWED_MARKETS, MIN_SAMPLE, MIN_SUPPORT, filterHistoryAsOf, venueStats, evaluateFixture };
+const api = { ALLOWED_MARKETS, MIN_SAMPLE, MIN_SUPPORT, filterHistoryAsOf, venueStats, buildTrendContext, evaluateFixture };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 if (typeof window !== "undefined") window.GoalMatrixPregame = api;
