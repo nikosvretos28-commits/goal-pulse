@@ -15,6 +15,7 @@ h1{font-size:clamp(28px,5vw,42px);letter-spacing:-.04em;margin:34px 0 8px}p{colo
 .cards{display:grid;gap:16px;margin-top:20px}.fixture{border:1px solid var(--line);background:#091d2a;border-radius:16px;padding:20px}.fixture-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}.fixture h3{margin:0 0 4px;font-size:17px}.meta{font-size:11px;color:var(--muted)}.tag{font-size:10px;color:var(--cyan);border:1px solid #24516a;padding:5px 9px;border-radius:99px;white-space:nowrap}
 .evidence{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}.market{border:1px solid #1d3c42;background:#0d2432;border-radius:12px;padding:13px}.market b{display:block;color:var(--green);font-size:13px}.market span{display:block;font-size:12px;color:#d4e4ec;margin-top:5px}.market small{display:block;color:var(--muted);font-size:10px;margin-top:5px}
 .foot{border-top:1px solid #1b3a48;margin-top:16px;padding-top:12px;color:var(--muted);font-size:11px}
+.trend-context{margin-top:12px;border:1px solid #1d3c42;background:#0b202b;border-radius:12px;padding:13px;font-size:11px;color:var(--muted)}.trend-context b{color:var(--cyan)}
 footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
 @media(max-width:600px){main{padding:24px 15px 48px}.panel{padding:19px}.evidence{grid-template-columns:1fr}.fixture{padding:15px}.actions{gap:9px}}
 </style></head><body><main>
@@ -119,8 +120,13 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    market('Over 0.5 · 1ο ημίχρονο','Μη διαθέσιμο','Δεν υπάρχουν επαληθευμένα δεδομένα ημιχρόνου'),
    market('Goal-Goal',fmt(hs.btts)+' / '+fmt(as.btts),'Ιστορική συχνότητα BTTS · εντός / εκτός έδρας')
   ].join('');
+  const trends=decision.trends||null;
+  const trendLine=(label,row)=>label+': W/D/L '+row.wins+'/'+row.draws+'/'+row.losses+' · CS '+row.cleanSheets+'/'+row.sample+' · FTS '+row.failedToScore+'/'+row.sample+' · 2+ scored '+row.scoredTwoPlus+'/'+row.sample+' · O2.5 '+row.over25+'/'+row.sample+' · BTTS '+row.btts+'/'+row.sample;
+  const trendHtml=trends
+   ? '<div class="trend-context"><b>TOP TRENDS CONTEXT · ΕΝΔΕΙΞΕΙΣ ΑΠΟ ΤΟ ΙΔΙΟ ΙΣΤΟΡΙΚΟ</b><div style="margin-top:7px">'+esc(trendLine('Home last 6 at home',trends.home.lastSix))+'</div><div style="margin-top:5px">'+esc(trendLine('Away last 6 away',trends.away.lastSix))+'</div><div style="margin-top:5px">H2H τελευταίοι '+trends.headToHead.sample+': O1.5 '+trends.headToHead.over15+'/'+trends.headToHead.sample+' · O2.5 '+trends.headToHead.over25+'/'+trends.headToHead.sample+' · BTTS '+trends.headToHead.btts+'/'+trends.headToHead.sample+'</div><div style="margin-top:5px">Τα trends είναι περιγραφικό πλαίσιο από τα ίδια αποτελέσματα, όχι πρόσθετα ανεξάρτητα δείγματα. HT: μη διαθέσιμο.</div></div>'
+   : '';
   const quality=meta.partial?'ΜΕΡΙΚΟ':meta.stale?'ΠΑΛΑΙΟ':'ΕΛΕΓΧΟΣ ΠΟΙΟΤΗΤΑΣ';
-  return '<article class="fixture"><div class="fixture-top"><div><h3>'+esc(match.home)+' — '+esc(match.away)+'</h3><div class="meta">'+esc(match.league)+' · '+esc(dateLabel(match.kickoff))+' · '+esc(match.code)+'</div></div><span class="tag">'+(candidate?'PREGAME PICK':quality)+'</span></div><div class="meta" style="margin-top:12px">Επαληθευμένα αποτελέσματα πριν από τη σέντρα: <b>'+Number(decision.historyMatches||0)+'</b> · Πηγή: '+esc(meta.source||'μη διαθέσιμη')+'</div>'+proposal+'<div class="evidence">'+lines+'</div><div class="foot">Η συχνότητα είναι ιστορική παρατήρηση, όχι πιθανότητα νίκης ή εγγύηση. Μοντέλο/αποδόσεις δεν έχουν βαθμονομηθεί ή συνδεθεί. Η επιλογή δεν αποθηκεύεται ακόμη στο ιστορικό settlement.</div></article>';
+  return '<article class="fixture"><div class="fixture-top"><div><h3>'+esc(match.home)+' — '+esc(match.away)+'</h3><div class="meta">'+esc(match.league)+' · '+esc(dateLabel(match.kickoff))+' · '+esc(match.code)+'</div></div><span class="tag">'+(candidate?'PREGAME PICK':quality)+'</span></div><div class="meta" style="margin-top:12px">Επαληθευμένα αποτελέσματα πριν από τη σέντρα: <b>'+Number(decision.historyMatches||0)+'</b> · Πηγή: '+esc(meta.source||'μη διαθέσιμη')+'</div>'+proposal+'<div class="evidence">'+lines+'</div>'+trendHtml+'<div class="foot">Η συχνότητα είναι ιστορική παρατήρηση, όχι πιθανότητα νίκης ή εγγύηση. Μοντέλο/αποδόσεις δεν έχουν βαθμονομηθεί ή συνδεθεί. Η επιλογή δεν αποθηκεύεται ακόμη στο ιστορικό settlement.</div></article>';
  }
  async function load(){
   const selected=dateInput.value;if(!selected){status.textContent='Επίλεξε ημερομηνία.';return}
