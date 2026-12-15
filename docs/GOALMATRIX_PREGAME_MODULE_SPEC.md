@@ -408,3 +408,126 @@ Before user-visible activation, run the module in shadow mode with no pushes and
 - proof that Pregame failures did not change live scanner timings, provider request budgets, or alert histories.
 
 A shadow run is an evaluation stage, not permission to activate the feature. Explicit approval remains required.
+
+## 21. Implementation work packages and dependency order
+
+This section turns the design into reviewable, independently testable work packages. It does not authorize implementation by itself.
+
+### WP0 — Baseline and protection tests
+- Record the current main commit and current Top Trends outputs for a fixed set of representative fixtures.
+- Add characterization tests around existing shared score-distribution primitives without changing their behavior.
+- Add explicit regression assertions for existing live alert thresholds, provider budgets, scanner scheduling, and settlement paths where practical.
+- Acceptance: existing tests pass; baseline behavior is documented; no live-facing output changes.
+
+### WP1 — Product-neutral domain package
+- Add the closed market registry, versioned contracts, validation, pure probability derivation helpers, selector result types, and settlement predicates.
+- Keep the package free of I/O, provider SDKs, database clients, environment variables, and product UI imports.
+- Reject unknown market IDs at runtime and in TypeScript types.
+- Acceptance: domain tests run in isolation without importing GoalMatrix server/browser modules.
+
+### WP2 — GoalMatrix read-only adapter
+- Translate existing competition history and season profiles into the domain contracts.
+- Preserve source, fetched-at, partial/stale state, per-team sample counts, and explicit null reasons.
+- Enforce asOf strictly before kickoff for every historical feature; fail closed when fixture identity or timestamps are ambiguous.
+- Do not add a new provider or increase any existing provider request budget.
+- Acceptance: adapter is read-only and produces reproducible feature snapshots; missing first-half data remains unavailable.
+
+### WP3 — Evaluation and policy configuration
+- Evaluate each allowed market independently and return explicit rejection reasons.
+- Keep numeric sample minimums, freshness windows, probability gates, and tie-break priorities in a versioned policy object.
+- Initially ship no active qualification policy: all thresholds remain unset until the backtest decision record is approved.
+- Acceptance: no pick can be emitted from an unset/unapproved policy; no daily quota or forced selection exists.
+
+### WP4 — Isolated persistence and settlement
+- Add dedicated Pregame-only storage after schema review; do not reuse existing alert tables.
+- Enforce immutable pre-kickoff snapshots, unique evaluation keys, append-only settlement events, and idempotent settlement.
+- Require verified half-time scores for first-half settlement; preserve pending/void/under-review states for unresolved or corrected results.
+- Acceptance: integration tests prove no writes to AI/VIP/Matrix/Cloud/HI/Power Ranking histories.
+
+### WP5 — UI and history
+- Add a dedicated Pregame view and match-detail panel using domain output only.
+- Display one primary pick at most, distinct probability/odds/calibration fields, positive and negative signals, source freshness, samples, and no-pick reasons.
+- Never show unsupported fields as zero or as confident-looking placeholders.
+- Acceptance: every displayed value traces to a stored snapshot and provenance record; no nonfunctional controls.
+
+### WP6 — Backtest, shadow mode, and release decision
+- Run market-specific chronological backtests and an untouched holdout as described in section 20.
+- Shadow-run with no pushes and no live-system side effects; publish coverage, calibration, no-pick rate, data quality, and correction audit.
+- Obtain explicit approval for the numeric policy, visible activation, and deployment as separate decisions.
+- Acceptance: documented go/no-go review; failing or disabling Pregame cannot degrade live service.
+
+### WP7 — VANTIQ portability
+- Inspect VANTIQ's actual repository, runtime, data model, and deployment boundaries before writing its adapter.
+- Reuse the product-neutral domain package and contracts; implement a VANTIQ-specific adapter and UI without importing GoalMatrix secrets, provider credentials, or live-alert behavior.
+- Acceptance: the same domain test suite passes independently in the VANTIQ environment.
+
+## 22. Proposed domain API signatures
+
+The following TypeScript-like signatures describe the intended boundary; names may be adjusted to repository conventions during implementation, but the behavioral guarantees are normative.
+
+~~~ts
+type PregameMarketId =
+  | "full_time_over_1_5"
+  | "full_time_over_2_5"
+  | "first_half_over_0_5"
+  | "both_teams_to_score";
+
+type QualityState =
+  | "usable" | "stale" | "partial" | "insufficient_sample"
+  | "missing" | "invalid" | "conflicting";
+
+interface PregameContext {
+  asOf: string;
+  kickoffAt: string;
+  policyVersion: string;
+  schemaVersion: number;
+}
+
+interface MarketEvaluation {
+  marketId: PregameMarketId;
+  eligible: boolean;
+  modelProbability: number | null;
+  probabilityStatus: "calibrated" | "uncalibrated" | "unavailable";
+  supportingSignals: EvidenceSignal[];
+  opposingSignals: EvidenceSignal[];
+  missingInputs: string[];
+  rejectionReasons: string[];
+}
+
+interface PregameDomain {
+  validateFixture(input: FixtureInput): ValidationResult;
+  filterHistoryAsOf(history: HistoryRecord[], context: PregameContext): HistoryRecord[];
+  buildPregameFeatures(input: FeatureInput): FeatureSet;
+  evaluateAllowedMarkets(features: FeatureSet, policy: ApprovedPolicy): MarketEvaluation[];
+  selectPrimaryMarket(evaluations: MarketEvaluation[], policy: ApprovedPolicy): PickDecision;
+  buildPredictionSnapshot(input: SnapshotInput): PredictionSnapshot;
+  settlePick(pick: PredictionSnapshot, result: VerifiedResult): SettlementDecision;
+}
+~~~
+
+All probability fields are nullable until valid inputs and the approved calibration policy permit a numeric output. A compile-time type is not a substitute for runtime validation of provider payloads.
+
+## 23. Operational isolation and rollback
+
+- Pregame scanner execution must have its own schedule, concurrency limits, error handling, storage namespace, and observability.
+- Pregame must not consume reserved live-provider request capacity or delay existing live scans. Prefer already-collected history; any additional collection requires separate budget approval.
+- The feature flag must default to off. Turning it off must stop Pregame evaluation/display without changing live alert flags or data.
+- Database migrations must be additive and confined to Pregame tables. Rollback must disable the feature and preserve audit records; do not drop user-visible history as an automatic rollback step.
+- No Pregame error may be caught and reclassified as a live-alert success, failure, or settlement event.
+- Logs must identify product, fixture key, evaluation ID, market ID, model/policy version, source quality, and rejection reason without exposing credentials.
+- Operational dashboards must distinguish scanner failures, source-data failures, evaluation rejections, persistence failures, and settlement delays.
+
+## 24. Explicit decisions still required before implementation
+
+The following are deliberately open and must not be silently selected by an implementer:
+1. Numeric minimum sample sizes and freshness windows per feature/market.
+2. Calibration acceptance criteria and minimum holdout sample sizes per market.
+3. Whether bookmaker odds are included in the first release and, if yes, an approved source and cost.
+4. Deterministic market ranking/tie-break policy when multiple markets qualify.
+5. Competition-specific settlement edge cases and the authoritative result source.
+6. Initial supported competition scope and whether cup/continental competitions remain excluded.
+7. User-facing probability wording when calibration is insufficient.
+8. The exact GoalMatrix feature flag name and UI placement.
+9. VANTIQ repository and its adapter/storage architecture.
+
+Until these decisions are approved, the safe implementation state is read-only/shadow evaluation with no user-facing picks, no pushes, and no production activation.
