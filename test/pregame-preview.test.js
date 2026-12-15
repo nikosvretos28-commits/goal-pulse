@@ -1,0 +1,43 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+test("Pregame preview embeds a valid browser script and uses the real read-only APIs", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "preview", "pregame", "index.html"), "utf8");
+  const scriptStart = html.indexOf("<script>");
+  const scriptEnd = html.indexOf("</script>", scriptStart + 8);
+  assert.ok(scriptStart >= 0 && scriptEnd > scriptStart, "expected one embedded browser script");
+  const source = html.slice(scriptStart + 8, scriptEnd);
+  assert.doesNotThrow(() => new Function(source), "embedded browser script must parse");
+  for (const value of [
+    "https://goalmatrix-live.onrender.com",
+    "/api/scoreboard?date=",
+    "/api/competition-history?league=",
+    "Over 1.5",
+    "Over 2.5",
+    "Over 0.5 · 1ο ημίχρονο",
+    "Goal-Goal",
+    "PREGAME PICK",
+    "υποψήφιες προτάσεις Pregame",
+    "./pregame-domain.js"
+  ]) assert.ok(html.includes(value), "missing preview contract: " + value);
+
+  const domain = require("../preview/pregame/pregame-domain");
+  assert.equal(typeof domain.evaluateFixture, "function", "preview must load the tested qualification engine");
+  assert.ok(html.includes("./pregame-domain.js"), "preview must load the shared qualification engine");
+
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  const allowlistStart = server.indexOf("const ALLOWED_ORIGINS = new Set([");
+  const allowlistEnd = server.indexOf("]);", allowlistStart);
+  assert.ok(allowlistStart >= 0 && allowlistEnd > allowlistStart, "expected the trusted origin allowlist");
+  const allowlist = server.slice(allowlistStart, allowlistEnd);
+  assert.ok(!allowlist.includes("goalmatrix-pregame-preview.onrender.com"),
+    "Pregame preview must not be trusted for arbitrary POST/admin requests");
+  assert.ok(server.includes('const isPregamePreviewRead = origin === "https://goalmatrix-pregame-preview.onrender.com"'),
+    "expected a dedicated Pregame preview CORS exception");
+  assert.ok(server.includes('["GET", "OPTIONS"].includes(req.method)'));
+  assert.ok(server.includes('["/api/scoreboard", "/api/competition-history"].includes(requestUrl.pathname)'),
+    "Pregame preview must be limited to read-only scoreboard/history CORS");
+});
