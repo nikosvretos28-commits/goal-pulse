@@ -178,3 +178,15 @@ test("normalizes the observed Al-Tai / Al Taee spelling and KSA suffix variants"
     homeName: "Al-Tai", awayName: "Al Najma(KSA)"
   }), [rows[0]]);
 });
+
+
+test("resolves the CHN country code against China-named PitchAPI catalogue rows", () => {
+  const leagues = [
+    { id: "l_china", name: "National Youth Women's Football Games", country: "China" },
+    { id: "l_japan", name: "National Youth Women's Football Games", country: "Japan" }
+  ];
+  assert.deepEqual(findPitchApiLeagueCandidates(leagues, {
+    name: "National Youth Women's Football Games",
+    country: "CHN"
+  }), [leagues[0]]);
+});
