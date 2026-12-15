@@ -1,0 +1,83 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { evaluateFixture, filterHistoryAsOf, MIN_SAMPLE, MIN_SUPPORT } = require("../preview/pregame/pregame-domain");
+
+function historyFor({ homeRate = 0.8, awayRate = 0.8, homeGoals = 2, awayGoals = 2, count = 10 } = {}) {
+  const rows = [];
+  for (let i = 0; i < count; i++) {
+    const homeOver = i < Math.round(count * homeRate);
+    const awayOver = i < Math.round(count * awayRate);
+    rows.push({
+      id: "h" + i, state: "post", date: new Date(Date.UTC(2026, 0, i + 1)).toISOString(),
+      home: { name: "Home FC", score: homeOver ? homeGoals : 1 },
+      away: { name: "Other " + i, score: homeOver ? 1 : 0 }
+    });
+    rows.push({
+      id: "a" + i, state: "post", date: new Date(Date.UTC(2026, 1, i + 1)).toISOString(),
+      home: { name: "Other Away " + i, score: awayOver ? 1 : 0 },
+      away: { name: "Away FC", score: awayOver ? awayGoals : 1 }
+    });
+  }
+  return rows;
+}
+const meta = { source: "ESPN public scoreboard", fetchedAt: "2026-12-15T05:00:00.000Z", partial: false, stale: false };
+const kickoffAt = "2026-12-15T18:00:00.000Z";
+const now = Date.parse("2026-12-15T06:00:00.000Z");
+
+test("Pregame policy requires eight verified home and away venue matches", () => {
+  assert.equal(MIN_SAMPLE, 8);
+  const result = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt, history: historyFor({ count: 7 }), historyMeta: meta, now });
+  assert.equal(result.status, "no_pick");
+  assert.equal(result.reason, "insufficient_venue_sample");
+});
+
+test("Pregame Over 1.5 requires at least 70% in both independent venue samples", () => {
+  assert.equal(MIN_SUPPORT, 0.70);
+  const result = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt, history: historyFor({ homeRate: 0.8, awayRate: 0.8 }), historyMeta: meta, now });
+  assert.equal(result.primaryMarketId, "full_time_over_1_5");
+  assert.equal(result.homeStats.sample, 10);
+  assert.equal(result.awayStats.sample, 10);
+});
+
+test("Pregame rejects a market if either venue sample is below 70%", () => {
+  const result = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt, history: historyFor({ homeRate: 0.9, awayRate: 0.6 }), historyMeta: meta, now });
+  assert.equal(result.status, "no_pick");
+});
+
+test("Pregame BTTS requires both teams to score and concede in their own venue samples", () => {
+  const rows = [];
+  for (let i = 0; i < 10; i++) {
+    rows.push({ id: "h" + i, state: "post", date: new Date(Date.UTC(2026, 0, i + 1)).toISOString(),
+      home: { name: "Home FC", score: 2 }, away: { name: "Opponent " + i, score: 1 } });
+    rows.push({ id: "a" + i, state: "post", date: new Date(Date.UTC(2026, 1, i + 1)).toISOString(),
+      home: { name: "Opponent Away " + i, score: 1 }, away: { name: "Away FC", score: 2 } });
+  }
+  const result = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt, history: rows, historyMeta: meta, now });
+  assert.equal(result.primaryMarketId, "both_teams_to_score");
+  assert.equal(result.primary.evidence.length, 4);
+});
+
+test("Pregame excludes partial, stale, expired, and unverified history", () => {
+  const history = historyFor();
+  for (const change of [{ partial: true }, { stale: true }, { source: "unknown" }, { fetchedAt: "2026-12-13T00:00:00.000Z" }]) {
+    const result = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt, history, historyMeta: { ...meta, ...change }, now });
+    assert.equal(result.status, "no_pick");
+  }
+});
+
+test("Pregame history is strictly pre-kickoff, finished, scored, and deduplicated", () => {
+  const rows = historyFor();
+  rows.push({ id: "after", state: "post", date: "2026-12-15T19:00:00.000Z", home: { name: "Home FC", score: 4 }, away: { name: "X", score: 4 } });
+  rows.push({ id: "live", state: "in", date: "2026-12-15T10:00:00.000Z", home: { name: "Home FC", score: 0 }, away: { name: "Y", score: 0 } });
+  rows.push({ id: "bad", state: "post", date: "2026-12-15T10:00:00.000Z", home: { name: "Home FC", score: null }, away: { name: "Z", score: 0 } });
+  rows.push({ ...rows[0] });
+  const result = filterHistoryAsOf(rows, kickoffAt);
+  assert.equal(result.some(row => row.id === "after" || row.id === "live" || row.id === "bad"), false);
+  assert.equal(result.filter(row => row.id === "h0").length, 1);
+});
+
+test("First-half Over 0.5 remains unavailable without verified first-half data", () => {
+  const result = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt, history: historyFor(), historyMeta: meta, now });
+  assert.equal(result.candidates.some(row => row.marketId === "first_half_over_0_5"), false);
+});
