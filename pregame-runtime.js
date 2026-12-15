@@ -1,6 +1,7 @@
 "use strict";
 
 const { evaluateFixture } = require("./preview/pregame/pregame-domain");
+const { canonicalFixtureIdentity } = require("./pregame-store");
 
 const MODEL_VERSION = "pregame-v1";
 const MARKET_MAP = Object.freeze({
@@ -51,7 +52,8 @@ function eventParts(feed, event) {
 
 function extractFixtures(scoreboard, now = Date.now()) {
   const output = [];
-  const seen = new Set();
+  const seenIds = new Set();
+  const seenFixtures = new Set();
   for (const feed of scoreboard?.feeds || []) {
     for (const event of feed.events || []) {
       const fixture = eventParts(feed, event);
@@ -59,8 +61,14 @@ function extractFixtures(scoreboard, now = Date.now()) {
       const kickoff = Date.parse(fixture.kickoffAt);
       if (!fixture.id || !fixture.leagueCode || !fixture.homeTeam || !fixture.awayTeam ||
           !Number.isFinite(kickoff) || fixture.state !== "pre" || kickoff <= now ||
-          seen.has(fixture.id)) continue;
-      seen.add(fixture.id);
+          seenIds.has(fixture.id)) continue;
+      const identity = canonicalFixtureIdentity({
+        fixtureId: fixture.id, homeTeam: fixture.homeTeam,
+        awayTeam: fixture.awayTeam, kickoffAt: fixture.kickoffAt
+      });
+      if (seenFixtures.has(identity)) continue;
+      seenIds.add(fixture.id);
+      seenFixtures.add(identity);
       output.push(fixture);
     }
   }
