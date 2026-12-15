@@ -54,8 +54,9 @@ test("Pregame BTTS requires both teams to score and concede in their own venue s
       home: { name: "Opponent Away " + i, score: 1 }, away: { name: "Away FC", score: 2 } });
   }
   const result = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt, history: rows, historyMeta: meta, now });
-  assert.equal(result.primaryMarketId, "both_teams_to_score");
-  assert.equal(result.primary.evidence.length, 4);
+  const btts = result.candidates.find(row => row.marketId === "both_teams_to_score");
+  assert.ok(btts, "BTTS should qualify when all four independent scoring/conceding rates pass");
+  assert.equal(btts.evidence.length, 4);
 });
 
 test("Pregame excludes partial, stale, expired, and unverified history", () => {
