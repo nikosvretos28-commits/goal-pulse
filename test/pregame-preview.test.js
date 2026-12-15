@@ -54,6 +54,10 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
   assert.ok(pregameUi.includes("GoalMatrixPregame.evaluateFixture"), "embedded panel must use the shared conservative evaluator");
   assert.ok(pregameUi.includes("historyMeta:entry.data.meta"), "embedded panel must pass verified source freshness metadata");
   assert.ok(!pregameUi.includes("evaluateAllowedMarkets") && !pregameUi.includes("selectPrimaryMarket"), "obsolete evaluator API must not be called");
+  assert.ok(pregameUi.includes(".slice(0,8)"), "embedded Pregame must cap each pass at eight competitions");
+  assert.ok(pregameUi.includes("for(let index=0;index<selectedCodes.length;index++)"), "embedded Pregame must process competitions incrementally");
+  assert.ok(pregameUi.includes("renderRows();"), "embedded Pregame must render results after each completed competition");
+  assert.ok(!pregameUi.includes("Promise.all(codes.map"), "embedded Pregame must not wait for every competition history request before rendering");
   assert.ok(mainPage.includes('id="pregameNavLink"'), "Pregame must be directly reachable from the primary product navigation");
   assert.ok(mainPage.includes('id="pregamePanelToggle"'), "Pregame must retain its section control");
   assert.ok(mainPage.indexOf('id="pregamePanel"') > mainPage.indexOf('id="topTrends"'), "Pregame panel must be a separate section after Top Trends, not nested inside it");
