@@ -83,6 +83,7 @@ function findPitchApiLeaguesByCountry(leagues, country) {
     switzerland:["che","sui","ch"], denmark:["dnk","den","dk"],
     norway:["nor"], sweden:["swe"], poland:["pol"], japan:["jpn"],
     "south korea":["kor"], "saudi arabia":["sau"], "south africa":["zaf","rsa"],
+    china:["chn","cn"], chn:["china","cn"], cn:["china","chn"],
     iran:["irn","ir"], iraq:["irq","iq"], jordan:["jor","jo"],
     "united arab emirates":["are","uae"], libya:["lby","lib"], syria:["syr","sy"],
     algeria:["dza","alg"], uganda:["uga","ug"], malta:["mlt","mt"],
