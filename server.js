@@ -22,6 +22,7 @@ const { createFairRequestScheduler } = require("./sportscore-request-scheduler")
 const { normalizeCrossFeedTeamName } = require("./cross-feed-team-name");
 const { findUniqueEspnLiveCandidate } = require("./espn-live-match");
 const { findPitchApiFixtureCandidates, normalizePitchApiTeamName, getPitchApiFixtureOrientation, findPitchApiLeagueCandidates, findPitchApiLeaguesByCountry } = require("./pitchapi-fixture-match");
+const { extractSportScoreCompetitionMetadata } = require("./sportscore-live-match");
 const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirstHalfEightSotMinute } = require("./ai-minute-window");
 const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth } = require("./competition-history");
 const { createCompetitionHistoryStore } = require("./competition-history-store");
@@ -7215,17 +7216,25 @@ const server = http.createServer(async (req, res) => {
                 const score = value => value == null || value === "" || !Number.isFinite(Number(value)) ? undefined : String(Number(value));
                 const homeScore = score(match.home_score ?? match.score_home ?? match.home?.score ?? match.home_team?.score ?? match.scores?.home);
                 const awayScore = score(match.away_score ?? match.score_away ?? match.away?.score ?? match.away_team?.score ?? match.scores?.away);
+                const sportScoreMetadata = extractSportScoreCompetitionMetadata(match);
                 const event = {
                   _goalMatrixSource: "SportScore", _goalMatrixObservedAt: Date.now(),
                   id: "sportscore:" + slug,
                   date: match.time_utc || match.time || match.date || new Date().toISOString(),
                   name: homeName + " vs " + awayName,
-                  leagueName: String(match.competition?.name || match.competition || match.league?.name || match.league_name || "Football"),
+                  leagueName: sportScoreMetadata.competitionName,
+                  country: sportScoreMetadata.countryName || undefined,
+                  countryName: sportScoreMetadata.countryName || undefined,
                   status,
-                  competitions: [{ status, competitors: [
-                    { homeAway: "home", team: { displayName: homeName }, score: homeScore },
-                    { homeAway: "away", team: { displayName: awayName }, score: awayScore }
-                  ] }]
+                  competitions: [{
+                    name: sportScoreMetadata.competitionName,
+                    ...(sportScoreMetadata.countryName ? { country: { name: sportScoreMetadata.countryName } } : {}),
+                    status,
+                    competitors: [
+                      { homeAway: "home", team: { displayName: homeName }, score: homeScore },
+                      { homeAway: "away", team: { displayName: awayName }, score: awayScore }
+                    ]
+                  }]
                 };
                 const pair = normalizeLiveTeam(homeName) + "||" + normalizeLiveTeam(awayName);
                 let replaced = false;
@@ -7238,6 +7247,17 @@ const server = http.createServer(async (req, res) => {
                   });
                   if (index >= 0) {
                     const existing = feed.events[index];
+                    // The dedicated SportScore live endpoint can omit competition country.
+                    // Preserve it from the original scoreboard row so PitchAPI can resolve
+                    // same-name competitions against the correct country catalogue.
+                    const preservedMetadata = extractSportScoreCompetitionMetadata(match, existing);
+                    event.leagueName = preservedMetadata.competitionName;
+                    event.country = preservedMetadata.countryName || undefined;
+                    event.countryName = preservedMetadata.countryName || undefined;
+                    event.competitions[0].name = preservedMetadata.competitionName;
+                    if (preservedMetadata.countryName) {
+                      event.competitions[0].country = { name: preservedMetadata.countryName };
+                    }
                     // Keep the ESPN event identity when the SportScore live fixture
                     // replaces its scoreboard row, so ESPN's independent boxscore
                     // can still be queried for missing live statistics.
