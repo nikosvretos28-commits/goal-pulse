@@ -8881,6 +8881,23 @@ const server = http.createServer(async (req, res) => {
           ambiguousMatches: matches.filter(match => matchGoalApiFixture(match, goalApiLiveCatalog.rows).ambiguous).length,
           statsCached: countGoalApiStatsCached(goalApiLiveStatsCache),
           candidate: candidate ? { home: candidate.match.home, away: candidate.match.away } : null,
+          // Bounded samples make zero-match cycles diagnosable without changing fixture matching.
+          liveMatchSample: matches.slice(0, 8).map(match => ({
+            home: match.home, away: match.away,
+            competition: match.competition || match.league || match.tournament ||
+              match.competitionName || match.competition_name || match.leagueName || match.league_name || null,
+            kickoff: match.kickoff || match.kickoffTime || match.kickoff_time ||
+              match.startTime || match.start_time || match.utcDate || match.date || null
+          })),
+          catalogueSample: goalApiLiveCatalog.rows.slice(0, 8).map(fixture => ({
+            id: fixture.id,
+            home: fixture.homeTeam?.name || fixture.home_team?.name || fixture.homeTeam || fixture.home || null,
+            away: fixture.awayTeam?.name || fixture.away_team?.name || fixture.awayTeam || fixture.away || null,
+            competition: fixture.competition?.name || fixture.competition || fixture.league?.name ||
+              fixture.league || fixture.tournament?.name || fixture.tournament || null,
+            kickoff: fixture.kickoff || fixture.kickoffTime || fixture.kickoff_time ||
+              fixture.startTime || fixture.start_time || fixture.utcDate || fixture.date || null
+          })),
           dailyLimit: GOAL_API_DAILY_REQUEST_LIMIT
         }));
       } else if (!goalApiKey) {
