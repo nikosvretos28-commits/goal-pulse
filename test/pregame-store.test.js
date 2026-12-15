@@ -116,6 +116,16 @@ test("settlement is immutable and duplicate attempts return the original result"
   assert.equal(second.settlement.outcome, "won");
 });
 
+test("pending settlement queue excludes legacy duplicate fixture aliases", async () => {
+  const pool = fakePool();
+  const store = createPregameStore({ pool });
+  await store.listPendingProposals({ limit: 50 });
+  const query = pool.calls.find(call => call.sql.includes("FROM pregame_proposals p"));
+  assert.ok(query.sql.includes("earlier.id < p.id"));
+  assert.ok(query.sql.includes("earlier.kickoff_at = p.kickoff_at"));
+  assert.ok(query.sql.includes("earlier.market = p.market"));
+});
+
 test("history query only aggregates recorded settlements", async () => {
   const pool = fakePool();
   const store = createPregameStore({ pool });
