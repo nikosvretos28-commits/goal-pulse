@@ -82,3 +82,21 @@ test("First-half Over 0.5 remains unavailable without verified first-half data",
   const result = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt, history: historyFor(), historyMeta: meta, now });
   assert.equal(result.candidates.some(row => row.marketId === "first_half_over_0_5"), false);
 });
+
+test("Top Trends context exposes venue form, clean sheets, scoring droughts, 2+ goals, totals, BTTS and H2H", () => {
+  const { buildTrendContext } = require("../preview/pregame/pregame-domain");
+  const rows = [];
+  for (let i = 0; i < 6; i++) {
+    rows.push({ id: "home" + i, state: "post", date: new Date(Date.UTC(2026, 0, i + 1)).toISOString(),
+      home: { name: "Home FC", score: 2 }, away: { name: "Away FC", score: 1 } });
+    rows.push({ id: "away" + i, state: "post", date: new Date(Date.UTC(2026, 1, i + 1)).toISOString(),
+      home: { name: "Other " + i, score: 1 }, away: { name: "Away FC", score: 2 } });
+  }
+  const context = buildTrendContext(rows, "Home FC", "Away FC");
+  assert.equal(context.home.lastSix.wins, 6);
+  assert.equal(context.home.lastSix.scoredTwoPlus, 6);
+  assert.equal(context.away.lastSix.concededTwoPlus, 6);
+  assert.equal(context.headToHead.sample, 6);
+  assert.equal(context.headToHead.btts, 6);
+  assert.equal(context.firstHalf.available, false);
+});
