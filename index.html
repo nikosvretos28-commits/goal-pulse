@@ -3226,7 +3226,7 @@ header {
 </section>
 <button type="button" class="gp-section-button gp-power-button gp-power-between-live" data-gp-toggle="powerGames" id="powerGamesToggle">⚡ POWER GAMES <span class="gp-button-count" id="powerGamesCount">ΚΛΕΙΔΩΜΕΝΟ</span></button><div class="top-live live-match-centre" id="live"><div class="top-live-head"><strong>● Live Matches</strong><span class="subtle">Αγώνας και στατιστικά στην ίδια γραμμή</span></div><div id="liveRows"><div class="subtle" style="padding:12px">Φόρτωση πραγματικών αποτελεσμάτων…</div></div></div>
 </section>
-<nav class="product-nav" aria-label="Μενού LIVE αγώνων"><a class="selected" href="#matches" data-menu-filter="live">🔴 LIVE ΤΩΡΑ</a><a href="#matches" data-menu-filter="all">⚽ Όλοι οι αγώνες</a><a href="#matches" data-menu-filter="upcoming">📅 Πρόγραμμα</a><a href="#matches" data-menu-filter="finished">✓ Αποτελέσματα</a><a href="#leagues">🏆 Πρωταθλήματα</a><a href="#matches" data-menu-filter="favorites">★ Αγαπημένα</a><a href="#insights">📊 Στατιστικά</a><a href="#gpSectionButtons">⚡ AI Alerts</a><a href="#gpSectionButtons">◆ VIP Alerts</a><a href="#gpSectionButtons">↗ Trends</a><a href="#gpSectionButtons">★ Top Trends</a><a href="#savedScanner">☷ Προσωπικά φίλτρα</a><a href="#gpSectionButtons">◷ Ιστορικό</a></nav>
+<nav class="product-nav" aria-label="Μενού LIVE αγώνων"><a class="selected" href="#matches" data-menu-filter="live">🔴 LIVE ΤΩΡΑ</a><a href="#matches" data-menu-filter="all">⚽ Όλοι οι αγώνες</a><a href="#matches" data-menu-filter="upcoming">📅 Πρόγραμμα</a><a href="#matches" data-menu-filter="finished">✓ Αποτελέσματα</a><a href="#leagues">🏆 Πρωταθλήματα</a><a href="#matches" data-menu-filter="favorites">★ Αγαπημένα</a><a href="#insights">📊 Στατιστικά</a><a href="#gpSectionButtons">⚡ AI Alerts</a><a href="#gpSectionButtons">◆ VIP Alerts</a><a href="#gpSectionButtons">↗ Trends</a><a href="#gpSectionButtons">★ Top Trends</a><a href="#pregamePanel" id="pregameNavLink">🎯 Pregame</a><a href="#savedScanner">☷ Προσωπικά φίλτρα</a><a href="#gpSectionButtons">◷ Ιστορικό</a></nav>
 
 <div class="filters" id="matches">
 <div class="date-controls" aria-label="Επιλογή ημερομηνίας αγώνων"><button class="mini-btn date-step" id="prevDate" type="button" aria-label="Προηγούμενη ημέρα">‹</button><label class="date-label" for="matchDate">Ημερομηνία <input id="matchDate" type="date" aria-label="Ημερομηνία αγώνων"></label><button class="mini-btn date-step" id="nextDate" type="button" aria-label="Επόμενη ημέρα">›</button><button class="mini-btn" id="todayDate" type="button">Σήμερα</button></div>
@@ -7671,7 +7671,8 @@ body{color:#63f5d0}
 <script src="/pregame-domain.js"></script>
 <script id="goalmatrix-pregame-ui">
 (() => {
- const button=document.getElementById('refreshPregameCandidates');
+ const navLink=document.getElementById('pregameNavLink'); navLink?.addEventListener('click',event=>{event.preventDefault();const panel=document.getElementById('pregamePanel');if(panel?.hidden)document.getElementById('pregamePanelToggle')?.click();else panel?.scrollIntoView({behavior:'smooth',block:'start'});});
+  const button=document.getElementById('refreshPregameCandidates');
  const list=document.getElementById('pregameCandidateList');
  const status=document.getElementById('pregameStatus');
  const count=document.getElementById('pregameCount');
