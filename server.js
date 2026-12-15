@@ -27,6 +27,8 @@ const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirst
 const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth } = require("./competition-history");
 const { createCompetitionHistoryStore } = require("./competition-history-store");
 const { buildPreMatchMatchupContext, seasonBoundsForLeague, seasonEventFilterForLeague, scorePreMatchMatchupContext } = require("./pre-match-intelligence");
+const { createPregameStore } = require("./pregame-store");
+const { createPregameRuntime } = require("./pregame-runtime");
 const { calculatePowerRankingScore, calculateAutonomousPowerRankingScore, confirmAutonomousPowerRankingObservation, isPowerRankingMinuteEligible, shouldEmitAutonomousPowerRankingAlert } = require("./power-ranking-trigger");
 const { evaluatePressureHunter } = require("./pressure-hunter");
 const { evaluateGptGoalIntelligence } = require("./gpt-goal-intelligence");
@@ -1773,6 +1775,25 @@ const cloudAlertPool = poolConnectionString && Pool ? new Pool({
   connectionTimeoutMillis: 10000
 }) : null;
 const competitionHistoryStore = createCompetitionHistoryStore({ pool: analyticsPool });
+const pregameStore = analyticsPool ? createPregameStore({ pool: analyticsPool }) : null;
+const pregameRuntime = pregameStore ? createPregameRuntime({
+  store: pregameStore,
+  fetchScoreboard: async date => {
+    const response = await fetch("http://127.0.0.1:" + PORT + "/api/scoreboard?date=" + encodeURIComponent(date), { signal: AbortSignal.timeout(90000) });
+    if (!response.ok) throw new Error("Pregame scoreboard HTTP " + response.status);
+    return response.json();
+  },
+  fetchHistory: async (leagueCode, kickoffDate) => {
+    const year = Number(String(kickoffDate).slice(0, 4));
+    const month = Number(String(kickoffDate).slice(4, 6));
+    const calendarSeason = ["bra.1", "arg.1", "usa.1", "bra.copa_do_brazil", "arg.copa", "conmebol.libertadores", "conmebol.sudamericana"].includes(leagueCode);
+    const season = calendarSeason ? year : month >= 7 ? year : year - 1;
+    const endpoint = "http://127.0.0.1:" + PORT + "/api/competition-history?league=" + encodeURIComponent(leagueCode) + "&season=" + season;
+    const response = await fetch(endpoint, { signal: AbortSignal.timeout(90000) });
+    if (!response.ok) throw new Error("Pregame history HTTP " + response.status);
+    return response.json();
+  }
+}) : null;
 // Dedicated pool prevents shared analytics traffic from starving HI Activity history.
 const highActivityHistoryPool = poolConnectionString && Pool ? new Pool({
   connectionString: poolConnectionString,
@@ -2888,7 +2909,10 @@ const server = http.createServer(async (req, res) => {
     ["GET", "OPTIONS"].includes(req.method) &&
     ["/api/scoreboard", "/api/competition-history"].includes(requestUrl.pathname) &&
     (req.method !== "OPTIONS" || String(req.headers["access-control-request-method"] || "").toUpperCase() === "GET");
-  if (origin && (isAllowedOrigin(origin) || isPregamePreviewRead)) {
+  const isPregamePreviewWrite = origin === "https://goalmatrix-pregame-preview.onrender.com" &&
+    req.method === "POST" && ["/api/pregame/scan", "/api/pregame/history"].includes(requestUrl.pathname);
+  const isPregameAdminOrigin = req.headers.origin === "https://goalmatrix-pregame-preview.onrender.com";
+  if (origin && (isAllowedOrigin(origin) || isPregamePreviewRead || isPregamePreviewWrite)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
@@ -2898,8 +2922,57 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   if (req.method !== "GET" && req.method !== "POST") return send(res, 405, { error: "Method not allowed" });
 
+  if ((url.pathname === "/pregame" || url.pathname === "/pregame/") && req.method === "GET") {
+    return fs.readFile(path.join(ROOT, "preview", "pregame", "index.html"), (error, data) => {
+      if (error) return send(res, 404, "Pregame page not found", "text/plain; charset=utf-8");
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "X-Content-Type-Options": "nosniff" });
+      res.end(data);
+    });
+  }
+  if (url.pathname === "/pregame-domain.js" && req.method === "GET") {
+    return fs.readFile(path.join(ROOT, "preview", "pregame", "pregame-domain.js"), (error, data) => {
+      if (error) return send(res, 404, "Pregame engine not found", "text/plain; charset=utf-8");
+      res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "X-Content-Type-Options": "nosniff" });
+      res.end(data);
+    });
+  }
+
   if (url.pathname === "/api/public-config" && req.method === "GET") {
     return send(res, 200, { previewUnlock: GOALMATRIX_PREVIEW_UNLOCK });
+  }
+
+  if (url.pathname === "/api/pregame/scan" && req.method === "POST") {
+    if (!isAllowedRequestOrigin(req) && !isPregameAdminOrigin) return send(res, 403, { ok: false, error: "Origin not allowed" });
+    const auth = await authorizePrivateAdminRequest(req);
+    if (!auth.ok) return send(res, auth.status, { ok: false, error: auth.error });
+    if (!pregameRuntime || !pregameStore) return send(res, 503, { ok: false, error: "Pregame persistence database unavailable" });
+    const requestedDate = String(auth.body.date || "");
+    if (requestedDate && !/^\d{8}$/.test(requestedDate)) return send(res, 400, { ok: false, error: "Date must be YYYYMMDD" });
+    try {
+      const result = await pregameRuntime.run({ date: requestedDate || undefined });
+      const history = await pregameStore.listHistory({ limit: 100 });
+      const proposals = await pregameStore.listProposals({ limit: 100 });
+      const aggregates = await pregameStore.getHistory();
+      return send(res, 200, { ...result, history, proposals, aggregates });
+    } catch (error) {
+      console.error("[Pregame] scan/settlement failed:", error.message || error);
+      return send(res, 503, { ok: false, error: "Pregame scan or settlement could not complete" });
+    }
+  }
+
+  if (url.pathname === "/api/pregame/history" && req.method === "POST") {
+    if (!isAllowedRequestOrigin(req) && !isPregameAdminOrigin) return send(res, 403, { ok: false, error: "Origin not allowed" });
+    const auth = await authorizePrivateAdminRequest(req);
+    if (!auth.ok) return send(res, auth.status, { ok: false, error: auth.error });
+    if (!pregameStore) return send(res, 503, { ok: false, error: "Pregame persistence database unavailable" });
+    try {
+      const history = await pregameStore.listHistory({ limit: auth.body.limit || 100, leagueCode: auth.body.leagueCode, market: auth.body.market });
+      const proposals = await pregameStore.listProposals({ limit: auth.body.limit || 100, leagueCode: auth.body.leagueCode, market: auth.body.market });
+      const aggregates = await pregameStore.getHistory({ leagueCode: auth.body.leagueCode, market: auth.body.market });
+      return send(res, 200, { ok: true, history, proposals, aggregates });
+    } catch (error) {
+      return send(res, 400, { ok: false, error: String(error.message || error).slice(0, 180) });
+    }
   }
 
   if (url.pathname === "/api/power-games/access" && req.method === "POST") {
@@ -6842,7 +6915,7 @@ const server = http.createServer(async (req, res) => {
           away: { name: away.team && (away.team.displayName || away.team.name) || "Away", score: Number.isFinite(as) ? as : null }
         };
       }).filter(match => match.state === "post" && match.home.score !== null && match.away.score !== null && match.home.name !== "Home" && match.away.name !== "Away");
-      const result = { league, season, seasonStart: start.toISOString().slice(0,10), seasonEnd: end.toISOString().slice(0,10), matches, fetchedAt: new Date().toISOString(), partial: successfulWindows.length < windows.length, successfulWindows: successfulWindows.length, totalWindows: windows.length };
+      const result = { league, season, seasonStart: start.toISOString().slice(0,10), seasonEnd: end.toISOString().slice(0,10), matches, fetchedAt: new Date().toISOString(), source: "ESPN public scoreboard", partial: successfulWindows.length < windows.length, successfulWindows: successfulWindows.length, totalWindows: windows.length };
       cache.set(historyKey, { at: Date.now(), body: result });
       // Persist only non-empty verified history. Database failures never turn a
       // successful provider response into an API failure.
