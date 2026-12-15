@@ -2909,7 +2909,10 @@ const server = http.createServer(async (req, res) => {
     ["GET", "OPTIONS"].includes(req.method) &&
     ["/api/scoreboard", "/api/competition-history"].includes(requestUrl.pathname) &&
     (req.method !== "OPTIONS" || String(req.headers["access-control-request-method"] || "").toUpperCase() === "GET");
-  if (origin && (isAllowedOrigin(origin) || isPregamePreviewRead)) {
+  const isPregamePreviewWrite = origin === "https://goalmatrix-pregame-preview.onrender.com" &&
+    req.method === "POST" && ["/api/pregame/scan", "/api/pregame/history"].includes(requestUrl.pathname);
+  const isPregameAdminOrigin = req.headers.origin === "https://goalmatrix-pregame-preview.onrender.com";
+  if (origin && (isAllowedOrigin(origin) || isPregamePreviewRead || isPregamePreviewWrite)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
@@ -2939,7 +2942,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === "/api/pregame/scan" && req.method === "POST") {
-    if (!isAllowedRequestOrigin(req)) return send(res, 403, { ok: false, error: "Origin not allowed" });
+    if (!isAllowedRequestOrigin(req) && !isPregameAdminOrigin) return send(res, 403, { ok: false, error: "Origin not allowed" });
     const auth = await authorizePrivateAdminRequest(req);
     if (!auth.ok) return send(res, auth.status, { ok: false, error: auth.error });
     if (!pregameRuntime || !pregameStore) return send(res, 503, { ok: false, error: "Pregame persistence database unavailable" });
