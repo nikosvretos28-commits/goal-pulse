@@ -21,6 +21,9 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
     "Goal-Goal",
     "PREGAME PICK",
     "υποψήφιες προτάσεις Pregame",
+    "code.startsWith('pitch.')",
+    "const uniqueRows=[],seen=new Set()",
+    "const identity=norm(homeName)+'||'+norm(awayName)+'||'+kickoffAt",
     "./pregame-domain.js"
   ]) assert.ok(html.includes(value), "missing preview contract: " + value);
 
