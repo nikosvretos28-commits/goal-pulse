@@ -13,6 +13,9 @@ function requiredString(value, field) {
 }
 
 function safeScore(value, field) {
+  if (value === null || value === undefined || value === "") {
+    throw new TypeError(field + " must be a verified non-negative integer score");
+  }
   const score = Number(value);
   if (!Number.isInteger(score) || score < 0 || score > 30) {
     throw new TypeError(field + " must be a verified non-negative integer score");
