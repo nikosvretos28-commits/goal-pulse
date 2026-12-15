@@ -32,6 +32,7 @@ const { evaluateGptGoalIntelligence } = require("./gpt-goal-intelligence");
 const { createPreScanTracker } = require("./pre-scan-intelligence");
 const { settlePressureHunterRecord } = require("./pressure-hunter-settlement");
 const { buildUniversalSettlementQueue } = require("./universal-settlement-queue");
+const { pickSettlementLookup } = require("./settlement-lookup-planner");
 const { validateTriggerAudit, buildTriggerAuditReversal } = require("./trigger-activation-audit");
 const { validateLedgerEvent, validateLedgerTransition, reduceLedgerEvents } = require("./universal-settlement-ledger");
 const { validateEvidence, resolveAlertSettlement, resolveGoalAfterSignal } = require("./universal-settlement");
@@ -541,6 +542,8 @@ async function prefetchPendingSportScoreSettlementDetails() {
 // Keep historical settlement lookups from competing with the live-stat detail feed.
 let lastSportScoreSettlementLookupAt = 0;
 const SPORT_SCORE_SETTLEMENT_LOOKUP_GAP_MS = 60 * 1000;
+// Last provider request per historical (date, team) key, so each scan moves on to a new one.
+const settlementLookupAttempts = new Map();
 // Advance the first pending AI alert checked on each scan to prevent starvation.
 let aiSettlementScanCursor = 0;
 const pushScanLastAlert = new Map();
@@ -4651,7 +4654,9 @@ const server = http.createServer(async (req, res) => {
           const settlementOffset = settlementRows.length ? aiSettlementScanCursor % settlementRows.length : 0;
           const orderedSettlementRows = rotateSettlementRows(settlementRows, settlementOffset);
           if (settlementRows.length) aiSettlementScanCursor = (settlementOffset + 1) % settlementRows.length;
-          for (const row of orderedSettlementRows) {
+          const athensToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Athens", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+          const teamSlug = value => normalizeTeam(value).replace(/\s+/g, "-");
+          const describePendingRow = row => {
             const alert = row.payload || {};
             const minuteMatch = String(alert.minuteNumber ?? alert.minute ?? "").match(/(\d{1,3})/);
             const signalMinute = Number(alert.minuteNumber ?? (minuteMatch ? minuteMatch[1] : NaN));
@@ -4666,10 +4671,6 @@ const server = http.createServer(async (req, res) => {
             const secondHalf = explicitPeriod
               ? explicitPeriod === "second_half" || explicitPeriod === "halftime"
               : !firstHalf && Number.isFinite(signalMinute) && signalMinute > 45;
-            let live = metricById.get(String(alert.eventId));
-            // Completed scoreboard entries can recover final scores and, when supplied by
-            // the provider, the first-period (half-time) score. Never substitute full-time
-            // goals for a missing half-time score.
             const alertHome = alert.home || (Array.isArray(alert.teams) ? alert.teams[0] : "");
             const alertAway = alert.away || (Array.isArray(alert.teams) ? alert.teams[1] : "");
             const alertDate = String(alert.kickoffAt || alert.matchDate || alert.fixtureDate || "").slice(0, 10) ||
@@ -4678,6 +4679,34 @@ const server = http.createServer(async (req, res) => {
               eventId: row.event_id || alert.eventId, home: alertHome, away: alertAway, league: alert.league, date: alertDate, dateToleranceDays: 1,
               kickoffAt: alert.kickoffAt || alert.matchKickoffAt || alert.scheduledAt || alert.matchDateTime || null, kickoffToleranceHours: 4
             });
+            return { alert, firstHalf, secondHalf, explicitPeriod, alertHome, alertAway, alertDate, matchedCompletedFixture };
+          };
+          // Choose this scan's single historical lookup across the whole backlog.
+          const lookupNeeds = [];
+          for (const row of settlementRows) {
+            const info = describePendingRow(row);
+            const result = info.matchedCompletedFixture?.result;
+            const missingResult = !result || (info.firstHalf && (result.homeHtScore == null || result.awayHtScore == null));
+            // A fixture still in the live feed cannot have a finished result yet.
+            if (!missingResult || metricById.has(String(info.alert.eventId)) || !row.created_at) continue;
+            if (!info.alertHome || !info.alertAway || info.alertDate > athensToday) continue;
+            lookupNeeds.push({ date: info.alertDate, teamSlugs: [teamSlug(info.alertHome), teamSlug(info.alertAway)] });
+          }
+          const plannedLookupKey = pickSettlementLookup({ needs: lookupNeeds, today: athensToday, attempts: settlementLookupAttempts,
+            isCached: key => {
+              const cached = historicalTeamResultCache.get(key);
+              return Boolean(cached) && Date.now() - cached.at <= (cached.matches?.length ? 15 * 60 * 1000 : 2 * 60 * 1000);
+            } });
+          if (settlementRows.length) console.info("[settlement] Backlog:", JSON.stringify({ pending: settlementRows.length,
+            awaitingLookup: lookupNeeds.length, oldestSignalAt: settlementRows[settlementRows.length - 1].created_at, plannedLookupKey }));
+          const plannedLookupAttemptedAt = settlementLookupAttempts.get(plannedLookupKey);
+          let plannedLookupRateLimited = false;
+          for (const row of orderedSettlementRows) {
+            const { alert, firstHalf, secondHalf, explicitPeriod, alertHome, alertAway, alertDate, matchedCompletedFixture } = describePendingRow(row);
+            // Completed scoreboard entries can recover final scores and, when supplied by
+            // the provider, the first-period (half-time) score. Never substitute full-time
+            // goals for a missing half-time score.
+            let live = metricById.get(String(alert.eventId));
             let completed = matchedCompletedFixture?.result || null;
             // The public day endpoint caps finished fixtures at 200. For a specific
             // unresolved alert, query SportScore by team so busy dates cannot hide its result.
@@ -4717,9 +4746,7 @@ const server = http.createServer(async (req, res) => {
               }
             }
 
-            const athensToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Athens", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
             if ((!completed || (firstHalf && !completedHasHalfTime)) && alertHome && alertAway && row.created_at && alertDate <= athensToday) {
-              const teamSlug = value => normalizeTeam(value).replace(/\s+/g, "-");
               const parseScore = value => value == null || value === "" || !Number.isFinite(Number(value)) ? null : Number(value);
               const toCompleted = match => {
                 const matchHome = String(match.home || match.home_name || match.home_team?.name || match.homeTeam?.name || "").trim();
@@ -4755,8 +4782,10 @@ const server = http.createServer(async (req, res) => {
                   const cacheTtl = cached?.matches?.length ? 15 * 60 * 1000 : 2 * 60 * 1000;
                   if (!cached || Date.now() - cached.at > cacheTtl) {
                     // One historical request per minute maximum; live match stats have priority.
-                    if (Date.now() - lastSportScoreSettlementLookupAt < SPORT_SCORE_SETTLEMENT_LOOKUP_GAP_MS) continue;
+                    if (key !== plannedLookupKey) continue;
+                    if (Date.now() - lastSportScoreSettlementLookupAt < SPORT_SCORE_SETTLEMENT_LOOKUP_GAP_MS) { plannedLookupRateLimited = true; continue; }
                     lastSportScoreSettlementLookupAt = Date.now();
+                    settlementLookupAttempts.set(key, lastSportScoreSettlementLookupAt);
                     try {
                       let historicalResponse = await fetch("https://sportscore.com/api/v1/fixtures/?sport=football&date=" + encodeURIComponent(lookupDate) + "&status=finished&team=" + encodeURIComponent(slug) + "&limit=200&src=goal-pulse", { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(9000) });
                       let body = historicalResponse.ok ? await historicalResponse.json() : {};
@@ -4867,6 +4896,7 @@ const server = http.createServer(async (req, res) => {
                       historicalTeamResultCache.set(key, cached);
                       if (historicalTeamResultCache.size > 1000) historicalTeamResultCache.delete(historicalTeamResultCache.keys().next().value);
                     } catch (lookupError) {
+                      console.warn("[settlement] SportScore historical lookup failed:", JSON.stringify({ key, error: lookupError.message }));
                       cached = { at: Date.now(), matches: [] };
                       historicalTeamResultCache.set(key, cached);
                     }
@@ -5026,6 +5056,12 @@ const server = http.createServer(async (req, res) => {
               minute: alert.minute ?? null,
               rule: alert.evaluationRule
             }));
+          }
+          // If another source resolved the row that needed this key, no request was made.
+          // Move the key to the back of the queue so it cannot block the rest of the backlog.
+          if (plannedLookupKey && !plannedLookupRateLimited &&
+              settlementLookupAttempts.get(plannedLookupKey) === plannedLookupAttemptedAt) {
+            settlementLookupAttempts.set(plannedLookupKey, Date.now());
           }
           // Unverified VIP alerts stay pending in persistent history indefinitely.
           // The browser moves them out of the Live card after 48h; missing scores
