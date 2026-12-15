@@ -19,8 +19,14 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
     "Over 2.5",
     "Over 0.5 · 1ο ημίχρονο",
     "Goal-Goal",
-    "0 ενεργές προτάσεις"
+    "PREGAME PICK",
+    "υποψήφιες προτάσεις Pregame",
+    "./pregame-domain.js"
   ]) assert.ok(html.includes(value), "missing preview contract: " + value);
+
+  const domain = require("../preview/pregame/pregame-domain");
+  assert.equal(typeof domain.evaluateFixture, "function", "preview must load the tested qualification engine");
+  assert.ok(html.includes("./pregame-domain.js"), "preview must load the shared qualification engine");
 
   const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
   const allowlistStart = server.indexOf("const ALLOWED_ORIGINS = new Set([");
