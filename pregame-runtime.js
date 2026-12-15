@@ -55,6 +55,7 @@ function extractFixtures(scoreboard, now = Date.now()) {
   for (const feed of scoreboard?.feeds || []) {
     for (const event of feed.events || []) {
       const fixture = eventParts(feed, event);
+      if (fixture.leagueCode === "sportscore" || fixture.leagueCode.startsWith("sportscore-") || fixture.leagueCode.startsWith("pitch.")) continue;
       const kickoff = Date.parse(fixture.kickoffAt);
       if (!fixture.id || !fixture.leagueCode || !fixture.homeTeam || !fixture.awayTeam ||
           !Number.isFinite(kickoff) || fixture.state !== "pre" || kickoff <= now ||
