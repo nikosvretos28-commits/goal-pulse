@@ -23,18 +23,19 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
 <h1>Pregame · Προτάσεις</h1><p>Ανεξάρτητη προαγωνιστική ενότητα. Το Top Trends και όλα τα Live Alerts παραμένουν ξεχωριστά και αμετάβλητα.</p>
 <nav class="tabs"><span class="tab">Live</span><span class="tab">Top Trends</span><span class="tab active">🎯 Pregame · Προτάσεις</span></nav>
 <section class="panel"><div class="head"><div><div class="eyebrow">PRE-MATCH ONLY</div><h2>Επερχόμενοι αγώνες</h2><p>Πραγματικό πρόγραμμα από την υπάρχουσα GoalMatrix API · ανάλυση πριν από τη σέντρα.</p></div><span class="status">READ-ONLY DATA</span></div>
-<div class="actions"><input class="date" id="fixtureDate" type="date" aria-label="Ημερομηνία αγώνων"><button class="btn" id="loadFixtures" type="button">↻ Φόρτωση αγώνων</button><span class="hint" id="feedStatus" role="status" aria-live="polite">Σύνδεση με το πρόγραμμα αγώνων…</span></div>
+<div class="actions"><input class="date" id="fixtureDate" type="date" aria-label="Ημερομηνία αγώνων"><button class="btn" id="loadFixtures" type="button">↻ Φόρτωση αγώνων</button><button class="btn" id="persistPregame" type="button">🔒 Αποθήκευση & settlement</button><span class="hint" id="feedStatus" role="status" aria-live="polite">Σύνδεση με το πρόγραμμα αγώνων…</span></div>
 <div class="notice"><strong>Pregame · Συντηρητική πιλοτική επιλογή.</strong>Μία πρόταση το πολύ ανά αγώνα, μόνο όταν υπάρχουν τουλάχιστον 8 επαληθευμένοι εντός/εκτός έδρας αγώνες ανά ομάδα και οι ανεξάρτητες ενδείξεις της αγοράς φτάνουν το 70%. Ελλιπές, μερικό ή παλιό ιστορικό δεν παράγει πρόταση. Δεν εμφανίζονται αποδόσεις ή μη βαθμονομημένες πιθανότητες.</div>
 <div class="empty" id="fixtureEmpty"><b>Ανάκτηση επερχόμενων αγώνων…</b><p>Η σελίδα συνδέεται με το υπάρχον GoalMatrix scoreboard.</p></div>
-<div class="cards" id="fixtureCards" aria-live="polite"></div>
+<div class="cards" id="fixtureCards" aria-live="polite"></div><section class="trend-context" id="pregameProposals" aria-live="polite"><b>PREGAME PROPOSALS · PERSISTED RECORDS</b><div style="margin-top:7px">Οι αποθηκευμένες προτάσεις και η κατάστασή τους εμφανίζονται μετά την ιδιωτική σάρωση.</div></section><section class="trend-context" id="pregameLedger" aria-live="polite"><b>PREGAME HISTORY · SETTLEMENT LEDGER</b><div style="margin-top:7px">Το ιδιωτικό ιστορικό εμφανίζεται μετά από έλεγχο PIN και σύνδεση με τη βάση.</div></section>
 <div class="foot">Αγορές που εξετάζονται: Over 1.5 · Over 2.5 · Over 0.5 1ου ημιχρόνου · Goal-Goal. Το 1ο ημίχρονο απαιτεί ειδικά επαληθευμένα δεδομένα HT. Οι πιθανότητες του υπάρχοντος μοντέλου, όπου εμφανίζονται, χαρακτηρίζονται ρητά μη βαθμονομημένες και δεν αποτελούν πρόταση. Δεν υπάρχει σύνδεση bookmaker/odds.</div>
 </section><footer>GOALMATRIX · PREGAME PREVIEW · Τα δεδομένα προέρχονται από τις ήδη συνδεδεμένες πηγές του GoalMatrix. Δεν αλλάζει κανένα Live Alert, threshold ή provider limit.</footer>
 </main>
 <script src="./pregame-domain.js"></script>
 <script>
 (()=> {
- const API='https://goalmatrix-live.onrender.com';
- const dateInput=document.getElementById('fixtureDate'),button=document.getElementById('loadFixtures'),status=document.getElementById('feedStatus'),empty=document.getElementById('fixtureEmpty'),cards=document.getElementById('fixtureCards');
+ const API=location.hostname==='goalmatrix-pregame-preview.onrender.com'?'https://goalmatrix-live.onrender.com':location.origin;
+ const dateInput=document.getElementById('fixtureDate'),button=document.getElementById('loadFixtures'),persistButton=document.getElementById('persistPregame'),status=document.getElementById('feedStatus'),empty=document.getElementById('fixtureEmpty'),cards=document.getElementById('fixtureCards'),ledger=document.getElementById('pregameLedger'),proposalLedger=document.getElementById('pregameProposals');
+ let adminPin='';
  const historyCache=new Map();
  const localDate=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
  dateInput.value=localDate();
@@ -126,7 +127,44 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    ? '<div class="trend-context"><b>TOP TRENDS CONTEXT · ΕΝΔΕΙΞΕΙΣ ΑΠΟ ΤΟ ΙΔΙΟ ΙΣΤΟΡΙΚΟ</b><div style="margin-top:7px">'+esc(trendLine('Home last 6 at home',trends.home.lastSix))+'</div><div style="margin-top:5px">'+esc(trendLine('Away last 6 away',trends.away.lastSix))+'</div><div style="margin-top:5px">H2H τελευταίοι '+trends.headToHead.sample+': O1.5 '+trends.headToHead.over15+'/'+trends.headToHead.sample+' · O2.5 '+trends.headToHead.over25+'/'+trends.headToHead.sample+' · BTTS '+trends.headToHead.btts+'/'+trends.headToHead.sample+'</div><div style="margin-top:5px">Τα trends είναι περιγραφικό πλαίσιο από τα ίδια αποτελέσματα, όχι πρόσθετα ανεξάρτητα δείγματα. HT: μη διαθέσιμο.</div></div>'
    : '';
   const quality=meta.partial?'ΜΕΡΙΚΟ':meta.stale?'ΠΑΛΑΙΟ':'ΕΛΕΓΧΟΣ ΠΟΙΟΤΗΤΑΣ';
-  return '<article class="fixture"><div class="fixture-top"><div><h3>'+esc(match.home)+' — '+esc(match.away)+'</h3><div class="meta">'+esc(match.league)+' · '+esc(dateLabel(match.kickoff))+' · '+esc(match.code)+'</div></div><span class="tag">'+(candidate?'PREGAME PICK':quality)+'</span></div><div class="meta" style="margin-top:12px">Επαληθευμένα αποτελέσματα πριν από τη σέντρα: <b>'+Number(decision.historyMatches||0)+'</b> · Πηγή: '+esc(meta.source||'μη διαθέσιμη')+'</div>'+proposal+'<div class="evidence">'+lines+'</div>'+trendHtml+'<div class="foot">Η συχνότητα είναι ιστορική παρατήρηση, όχι πιθανότητα νίκης ή εγγύηση. Μοντέλο/αποδόσεις δεν έχουν βαθμονομηθεί ή συνδεθεί. Η επιλογή δεν αποθηκεύεται ακόμη στο ιστορικό settlement.</div></article>';
+  return '<article class="fixture"><div class="fixture-top"><div><h3>'+esc(match.home)+' — '+esc(match.away)+'</h3><div class="meta">'+esc(match.league)+' · '+esc(dateLabel(match.kickoff))+' · '+esc(match.code)+'</div></div><span class="tag">'+(candidate?'PREGAME PICK':quality)+'</span></div><div class="meta" style="margin-top:12px">Επαληθευμένα αποτελέσματα πριν από τη σέντρα: <b>'+Number(decision.historyMatches||0)+'</b> · Πηγή: '+esc(meta.source||'μη διαθέσιμη')+'</div>'+proposal+'<div class="evidence">'+lines+'</div>'+trendHtml+'<div class="foot">Η συχνότητα είναι ιστορική παρατήρηση, όχι πιθανότητα νίκης ή εγγύηση. Μοντέλο/αποδόσεις δεν έχουν βαθμονομηθεί ή συνδεθεί. Η πρόταση αποθηκεύεται στο ιδιωτικό Pregame ledger όταν εκτελεστεί η ενέργεια «Αποθήκευση & settlement».</div></article>';
+ }
+ function renderProposals(rows){
+  if(!Array.isArray(rows)||!rows.length){proposalLedger.innerHTML='<b>PREGAME PROPOSALS · PERSISTED RECORDS</b><div style="margin-top:7px">Δεν έχουν αποθηκευτεί ακόμη προτάσεις.</div>';return}
+  const marketNames={over_1_5:'Over 1.5',over_2_5:'Over 2.5',first_half_over_0_5:'HT Over 0.5',btts_yes:'Goal-Goal'};
+  proposalLedger.innerHTML='<b>PREGAME PROPOSALS · PERSISTED RECORDS</b>'+rows.map(row=>{
+   const outcome=String(row.outcome||'pending').toLowerCase(),label=outcome==='won'?'WON':outcome==='lost'?'LOST':'PENDING';
+   const score=row.final_home_score==null||row.final_away_score==null?'—':row.final_home_score+'-'+row.final_away_score;
+   return '<div style="border-top:1px solid #244150;margin-top:10px;padding-top:10px"><strong>'+esc(row.home_team)+' — '+esc(row.away_team)+'</strong><div style="margin-top:4px">'+esc(marketNames[row.market]||row.market)+' · <b>'+label+'</b> · '+esc(score)+'</div><small>'+esc(row.league_code)+' · '+esc(new Date(row.kickoff_at).toLocaleString('el-GR'))+' · '+esc(row.source||'source unavailable')+'</small></div>';
+  }).join('');
+ }
+ function renderLedger(rows){
+  if(!Array.isArray(rows)||!rows.length){ledger.innerHTML='<b>PREGAME HISTORY · SETTLEMENT LEDGER</b><div style="margin-top:7px">Δεν υπάρχουν ακόμη επαληθευμένα settlements. Οι μη ολοκληρωμένες προτάσεις δεν εμφανίζονται ως κερδισμένες ή χαμένες.</div>';return}
+  const marketNames={over_1_5:'Over 1.5',over_2_5:'Over 2.5',first_half_over_0_5:'HT Over 0.5',btts_yes:'Goal-Goal'};
+  ledger.innerHTML='<b>PREGAME HISTORY · SETTLEMENT LEDGER</b>'+rows.map(row=>{
+   const outcome=String(row.outcome||'').toLowerCase(),color=outcome==='won'?'#63e6ad':'#ff9b9b';
+   return '<div style="border-top:1px solid #244150;margin-top:10px;padding-top:10px"><strong>'+esc(row.home_team)+' — '+esc(row.away_team)+'</strong><div style="margin-top:4px">'+esc(marketNames[row.market]||row.market)+' · '+esc(row.final_home_score)+'-'+esc(row.final_away_score)+' · <b style="color:'+color+'">'+esc(outcome.toUpperCase())+'</b></div><small>'+esc(row.league_code)+' · '+esc(new Date(row.kickoff_at).toLocaleDateString('el-GR'))+' · source: '+esc(row.result_source)+'</small></div>';
+  }).join('');
+ }
+ async function privatePost(endpoint,payload={}){
+  if(!adminPin){adminPin=window.prompt('Ιδιωτικό Pregame PIN:')||''}
+  if(!adminPin)throw new Error('Δεν δόθηκε PIN.');
+  const response=await fetch(API+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,pin:adminPin}),cache:'no-store',signal:AbortSignal.timeout(120000)});
+  const body=await response.json().catch(()=>({}));
+  if(response.status===401||response.status===429)adminPin='';
+  if(!response.ok)throw new Error(body.error||('HTTP '+response.status));
+  return body;
+ }
+ async function runPregame(){
+  persistButton.disabled=true;status.textContent='Αποθήκευση προτάσεων και έλεγχος τελικών αποτελεσμάτων…';
+  try{
+   const date=dateInput.value.replace(/-/g,'');
+   const result=await privatePost('/api/pregame/scan',{date});
+   renderProposals(result.proposals||[]);renderLedger(result.history||[]);
+   const s=result.summary||{},settlement=result.settlement||{};
+   status.textContent='Pregame: '+(s.saved||0)+' νέες αποθηκεύσεις · '+(s.duplicates||0)+' ήδη καταχωρισμένες · Settlement: '+(settlement.settled||0)+' νέα αποτελέσματα · '+(settlement.skipped||0)+' σε αναμονή.';
+  }catch(error){status.textContent='Δεν ολοκληρώθηκε η ιδιωτική ενέργεια: '+(error.message||error)}
+  finally{persistButton.disabled=false}
  }
  async function load(){
   const selected=dateInput.value;if(!selected){status.textContent='Επίλεξε ημερομηνία.';return}
@@ -152,6 +190,6 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    empty.hidden=false;empty.innerHTML='<b>Δεν ολοκληρώθηκε η σύνδεση</b><p>'+esc(error.message||error)+' · Δεν δημιουργήθηκαν προτάσεις.</p>';status.textContent='Σφάλμα ανάκτησης δεδομένων';
   }finally{button.disabled=false}
  }
- button.addEventListener('click',load);dateInput.addEventListener('change',load);load();
+ button.addEventListener('click',load);persistButton.addEventListener('click',runPregame);dateInput.addEventListener('change',load);load();
 })();
 </script></body></html>
