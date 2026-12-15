@@ -49,7 +49,7 @@ function eventParts(feed, event) {
   };
 }
 
-function extractFixtures(scoreboard) {
+function extractFixtures(scoreboard, now = Date.now()) {
   const output = [];
   const seen = new Set();
   for (const feed of scoreboard?.feeds || []) {
@@ -57,7 +57,7 @@ function extractFixtures(scoreboard) {
       const fixture = eventParts(feed, event);
       const kickoff = Date.parse(fixture.kickoffAt);
       if (!fixture.id || !fixture.leagueCode || !fixture.homeTeam || !fixture.awayTeam ||
-          !Number.isFinite(kickoff) || fixture.state !== "pre" || kickoff <= Date.now() ||
+          !Number.isFinite(kickoff) || fixture.state !== "pre" || kickoff <= now ||
           seen.has(fixture.id)) continue;
       seen.add(fixture.id);
       output.push(fixture);
@@ -75,9 +75,9 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
   }
 
   async function scan({ date } = {}) {
-    const dateKey = /^\\d{8}$/.test(String(date || "")) ? String(date) : compactDate(clock());
+    const dateKey = /^\d{8}$/.test(String(date || "")) ? String(date) : compactDate(clock());
     const scoreboard = await fetchScoreboard(dateKey);
-    const fixtures = extractFixtures(scoreboard);
+    const fixtures = extractFixtures(scoreboard, clock().getTime());
     const leagueCounts = new Map();
     for (const fixture of fixtures) leagueCounts.set(fixture.leagueCode, (leagueCounts.get(fixture.leagueCode) || 0) + 1);
     const selectedLeagues = [...leagueCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([code]) => code);
