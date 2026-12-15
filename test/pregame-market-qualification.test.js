@@ -90,7 +90,7 @@ test("Top Trends context exposes venue form, clean sheets, scoring droughts, 2+ 
     rows.push({ id: "home" + i, state: "post", date: new Date(Date.UTC(2026, 0, i + 1)).toISOString(),
       home: { name: "Home FC", score: 2 }, away: { name: "Away FC", score: 1 } });
     rows.push({ id: "away" + i, state: "post", date: new Date(Date.UTC(2026, 1, i + 1)).toISOString(),
-      home: { name: "Other " + i, score: 1 }, away: { name: "Away FC", score: 2 } });
+      home: { name: "Other " + i, score: 2 }, away: { name: "Away FC", score: 2 } });
   }
   const context = buildTrendContext(rows, "Home FC", "Away FC");
   assert.equal(context.home.lastSix.wins, 6);
