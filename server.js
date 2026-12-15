@@ -2951,8 +2951,9 @@ const server = http.createServer(async (req, res) => {
     try {
       const result = await pregameRuntime.run({ date: requestedDate || undefined });
       const history = await pregameStore.listHistory({ limit: 100 });
+      const proposals = await pregameStore.listProposals({ limit: 100 });
       const aggregates = await pregameStore.getHistory();
-      return send(res, 200, { ...result, history, aggregates });
+      return send(res, 200, { ...result, history, proposals, aggregates });
     } catch (error) {
       console.error("[Pregame] scan/settlement failed:", error.message || error);
       return send(res, 503, { ok: false, error: "Pregame scan or settlement could not complete" });
@@ -2966,8 +2967,9 @@ const server = http.createServer(async (req, res) => {
     if (!pregameStore) return send(res, 503, { ok: false, error: "Pregame persistence database unavailable" });
     try {
       const history = await pregameStore.listHistory({ limit: auth.body.limit || 100, leagueCode: auth.body.leagueCode, market: auth.body.market });
+      const proposals = await pregameStore.listProposals({ limit: auth.body.limit || 100, leagueCode: auth.body.leagueCode, market: auth.body.market });
       const aggregates = await pregameStore.getHistory({ leagueCode: auth.body.leagueCode, market: auth.body.market });
-      return send(res, 200, { ok: true, history, aggregates });
+      return send(res, 200, { ok: true, history, proposals, aggregates });
     } catch (error) {
       return send(res, 400, { ok: false, error: String(error.message || error).slice(0, 180) });
     }
