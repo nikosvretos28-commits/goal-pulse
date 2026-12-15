@@ -2922,7 +2922,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   if (req.method !== "GET" && req.method !== "POST") return send(res, 405, { error: "Method not allowed" });
 
-  if (url.pathname === "/pregame" || url.pathname === "/pregame/") {
+  if ((url.pathname === "/pregame" || url.pathname === "/pregame/") && req.method === "GET") {
     return fs.readFile(path.join(ROOT, "preview", "pregame", "index.html"), (error, data) => {
       if (error) return send(res, 404, "Pregame page not found", "text/plain; charset=utf-8");
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "X-Content-Type-Options": "nosniff" });
@@ -2960,7 +2960,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === "/api/pregame/history" && req.method === "POST") {
-    if (!isAllowedRequestOrigin(req)) return send(res, 403, { ok: false, error: "Origin not allowed" });
+    if (!isAllowedRequestOrigin(req) && !isPregameAdminOrigin) return send(res, 403, { ok: false, error: "Origin not allowed" });
     const auth = await authorizePrivateAdminRequest(req);
     if (!auth.ok) return send(res, auth.status, { ok: false, error: auth.error });
     if (!pregameStore) return send(res, 503, { ok: false, error: "Pregame persistence database unavailable" });
