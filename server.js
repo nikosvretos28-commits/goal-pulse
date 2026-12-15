@@ -2881,7 +2881,15 @@ function isAllowedRequestOrigin(req) {
 }
 const server = http.createServer(async (req, res) => {
   const origin = req.headers.origin;
-  if (origin && isAllowedOrigin(origin)) {
+  const requestUrl = new URL(req.url, "http://localhost");
+  // The isolated Pregame preview may read only the public scoreboard and
+  // completed competition history. Keep it out of the general origin allowlist
+  // so it cannot access any POST/admin endpoints.
+  const isPregamePreviewRead = origin === "https://goalmatrix-pregame-preview.onrender.com" &&
+    ["GET", "OPTIONS"].includes(req.method) &&
+    ["/api/scoreboard", "/api/competition-history"].includes(requestUrl.pathname) &&
+    (req.method !== "OPTIONS" || String(req.headers["access-control-request-method"] || "").toUpperCase() === "GET");
+  if (origin && (isAllowedOrigin(origin) || isPregamePreviewRead)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
