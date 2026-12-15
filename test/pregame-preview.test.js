@@ -46,6 +46,14 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
   assert.ok(server.includes('url.pathname === "/api/pregame/public" && req.method === "GET"'),
     "saved Pregame proposals must have a public read-only endpoint");
   const mainPage = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const pregameUiStart = mainPage.indexOf('<script id="goalmatrix-pregame-ui">');
+  const pregameUiEnd = mainPage.indexOf("</script>", pregameUiStart);
+  assert.ok(pregameUiStart >= 0 && pregameUiEnd > pregameUiStart, "expected embedded Pregame UI script");
+  const pregameUi = mainPage.slice(pregameUiStart, pregameUiEnd);
+  assert.doesNotThrow(() => new Function(pregameUi.slice(pregameUi.indexOf(">") + 1)), "embedded Pregame UI must parse");
+  assert.ok(pregameUi.includes("GoalMatrixPregame.evaluateFixture"), "embedded panel must use the shared conservative evaluator");
+  assert.ok(pregameUi.includes("historyMeta:entry.data.meta"), "embedded panel must pass verified source freshness metadata");
+  assert.ok(!pregameUi.includes("evaluateAllowedMarkets") && !pregameUi.includes("selectPrimaryMarket"), "obsolete evaluator API must not be called");
   assert.ok(mainPage.includes('id="pregameNavLink"'), "Pregame must be directly reachable from the primary product navigation");
   assert.ok(mainPage.includes('id="pregamePanelToggle"'), "Pregame must retain its section control");
   assert.ok(mainPage.indexOf('id="pregamePanel"') > mainPage.indexOf('id="topTrends"'), "Pregame panel must be a separate section after Top Trends, not nested inside it");
