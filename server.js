@@ -2947,7 +2947,7 @@ const server = http.createServer(async (req, res) => {
     if (!auth.ok) return send(res, auth.status, { ok: false, error: auth.error });
     if (!pregameRuntime || !pregameStore) return send(res, 503, { ok: false, error: "Pregame persistence database unavailable" });
     const requestedDate = String(auth.body.date || "");
-    if (requestedDate && !/^\\d{8}$/.test(requestedDate)) return send(res, 400, { ok: false, error: "Date must be YYYYMMDD" });
+    if (requestedDate && !/^\d{8}$/.test(requestedDate)) return send(res, 400, { ok: false, error: "Date must be YYYYMMDD" });
     try {
       const result = await pregameRuntime.run({ date: requestedDate || undefined });
       const history = await pregameStore.listHistory({ limit: 100 });
