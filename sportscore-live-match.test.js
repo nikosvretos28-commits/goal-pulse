@@ -71,3 +71,20 @@ test("preserved country lets PitchAPI select the exact country-scoped competitio
     country: metadata.countryName
   }), [leagues[0]]);
 });
+
+
+test("passes SportScore CHN country_code through to exact China-scoped PitchAPI league matching", () => {
+  const metadata = extractSportScoreCompetitionMetadata({
+    competition_name: "National Youth Women's Football Games",
+    country_code: "CHN"
+  });
+  const leagues = [
+    { id: "l_china", name: "National Youth Women's Football Games", country: "China" },
+    { id: "l_japan", name: "National Youth Women's Football Games", country: "Japan" }
+  ];
+  assert.equal(metadata.countryName, "CHN");
+  assert.deepEqual(findPitchApiLeagueCandidates(leagues, {
+    name: metadata.competitionName,
+    country: metadata.countryName
+  }), [leagues[0]]);
+});
