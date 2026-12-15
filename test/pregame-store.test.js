@@ -110,3 +110,19 @@ test("history query only aggregates recorded settlements", async () => {
   assert.ok(pool.calls.some(call => call.sql.includes("FROM pregame_settlements")));
   assert.ok(pool.calls.some(call => call.sql.includes("GROUP BY p.market, p.league_code")));
 });
+
+
+test("proposal and settlement history queries bind the limit parameter", async () => {
+  const pool = fakePool();
+  const store = createPregameStore({ pool });
+  await store.listProposals({ limit: 25 });
+  await store.listHistory({ limit: 30, leagueCode: "eng.1", market: "over_1_5" });
+  const proposalQuery = pool.calls.find(call => call.sql.includes("LEFT JOIN pregame_settlements"));
+  const historyQuery = pool.calls.find(call => call.sql.includes("JOIN pregame_proposals p ON p.id=s.proposal_id"));
+  assert.match(proposalQuery.sql, /LIMIT \$1/);
+  assert.deepEqual(proposalQuery.values, [25]);
+  assert.match(historyQuery.sql, /p\.league_code = \$1/);
+  assert.match(historyQuery.sql, /p\.market = \$2/);
+  assert.match(historyQuery.sql, /LIMIT \$3/);
+  assert.deepEqual(historyQuery.values, ["eng.1", "over_1_5", 30]);
+});

@@ -38,6 +38,10 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
   assert.ok(server.includes('const isPregamePreviewRead = origin === "https://goalmatrix-pregame-preview.onrender.com"'),
     "expected a dedicated Pregame preview CORS exception");
   assert.ok(server.includes('["GET", "OPTIONS"].includes(req.method)'));
-  assert.ok(server.includes('["/api/scoreboard", "/api/competition-history"].includes(requestUrl.pathname)'),
-    "Pregame preview must be limited to read-only scoreboard/history CORS");
+  assert.ok(server.includes('["/api/scoreboard", "/api/competition-history", "/api/pregame/public"].includes(requestUrl.pathname)'),
+    "Pregame preview must be limited to read-only scoreboard/history/public-proposal CORS");
+  assert.ok(server.includes('url.pathname === "/api/pregame/public" && req.method === "GET"'),
+    "saved Pregame proposals must have a public read-only endpoint");
+  assert.ok(html.includes("API+'/api/pregame/public"),
+    "public proposal feed must load without invoking the private PIN flow");
 });
