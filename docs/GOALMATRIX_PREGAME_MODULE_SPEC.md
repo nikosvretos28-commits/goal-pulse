@@ -362,3 +362,49 @@ No domain function may import `server.js`, `index.html`, live scanner modules, a
 
 Numeric minimum sample sizes, freshness windows, market qualification cutoffs, and tie-break priorities are intentionally not specified here. They require a separate evidence-based proposal and explicit approval.
 
+
+
+## 20. Backtest and calibration protocol (required before qualification policy)
+
+The purpose of backtesting is to determine whether each allowed market is reliable enough to show as a pick, not to find a target daily pick count.
+
+### 20.1 Dataset construction
+- Build a fixture-level historical dataset with canonical fixture IDs, competition/season, kickoff, final score, half-time score where verified, and source timestamps.
+- Reconstruct each fixture's feature set strictly as it was knowable before kickoff. Do not use current-season final tables or profiles that include matches played after the target kickoff.
+- Keep fixtures with missing first-half results out of first-half model evaluation; do not infer half-time labels from full-time scores.
+- Keep market labels separate: full-time Over 1.5, full-time Over 2.5, first-half Over 0.5, and BTTS.
+- Record exclusions and reasons so coverage cannot be improved by silently dropping difficult cases.
+
+### 20.2 Chronological evaluation
+- Use rolling-origin / walk-forward evaluation by kickoff time, not random train/test splitting.
+- Fit or tune only on earlier fixtures; evaluate on later fixtures. Maintain a final untouched time-based holdout.
+- Prevent leakage across duplicate fixtures, rescheduled matches, and repeated team/competition records.
+- Report results by market, competition, season, sample-size band, and data-quality band. Do not pool all markets into one headline percentage.
+- Compare the current Top Trends baseline against simple reference baselines (competition base rate and a transparent team-rate baseline) using the same eligible fixtures.
+
+### 20.3 Required metrics
+- Brier score and log loss for probabilistic forecasts, with clear handling of invalid/absent forecasts.
+- Reliability/calibration tables by probability band, with forecast count and observed event rate in each band.
+- Coverage: eligible fixtures, evaluated fixtures, no-pick rate, missing-data rate, and first-half data coverage.
+- Discrimination metrics may be included as secondary context, but must not replace calibration.
+- If odds are available, report bookmaker-implied probability comparisons separately, preserving timestamp and bookmaker. Do not treat odds as ground truth.
+- Include uncertainty intervals for reported hit rates and calibration estimates; always show sample counts.
+
+### 20.4 Model and selector review
+- Review each market independently. Good Over 1.5 performance does not validate Over 2.5, first-half Over 0.5, or BTTS.
+- Check whether model probabilities are over/under-confident and whether recalibration improves the untouched holdout rather than only the tuning window.
+- Audit subgroup failures (league, season, home/away balance, data completeness) before defining eligibility rules.
+- Define deterministic tie-breaking between multiple eligible markets only after market-specific evidence is reviewed. Prefer no pick over a weak or poorly calibrated selection.
+- Document the proposed minimum samples, freshness windows, probability gates, and tie-break rules in a separate decision record with evidence and trade-offs. These values require explicit product-owner approval before code implementation.
+
+### 20.5 Shadow-run report
+Before user-visible activation, run the module in shadow mode with no pushes and no impact on live alerts. The report must include:
+- fixtures scanned and identity-match failures;
+- market evaluations and reasons for rejection;
+- picks/no-picks by market and competition;
+- source freshness, partial-history rate, and missing first-half coverage;
+- model probability calibration and settlement completeness;
+- discrepancies between pre-kickoff snapshots and later corrected source results;
+- proof that Pregame failures did not change live scanner timings, provider request budgets, or alert histories.
+
+A shadow run is an evaluation stage, not permission to activate the feature. Explicit approval remains required.
