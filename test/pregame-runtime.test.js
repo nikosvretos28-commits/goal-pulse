@@ -44,7 +44,7 @@ test("extractFixtures accepts only future, identified pre-match fixtures", () =>
     scoreboardEvent({ id: "future", date: kickoff, state: "pre", home: "Home FC", away: "Away FC" }),
     scoreboardEvent({ id: "future-alias", date: kickoff, state: "pre", home: "Home FC", away: "Away FC" }),
     scoreboardEvent({ id: "finished", date: "2026-12-14T08:00:00.000Z", state: "post", home: "Home FC", away: "Away FC", homeScore: 1, awayScore: 0 }),
-    scoreboardEvent({ id: "unknown", date: kickoff, state: "pre", home: "Home FC", away: "Away FC", source: "unknown" })
+    scoreboardEvent({ id: "unknown", date: kickoff, state: "pre", home: "Unknown FC", away: "Away FC", source: "unknown" })
   ] }] };
   const fixtures = extractFixtures(payload, now.getTime());
   assert.equal(fixtures.length, 2);
