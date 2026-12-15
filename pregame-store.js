@@ -220,7 +220,7 @@ function createPregameStore({ pool, clock = () => new Date() } = {}) {
          LEFT JOIN pregame_settlements s ON s.proposal_id=p.id
          ${where}
         ORDER BY p.kickoff_at DESC
-        LIMIT ${values.length}`,
+        LIMIT $${values.length}`,
       values
     );
     return result.rows || [];
@@ -249,7 +249,7 @@ function createPregameStore({ pool, clock = () => new Date() } = {}) {
          JOIN pregame_proposals p ON p.id=s.proposal_id
          ${where}
         ORDER BY s.settled_at DESC
-        LIMIT ${values.length}`,
+        LIMIT $${values.length}`,
       values
     );
     return result.rows || [];
