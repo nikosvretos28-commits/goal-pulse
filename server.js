@@ -2907,7 +2907,7 @@ const server = http.createServer(async (req, res) => {
   // so it cannot access any POST/admin endpoints.
   const isPregamePreviewRead = origin === "https://goalmatrix-pregame-preview.onrender.com" &&
     ["GET", "OPTIONS"].includes(req.method) &&
-    ["/api/scoreboard", "/api/competition-history"].includes(requestUrl.pathname) &&
+    ["/api/scoreboard", "/api/competition-history", "/api/pregame/public"].includes(requestUrl.pathname) &&
     (req.method !== "OPTIONS" || String(req.headers["access-control-request-method"] || "").toUpperCase() === "GET");
   const isPregamePreviewWrite = origin === "https://goalmatrix-pregame-preview.onrender.com" &&
     req.method === "POST" && ["/api/pregame/scan", "/api/pregame/history"].includes(requestUrl.pathname);
@@ -2939,6 +2939,29 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === "/api/public-config" && req.method === "GET") {
     return send(res, 200, { previewUnlock: GOALMATRIX_PREVIEW_UNLOCK });
+  }
+
+  // Public, read-only Pregame proposal feed. No PIN and no evidence payloads.
+  if (url.pathname === "/api/pregame/public" && req.method === "GET") {
+    if (!pregameStore) return send(res, 503, { ok: false, error: "Pregame persistence database unavailable" });
+    try {
+      const rows = await pregameStore.listProposals({ limit: 500 });
+      const proposals = rows.map(row => ({
+        id: row.id, fixture_id: row.fixture_id, league_code: row.league_code,
+        kickoff_at: row.kickoff_at, home_team: row.home_team, away_team: row.away_team,
+        market: row.market, model_version: row.model_version, source: row.source,
+        outcome: row.outcome || "pending",
+        final_home_score: row.final_home_score ?? null,
+        final_away_score: row.final_away_score ?? null,
+        result_source: row.result_source || null, settled_at: row.settled_at || null,
+        created_at: row.created_at
+      }));
+      res.setHeader("Cache-Control", "no-store, max-age=0");
+      return send(res, 200, { ok: true, count: proposals.length, proposals });
+    } catch (error) {
+      console.error("[Pregame] public proposal read failed:", error.message || error);
+      return send(res, 503, { ok: false, error: "Pregame proposals could not be loaded" });
+    }
   }
 
   if (url.pathname === "/api/pregame/scan" && req.method === "POST") {
