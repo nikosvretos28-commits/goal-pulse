@@ -7188,6 +7188,7 @@ const server = http.createServer(async (req, res) => {
               let replacedLive = 0;
               // Diagnostics only: records what the existing filters exclude. It never changes which fixtures are mapped.
               const skippedLive = { noName: 0, byStatus: 0, buckets: {}, samples: [] };
+              let reconciledNonLive = 0;
               const skipStatusPattern = /finished|full time|ended|complete|not started|upcoming|scheduled|postponed|cancelled/;
               for (const match of liveFixtures) {
                 const homeName = String(match.home?.name || match.home_team?.name || match.home_name || (typeof match.home === "string" ? match.home : "") || "").trim();
@@ -7207,6 +7208,54 @@ const server = http.createServer(async (req, res) => {
                     elapsed: match.elapsed ?? null,
                     start: match.time_utc || match.time || match.date || null
                   });
+                  // A newer authoritative SportScore non-live status must reconcile
+                  // an older live row already present in an ESPN/PitchAPI feed.
+                  // Match exact normalized home+away teams only; never guess.
+                  const pair = normalizeLiveTeam(homeName) + "||" + normalizeLiveTeam(awayName);
+                  let reconciled = false;
+                  for (const feed of finalFeeds) {
+                    const index = (feed.events || []).findIndex(existing => {
+                      const teams = existing.competitions?.[0]?.competitors || [];
+                      const home = teams.find(team => team.homeAway === "home") || teams[0] || {};
+                      const away = teams.find(team => team.homeAway === "away") || teams[1] || {};
+                      return normalizeLiveTeam(home.team?.displayName || home.team?.name) + "||" +
+                        normalizeLiveTeam(away.team?.displayName || away.team?.name) === pair;
+                    });
+                    if (index < 0) continue;
+                    const existing = feed.events[index];
+                    const statusLower = statusText;
+                    const isFinished = /finished|full time|ended|complete/.test(statusLower);
+                    const status = {
+                      type: { state: isFinished ? "post" : "pre", completed: isFinished },
+                      displayClock: isFinished ? "FT" : (match.status_text || match.status_name || "Not live")
+                    };
+                    existing.status = status;
+                    if (Array.isArray(existing.competitions) && existing.competitions[0]) {
+                      existing.competitions[0].status = status;
+                    }
+                    const homeScore = match.home_score ?? match.score_home ?? match.home?.score ??
+                      match.home_team?.score ?? match.scores?.home;
+                    const awayScore = match.away_score ?? match.score_away ?? match.away?.score ??
+                      match.away_team?.score ?? match.scores?.away;
+                    const setScore = (team, value) => {
+                      if (value == null || value === "" || !Number.isFinite(Number(value))) return;
+                      team.score = String(Number(value));
+                    };
+                    if (Array.isArray(existing.competitions?.[0]?.competitors)) {
+                      const sides = existing.competitions[0].competitors;
+                      const home = sides.find(team => team.homeAway === "home") || sides[0];
+                      const away = sides.find(team => team.homeAway === "away") || sides[1];
+                      if (home) setScore(home, homeScore);
+                      if (away) setScore(away, awayScore);
+                    }
+                    existing._goalMatrixStatusReconciledAt = Date.now();
+                    reconciled = true;
+                    reconciledNonLive++;
+                    break;
+                  }
+                  if (!reconciled && skippedLive.samples.length <= 30) {
+                    // Keep the diagnostic sample; no new non-live event is added to the live feed.
+                  }
                   continue;
                 }
                 const matchUrlSlug = (() => { try { const segments = new URL(String(match.url || ""), "https://sportscore.com").pathname.split("/").filter(Boolean); const matchIndex = segments.indexOf("match"); return matchIndex >= 0 ? (segments[matchIndex + 2] || segments[matchIndex + 1] || "") : ""; } catch { return ""; } })();
@@ -7284,7 +7333,7 @@ const server = http.createServer(async (req, res) => {
                 checkedAt: new Date().toISOString(), httpStatus: response.status, rootKeys: Object.keys(payload || {}),
                 count: liveFixtures.length, mappedLive: liveEventsFromApi.length + replacedLive,
                 addedLive: liveEventsFromApi.length, replacedLive,
-                skipped: skippedLive,
+                skipped: skippedLive, reconciledNonLive,
                 sample: liveFixtures.slice(0, 3).map(match => ({ keys: Object.keys(match || {}), id: match.id, slug: match.slug, status: match.status, status_text: match.status_text, home: match.home, away: match.away, minute: match.minute, elapsed: match.elapsed, liveMinute: match.liveMinute, live_minute: match.live_minute, time: match.time, tracker: match.tracker }))
               }));
             } else console.warn("SportScore dedicated live endpoint HTTP:", response.status);
