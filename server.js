@@ -2844,7 +2844,8 @@ const ALLOWED_ORIGINS = new Set([
   "https://goal-pulse.vibenest.net",
   "https://goal-pulse-live-2026-2.onrender.com",
   "https://nikosvretos28-commits.github.io",
-  "https://goalmatrix-production.up.railway.app"
+  "https://goalmatrix-production.up.railway.app",
+  "https://goalmatrix-pregame-preview.onrender.com"
 ]);
 
 function isAllowedOrigin(value) {
