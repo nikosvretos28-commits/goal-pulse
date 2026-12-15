@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="el"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GoalMatrix · Pregame Preview</title>
+<style>
+:root{color-scheme:dark;--bg:#090d12;--panel:#111922;--line:#25313d;--muted:#91a0ad;--gold:#c7a568;--text:#edf1f4}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#26313b 0,transparent 55%),var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,Arial,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:32px 20px 60px}.top{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:22px}
+.brand{font-size:13px;letter-spacing:.18em;color:var(--gold);font-weight:800}.preview{font-size:11px;letter-spacing:.12em;border:1px solid #6b5633;color:#e4c78f;border-radius:99px;padding:6px 11px}
+h1{font-size:clamp(28px,5vw,42px);letter-spacing:-.04em;margin:28px 0 6px}p{color:var(--muted);margin:0}
+.tabs{display:flex;gap:9px;margin:24px 0;flex-wrap:wrap}.tab{border:1px solid var(--line);border-radius:10px;padding:10px 15px;color:#aab5bf;background:#101720}.tab.active{border-color:var(--gold);color:#f0d7a7;background:#201b13}
+.panel{background:linear-gradient(145deg,#141d27,#0e151d);border:1px solid var(--line);border-radius:16px;padding:22px;margin-top:16px;box-shadow:0 18px 50px #0005}
+.head{display:flex;justify-content:space-between;gap:15px;align-items:flex-start;flex-wrap:wrap}.eyebrow{font-size:11px;letter-spacing:.16em;color:var(--gold);font-weight:700}h2{font-size:23px;margin:5px 0}.status{font-size:11px;border:1px solid #705d3c;color:#e4c78f;padding:6px 9px;border-radius:99px}
+.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:20px 0}.btn{background:linear-gradient(135deg,#d4b77e,#a98449);color:#17130d;border:0;border-radius:9px;padding:11px 16px;font-weight:800}.hint{font-size:12px;color:var(--muted)}
+.notice{border:1px solid #5b4b32;background:#1a1814;border-radius:12px;padding:15px;color:#d9c49b;margin:18px 0}.notice strong{display:block;color:#f0dcb6;margin-bottom:4px}
+.empty{border:1px dashed #34414d;border-radius:13px;padding:28px 18px;text-align:center}.empty b{display:block;font-size:17px;margin-bottom:7px}.markets{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:17px}.market{border:1px solid var(--line);background:#0d141c;border-radius:11px;padding:13px}.market b{display:block;color:#e8d2a7}.market small{color:var(--muted)}
+footer{margin-top:22px;color:#778591;font-size:12px;text-align:center}
+</style></head><body><main>
+<header class="top"><div class="brand">GOALMATRIX · MATCH INTELLIGENCE</div><div class="preview">ΑΠΟΜΟΝΩΜΕΝΟ PREVIEW · ΧΩΡΙΣ LIVE ΣΥΝΔΕΣΗ</div></header>
+<h1>Pregame · Προτάσεις</h1><p>Ανεξάρτητη προαγωνιστική ενότητα. Η ανάλυση Top Trends παραμένει ξεχωριστή και αμετάβλητη.</p>
+<nav class="tabs"><span class="tab">Live</span><span class="tab">Top Trends</span><span class="tab active">🎯 Pregame · Προτάσεις</span></nav>
+<section class="panel"><div class="head"><div><div class="eyebrow">PRE-MATCH ONLY</div><h2>Υποψήφιοι αγώνες</h2><p>Αξιολόγηση πριν από τη σέντρα · έως μία τελική επιλογή ανά αγώνα.</p></div><span class="status">ΠΙΛΟΤΙΚΗ ΠΡΟΕΠΙΣΚΟΠΗΣΗ</span></div>
+<div class="actions"><button class="btn" type="button" disabled>Έλεγχος υποψήφιων αγώνων</button><span class="hint">Η σύνδεση με πραγματικό πρόγραμμα αγώνων δεν έχει ενεργοποιηθεί σε αυτό το ασφαλές preview.</span></div>
+<div class="notice"><strong>Οι ενεργές προτάσεις παραμένουν κλειδωμένες.</strong>Δεν έχουν εγκριθεί ακόμη τα αριθμητικά κριτήρια επιλογής και βαθμονόμησης. Δεν εμφανίζονται κατασκευασμένοι αγώνες ή ποσοστά.</div>
+<div class="empty"><b>Δεν υπάρχουν φορτωμένοι αγώνες</b><p>Αυτό το preview παρουσιάζει τη διάταξη και τους κανόνες της ενότητας, όχι πραγματικά δεδομένα ή στοιχηματικές προτάσεις.</p></div>
+<div class="markets"><div class="market"><b>Over 1.5</b><small>Σύνολο αγώνα · επιτρεπόμενη αγορά</small></div><div class="market"><b>Over 2.5</b><small>Σύνολο αγώνα · επιτρεπόμενη αγορά</small></div><div class="market"><b>Over 0.5 · 1ο ημίχρονο</b><small>Μόνο με επαληθευμένα δεδομένα ημιχρόνου</small></div><div class="market"><b>Goal-Goal</b><small>Ανεξάρτητη τεκμηρίωση και για τις δύο ομάδες</small></div></div>
+</section><footer>Preview μόνο για έλεγχο εμφάνισης · Δεν συνδέεται με production database, providers ή live alerts.</footer>
+</main></body></html>
