@@ -42,6 +42,7 @@ function historyRows() {
 test("extractFixtures accepts only future, identified pre-match fixtures", () => {
   const payload = { feeds: [{ code: "eng.1", events: [
     scoreboardEvent({ id: "future", date: kickoff, state: "pre", home: "Home FC", away: "Away FC" }),
+    scoreboardEvent({ id: "future-alias", date: kickoff, state: "pre", home: "Home FC", away: "Away FC" }),
     scoreboardEvent({ id: "finished", date: "2026-12-14T08:00:00.000Z", state: "post", home: "Home FC", away: "Away FC", homeScore: 1, awayScore: 0 }),
     scoreboardEvent({ id: "unknown", date: kickoff, state: "pre", home: "Home FC", away: "Away FC", source: "unknown" })
   ] }] };
@@ -49,6 +50,8 @@ test("extractFixtures accepts only future, identified pre-match fixtures", () =>
   assert.equal(fixtures.length, 2);
   assert.equal(fixtures[0].id, "future");
   assert.equal(fixtures[0].source, "ESPN public scoreboard");
+  assert.equal(fixtures.filter(item => item.homeTeam === "Home FC" && item.awayTeam === "Away FC").length, 1,
+    "same teams and kickoff must collapse across provider-specific event IDs");
 });
 
 test("scan persists one supported proposal with evidence and remains idempotent", async () => {
