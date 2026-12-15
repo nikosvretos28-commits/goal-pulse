@@ -2,7 +2,7 @@
 
 function normalizeTeamName(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/\b(fc|cf|sc|afc|club|football|soccer|women|woman|ladies|female)\b/g, " ")
+    .toLowerCase().replace(/\b(women|woman|ladies|female)\b/g, " women ").replace(/\b(fc|cf|sc|afc|club|football|soccer)\b/g, " ")
     .replace(/[^a-z0-9]+/g, " ").trim();
 }
 

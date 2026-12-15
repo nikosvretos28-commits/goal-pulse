@@ -15,8 +15,12 @@ function normalizeSportScoreLabel(value) {
   return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 }
 function finiteSot(value) {
-  if (value == null || typeof value === "object") return null;
-  const parsed = Number.parseFloat(String(value).replace("%", "").replace(",", "."));
+  if (value == null || typeof value === "boolean" || typeof value === "object") return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  const normalized = typeof value === "string"
+    ? value.trim().replace(/,/g, ".").replace(/%$/, "").trim()
+    : value;
+  const parsed = Number(normalized);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 function firstScalar(object, keys) {

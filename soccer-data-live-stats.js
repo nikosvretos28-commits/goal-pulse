@@ -5,8 +5,8 @@ function normalizeSoccerDataTeamName(value) {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/(women|woman|ladies|female)\s*$/g, " ")
-    .replace(/\b(fc|cf|sc|afc|club|football|soccer|women|woman|ladies|female)\b/g, " ")
+    .replace(/(women|woman|ladies|female)\s*$/g, " women ")
+    .replace(/\b(fc|cf|sc|afc|club|football|soccer)\b/g, " ").replace(/\b(women|woman|ladies|female)\b/g, " women ")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 }
@@ -17,8 +17,12 @@ function teamName(value) {
 }
 
 function numericOrNull(value) {
-  if (value === null || value === undefined || value === "") return null;
-  const parsed = Number(String(value).replace("%", "").replace(",", "."));
+  if (value == null || typeof value === "boolean" || typeof value === "object") return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  const normalized = typeof value === "string"
+    ? value.trim().replace(/,/g, ".").replace(/%$/, "").trim()
+    : value;
+  const parsed = Number(normalized);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
@@ -78,7 +82,7 @@ function extractSoccerDataLiveStats(payload) {
   };
 
   return {
-    matchId: typeof data.match_id === "string" ? data.match_id : null,
+    matchId: data.match_id == null ? null : String(data.match_id),
     matchStatus: data.meta?.match_status || null,
     elapsedMinutes: numericOrNull(data.meta?.elapsed_minutes),
     homeGoals: numericOrNull(data.meta?.home_goals),
@@ -90,6 +94,11 @@ function extractSoccerDataLiveStats(payload) {
 
 function applySoccerDataLiveStats(match, fixture, normalizedStats) {
   if (!match || !fixture || !normalizedStats) return { suppliedFields: 0, suppliedSot: false };
+  const responseMatchId = normalizedStats.matchId == null ? "" : String(normalizedStats.matchId);
+  const requestedFixtureId = fixture.id == null ? "" : String(fixture.id);
+  if (responseMatchId && requestedFixtureId && responseMatchId !== requestedFixtureId) {
+    return { suppliedFields: 0, suppliedSot: false, rejected: "fixture_id_mismatch" };
+  }
 
   const fixtureHome = normalizeSoccerDataTeamName(teamName(fixture.home_team || fixture.home));
   const fixtureAway = normalizeSoccerDataTeamName(teamName(fixture.away_team || fixture.away));

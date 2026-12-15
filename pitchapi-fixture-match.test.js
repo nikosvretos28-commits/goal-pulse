@@ -142,3 +142,39 @@ test("lists same-country PitchAPI leagues for diagnosing missing competition cov
   assert.deepEqual(findPitchApiLeaguesByCountry(mexico, "Mexico"), mexico);
   assert.deepEqual(findPitchApiLeaguesByCountry(india, "India"), india);
 });
+
+
+test("preserves women's team identity in PitchAPI fixture matching", () => {
+  const rows = [{ id: "m_123456", home_team: { name: "Arsenal" }, away_team: { name: "Chelsea Women" } }];
+  assert.deepEqual(findPitchApiFixtureCandidates(rows, { homeName: "Arsenal", awayName: "Chelsea" }), []);
+  assert.deepEqual(findPitchApiFixtureCandidates(rows, { homeName: "Arsenal", awayName: "Chelsea Women" }), [rows[0]]);
+});
+
+
+test("resolves the SportScore Saudi Arabia Division 1 label to PitchAPI Saudi First Division", () => {
+  const leagues = [
+    { id: "l_123456", name: "Saudi First Division", country: { name: "Saudi Arabia", code: "SAU" } },
+    { id: "l_654321", name: "Saudi Pro League", country: { name: "Saudi Arabia", code: "SAU" } }
+  ];
+  assert.deepEqual(findPitchApiLeagueCandidates(leagues, {
+    name: "Saudi Arabia Division 1", country: "Saudi Arabia"
+  }), [leagues[0]]);
+});
+
+test("does not apply the generic International label as a country restriction", () => {
+  const leagues = [
+    { id: "l_123456", name: "Saudi First Division", country: { name: "Saudi Arabia", code: "SAU" } },
+    { id: "l_654321", name: "Saudi Pro League", country: { name: "Saudi Arabia", code: "SAU" } }
+  ];
+  assert.deepEqual(findPitchApiLeagueCandidates(leagues, {
+    name: "Saudi Arabia Division 1", country: "International"
+  }), [leagues[0]]);
+});
+
+test("normalizes the observed Al-Tai / Al Taee spelling and KSA suffix variants", () => {
+  const rows = [{ id: "m_123456", home_team: { name: "Al Taee" },
+    away_team: { name: "Al Najma" }, status: "not_started" }];
+  assert.deepEqual(findPitchApiFixtureCandidates(rows, {
+    homeName: "Al-Tai", awayName: "Al Najma(KSA)"
+  }), [rows[0]]);
+});

@@ -75,6 +75,25 @@ test('SportScore exact-match detail parses finished full-time and half-time scor
   });
 });
 
+test('SportScore completed full-time result can be used for second-half settlement without halftime data', () => {
+  const payload = {
+    match: {
+      home: 'All Saints Utd FC',
+      away: 'Pigotts Bullets FC',
+      home_score: 2,
+      away_score: 1,
+      status: 'finished',
+      date: '2026-12-13T20:00:00Z'
+    }
+  };
+  assert.equal(extractSportScoreSummarySettlement(payload), null);
+  assert.deepEqual(extractSportScoreSummarySettlement(payload, { requireHalfTime: false }), {
+    home: 'All Saints Utd FC', away: 'Pigotts Bullets FC',
+    homeScore: 2, awayScore: 1, homeHtScore: null, awayHtScore: null,
+    date: '2026-12-13', league: ''
+  });
+});
+
 test('SportScore exact-match detail supports nested score objects and refuses incomplete results', () => {
   const payload = {
     data: {

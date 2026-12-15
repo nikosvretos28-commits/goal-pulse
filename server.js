@@ -42,11 +42,14 @@ const { buildIndependentAiTriggers, sotTriggerConfirmationKey } = require("./ai-
 const { summarizeEliteDataAudit } = require("./elite-data-audit");
 const { buildFiveBotDailyReport } = require("./elite-five-bots");
 const { addRollingTrends } = require("./rolling-trend-history");
-const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow } = require("./live-intelligence");
+const { buildLiveIntelligenceAnalysis, buildShotDerivedMinuteWindow, sumAvailableTeamMetric } = require("./live-intelligence");
 const { createLiveIntelligenceRuntime } = require("./live-intelligence-runtime");
 const { createSharedLiveMetricsCoordinator } = require("./shared-live-metrics-coordinator");
-const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
+const { extractGoalApiLiveFixtures, extractGoalApiFixtureStats, describeGoalApiFixtureStatsPayload, matchGoalApiFixture, isGoalApiStatsCacheFresh, setGoalApiStatsCacheEntry, countGoalApiStatsCached, applyGoalApiFixtureStats, getGoalApiRetryDelayMs } = require("./goal-api-live-stats");
+const { matchSportApiFixture, extractSportApiFixtureStats, applySportApiFixtureStats, isSportApiStatsCacheFresh, isSportApiStatsCacheEntryFresh } = require("./sportapi-live-stats");
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
+const { parsePitchLiveStat, fillPitchLiveStatIfMissing } = require("./pitchapi-live-stat-parser");
+const { isPitchLivePayloadFresh } = require("./pitchapi-live-freshness");
 let Pool = null;
 try { ({ Pool } = require("pg")); } catch {}
 
@@ -245,6 +248,7 @@ const VAPID_SUBJECT = process.env.VAPID_SUBJECT || "mailto:nikosvretos28@gmail.c
 const pushSubscriptions = new Map();
 const pushRateLimit = new Map();
 const PUSH_SCAN_TOKEN = process.env.PUSH_SCAN_TOKEN || require("node:crypto").randomBytes(32).toString("hex");
+let pushScanInFlight = false;
 const POWER_GAMES_ADMIN_PIN = process.env.POWER_GAMES_ADMIN_PIN || "";
 // Temporary preview switch. Disabled by default; when enabled, private read-only panels are accessible without PIN.
 const GOALMATRIX_PREVIEW_UNLOCK = process.env.GOALMATRIX_PREVIEW_UNLOCK === "true";
@@ -399,8 +403,13 @@ async function fetchSportScoreHistoricalSettlement(eventId, expected = {}) {
   let parsed = cached && now - cached.at < cached.ttlMs ? cached.result : undefined;
 
   if (parsed === undefined) {
-    const detail = await fetchSportScoreMatchDetail(matchId, null, "default", true);
+    const detail = await fetchSportScoreMatchDetail(matchId, null, "settlement", true);
     if (!detail.ok) {
+      if (detail.status === 429) {
+        console.info("[settlement] SportScore exact-match lookup deferred by shared 12/60 budget or cooldown:", JSON.stringify({ eventId: matchId, rateLimited: Boolean(detail.rateLimited), cooldown: Boolean(detail.cooldown) }));
+      } else {
+        console.warn("[settlement] SportScore exact-match detail request failed:", JSON.stringify({ eventId: matchId, status: detail.status || null }));
+      }
       if (detail.status === 404) {
         sportScoreHistoricalSettlementCache.set(matchId, { at: Date.now(), result: null, ttlMs: 60 * 60 * 1000 });
       } else if (detail.status !== 429) {
@@ -408,10 +417,10 @@ async function fetchSportScoreHistoricalSettlement(eventId, expected = {}) {
       }
       return null;
     }
-    parsed = extractSportScoreSummarySettlement(detail.payload);
+    parsed = extractSportScoreSummarySettlement(detail.payload, { requireHalfTime: false });
     sportScoreHistoricalSettlementCache.set(matchId, {
       at: Date.now(), result: parsed,
-      ttlMs: parsed ? SPORT_SCORE_HISTORICAL_SETTLEMENT_CACHE_MS : 15 * 60 * 1000
+      ttlMs: parsed && parsed.homeHtScore != null && parsed.awayHtScore != null ? SPORT_SCORE_HISTORICAL_SETTLEMENT_CACHE_MS : 15 * 60 * 1000
     });
     if (sportScoreHistoricalSettlementCache.size > 2000) {
       sportScoreHistoricalSettlementCache.delete(sportScoreHistoricalSettlementCache.keys().next().value);
@@ -426,6 +435,13 @@ async function fetchSportScoreHistoricalSettlement(eventId, expected = {}) {
   }
 
   if (!parsed) return null;
+  const requireHalfTime = expected.requireHalfTime !== false;
+  if (requireHalfTime && (parsed.homeHtScore == null || parsed.awayHtScore == null)) {
+    console.info("[settlement] SportScore exact-match result has no verified half-time score required by this alert:", JSON.stringify({
+      eventId: matchId, home: parsed.home, away: parsed.away
+    }));
+    return null;
+  }
   const expectedHome = normalizeFixtureName(expected.home);
   const expectedAway = normalizeFixtureName(expected.away);
   if (!expectedHome || !expectedAway ||
@@ -465,6 +481,61 @@ async function fetchSportScoreHistoricalSettlement(eventId, expected = {}) {
     homeHtScore: result.homeHtScore, awayHtScore: result.awayHtScore
   }));
   return result;
+}
+
+const SPORT_SCORE_SETTLEMENT_PREFETCH_MAX = 2;
+
+async function prefetchPendingSportScoreSettlementDetails() {
+  if (!analyticsPool) return;
+  let attempted = 0;
+  let resolved = 0;
+  let cachedSkipped = 0;
+  try {
+    const pending = await analyticsPool.query(
+      "SELECT alert_id,payload,created_at FROM alert_history WHERE (lower(trim(COALESCE(payload->>'outcome',''))) IN ('','εκκρεμεί','pending','σε εκκρεμότητα','εκκρεμές') OR lower(trim(COALESCE(payload->>'betOutcome',''))) IN ('','εκκρεμεί','pending','σε εκκρεμότητα','εκκρεμές')) AND COALESCE(payload->>'level','AI')='AI' AND COALESCE(payload->>'eventId','') LIKE 'sportscore:%' AND COALESCE(payload->>'market','') ILIKE '%over%' AND COALESCE(payload->>'market','') NOT ILIKE '%asian%' AND COALESCE(payload->>'market','') NOT ILIKE '%corner%' ORDER BY created_at ASC LIMIT 50"
+    );
+    for (const row of pending.rows || []) {
+      if (attempted >= SPORT_SCORE_SETTLEMENT_PREFETCH_MAX) break;
+      const alert = typeof row.payload === "string" ? JSON.parse(row.payload) : (row.payload || {});
+      const eventId = String(alert.eventId || "").trim();
+      const matchId = eventId.replace(/^sportscore:/i, "");
+      if (!/^[a-z0-9]+$/i.test(matchId)) continue;
+      const cached = sportScoreHistoricalSettlementCache.get(matchId);
+      if (cached && Date.now() - cached.at < cached.ttlMs) {
+        cachedSkipped++;
+        continue;
+      }
+      const minuteMatch = String(alert.minuteNumber ?? alert.minute ?? "").match(/(\d{1,3})/);
+      const signalMinute = Number(alert.minuteNumber ?? (minuteMatch ? minuteMatch[1] : NaN));
+      const explicitPeriod = String(alert.periodAtSignal || "").toLowerCase();
+      const firstHalf = explicitPeriod
+        ? explicitPeriod === "first_half"
+        : Number.isFinite(signalMinute) && signalMinute <= 45;
+      const secondHalf = explicitPeriod
+        ? explicitPeriod === "second_half" || explicitPeriod === "halftime"
+        : !firstHalf && Number.isFinite(signalMinute) && signalMinute > 45;
+      if (!firstHalf && !secondHalf) continue;
+      const home = alert.home || (Array.isArray(alert.teams) ? alert.teams[0] : "");
+      const away = alert.away || (Array.isArray(alert.teams) ? alert.teams[1] : "");
+      if (!home || !away) continue;
+      const date = String(alert.kickoffAt || alert.matchDate || alert.fixtureDate || "").slice(0, 10) ||
+        (row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : "");
+      attempted++;
+      console.info("[settlement] Early exact-ID prefetch attempting:", JSON.stringify({
+        eventId, home, away, date, period: firstHalf ? "first_half" : "second_half"
+      }));
+      const result = await fetchSportScoreHistoricalSettlement(eventId, {
+        home, away, date, requireHalfTime: firstHalf
+      });
+      if (result) resolved++;
+    }
+    console.info("[settlement] Early exact-ID prefetch completed:", JSON.stringify({
+      pendingRows: pending.rows?.length || 0, attempted, resolved, cachedSkipped,
+      maxPerScan: SPORT_SCORE_SETTLEMENT_PREFETCH_MAX
+    }));
+  } catch (error) {
+    console.warn("[settlement] Early exact-ID prefetch skipped:", String(error.message || error).slice(0, 180));
+  }
 }
 
 // Keep historical settlement lookups from competing with the live-stat detail feed.
@@ -956,8 +1027,10 @@ async function runProtocolAnalyst() {
         totalSotSupport: stats.totalSotSupport !== null && stats.totalSotSupport !== undefined && Number.isFinite(Number(stats.totalSotSupport)) ? Number(stats.totalSotSupport) : null,
         historicalOverSupport: stats.historicalOverSupport !== null && stats.historicalOverSupport !== undefined && String(stats.historicalOverSupport).trim() !== "" && Number.isFinite(Number(stats.historicalOverSupport)) ? Number(stats.historicalOverSupport) : null,
         shotQualityBand: stats.shotsOnTargetInsideBox == null && stats.bigChances == null ? "missing"
-          : (Number(stats.shotsOnTargetInsideBox || 0) >= 4 || Number(stats.bigChances || 0) >= 3 ? "strong"
-            : (Number(stats.shotsOnTargetInsideBox || 0) >= 2 || Number(stats.bigChances || 0) >= 1 ? "some" : "low")),
+          : ((stats.shotsOnTargetInsideBox != null && Number.isFinite(Number(stats.shotsOnTargetInsideBox)) && Number(stats.shotsOnTargetInsideBox) >= 4) ||
+             (stats.bigChances != null && Number.isFinite(Number(stats.bigChances)) && Number(stats.bigChances) >= 3) ? "strong"
+            : ((stats.shotsOnTargetInsideBox != null && Number.isFinite(Number(stats.shotsOnTargetInsideBox)) && Number(stats.shotsOnTargetInsideBox) >= 2) ||
+               (stats.bigChances != null && Number.isFinite(Number(stats.bigChances)) && Number(stats.bigChances) >= 1) ? "some" : "low")),
         liveConversionBand: stats.liveConversionSupport == null ? "missing"
           : (Number(stats.liveConversionSupport) >= 1.5 ? "high" : Number(stats.liveConversionSupport) > 0 ? "some" : "none"),
         shotBand: "missing",
@@ -1430,7 +1503,7 @@ function getSportScoreRetryAfterMs(response, now = Date.now()) {
 }
 const sportScoreMatchDetailInflight = new Map();
 const sportScoreDetailScheduler = createFairRequestScheduler({
-  scopeOrder: ["cloud-alert", "matrix-alert", "high-activity", "default"],
+  scopeOrder: ["settlement", "cloud-alert", "matrix-alert", "high-activity", "default"],
   // Provider pacing is enforced immediately before outbound requests below.
   // The scheduler itself must drain blocked work promptly so a full 12/minute
   // budget cannot keep the entire /api/live-metrics response waiting for minutes.
@@ -4364,9 +4437,17 @@ const server = http.createServer(async (req, res) => {
     if (!PUSH_SCAN_TOKEN || req.headers.authorization !== "Bearer " + PUSH_SCAN_TOKEN) {
       return send(res, 401, { error: "Unauthorized scanner" });
     }
+    if (pushScanInFlight) {
+      console.info("[settlement] Push scan skipped because another scan is already in progress.");
+      return send(res, 202, { ok: true, skipped: true, reason: "scan_in_progress" });
+    }
+    pushScanInFlight = true;
     try {
       const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
       const base = "http://127.0.0.1:" + PORT;
+      // Reserve up to two existing SportScore detail slots for the oldest pending
+      // exact-ID settlements before live-stat collectors consume the shared 12/60 budget.
+      await prefetchPendingSportScoreSettlementDetails();
       // Scoreboard identity/score data and live statistics are independent inputs.
       // Fetch them together so the scanner does not wait for one endpoint before
       // starting the other; keep the existing timeouts and all downstream logic.
@@ -4634,11 +4715,11 @@ const server = http.createServer(async (req, res) => {
             // ESPN's scoreboard can omit period linescores even when its per-event summary
             // exposes the verified first-half goals. Use that summary only for an exact
             // completed ESPN fixture; cache results and cap this fallback at five calls/minute.
-            if (firstHalf && !completedHasHalfTime && alertHome && alertAway &&
+            if (((firstHalf && !completedHasHalfTime) || (secondHalf && !completed)) && alertHome && alertAway &&
                 /^sportscore:/i.test(String(alert.eventId || row.event_id || ""))) {
               const sportScoreResult = await fetchSportScoreHistoricalSettlement(
                 String(alert.eventId || row.event_id || ""),
-                { home: alertHome, away: alertAway, date: alertDate }
+                { home: alertHome, away: alertAway, date: alertDate, requireHalfTime: firstHalf }
               );
               if (sportScoreResult) {
                 completed = sportScoreResult;
@@ -4895,7 +4976,8 @@ const server = http.createServer(async (req, res) => {
                   alert.evaluatedAt = now;
                   alert.evaluationRule = "legacy_power_ranking_sibling_reconciliation";
                   alert.betSettlementReason = "Unanimous settlement inherited from settled Over alerts for the same fixture and half";
-                  await analyticsPool.query("UPDATE alert_history SET payload=$2::jsonb,updated_at=NOW() WHERE alert_id=$1", [row.alert_id, JSON.stringify(alert)]);
+                  const siblingWrite = await analyticsPool.query("UPDATE alert_history SET payload=$2::jsonb,updated_at=NOW() WHERE alert_id=$1 AND COALESCE(payload->>'betOutcome','pending') IN ('pending','') RETURNING alert_id", [row.alert_id, JSON.stringify(alert)]);
+                  if (siblingWrite.rowCount !== 1) continue;
                   console.info("[settlement] Legacy Power Ranking alert reconciled from unanimous siblings:", JSON.stringify({ alertId: row.alert_id, eventId: alert.eventId || row.event_id || null, outcome: alert.betOutcome, score: alert.betFinalScore, siblingCount: siblings.length }));
                   continue;
                 }
@@ -4953,10 +5035,14 @@ const server = http.createServer(async (req, res) => {
             }
             alert.evaluatedAt = now;
             alert.evaluationRule = firstHalf ? "end_of_first_half_score" : "end_of_match_score";
-            await analyticsPool.query(
-              "UPDATE alert_history SET payload=$2::jsonb,updated_at=NOW() WHERE alert_id=$1",
+            const settledWrite = await analyticsPool.query(
+              "UPDATE alert_history SET payload=$2::jsonb,updated_at=NOW() WHERE alert_id=$1 AND COALESCE(payload->>'betOutcome','pending') IN ('pending','') RETURNING alert_id",
               [row.alert_id, JSON.stringify(alert)]
             );
+            if (settledWrite.rowCount !== 1) {
+              console.warn("[settlement] AI alert write skipped because it was no longer pending or was not unique:", JSON.stringify({ alertId: row.alert_id, rowCount: settledWrite.rowCount }));
+              continue;
+            }
             console.info("AI alert auto-settled:", JSON.stringify({
               alertId: row.alert_id,
               eventId: alert.eventId || null,
@@ -5296,8 +5382,7 @@ const server = http.createServer(async (req, res) => {
         );
         if (!match.statsAvailable && !hasPersistedSotWindow) continue;
         const teams = match.teams;
-        const total = key => teams.every(team => team[key] != null)
-          ? teams.reduce((sum, team) => sum + Number(team[key] || 0), 0) : null;
+        const total = key => sumAvailableTeamMetric(teams, key);
         const minuteRawForEligibility = getMatchMinute(match);
         const minuteForEligibility = parseLiveMinute(minuteRawForEligibility);
         const statusForEligibility = [match.statusText, match.status, match.status_text]
@@ -5435,8 +5520,10 @@ const server = http.createServer(async (req, res) => {
         const sot10Validation = validateRollingSot({
           memoryDelta: memory10mSot, persistedDelta: persisted10mSot, cumulativeTotal: current.onTarget
         });
-        const onTarget = sot5Validation.value;
-        const onTarget10m = sot10Validation.value;
+        // Keep invalid/unavailable rolling windows as null at the server boundary.
+        // The validator's numeric zero is an internal fail-closed sentinel, not an observed statistic.
+        const onTarget = sot5Validation.valid ? sot5Validation.value : null;
+        const onTarget10m = sot10Validation.valid ? sot10Validation.value : null;
         const perTeamMetricWindow = (currentRows, memoryBaseline, trend, metric, minAge, maxAge) => {
           let values = null;
           if (Array.isArray(currentRows) && Array.isArray(memoryBaseline) && currentRows.length >= 2) {
@@ -5758,7 +5845,9 @@ const server = http.createServer(async (req, res) => {
         const evidenceKinds = [onTarget, corners, attacks, dangerous].filter(value => value > 0).length;
         // Corners add limited supporting weight; they can never trigger an alert alone.
         // Clean-sheet history is not supplied consistently by this live feed, so it is not imputed.
+        // Numeric zero is retained only for fail-closed internal scoring; never serialize it as an observed SOT count.
         const totalOnTarget = current.onTarget == null ? 0 : Number(current.onTarget);
+        const reportedTotalOnTarget = current.onTarget == null ? null : totalOnTarget;
         const totalAttacks = current.attacks == null ? 0 : Number(current.attacks);
         const totalDangerous = current.dangerous == null ? 0 : Number(current.dangerous);
         const totalCorners = current.corners == null ? 0 : Number(current.corners);
@@ -6353,7 +6442,7 @@ const server = http.createServer(async (req, res) => {
             periodAtSignal: oddsPeriod, reason, outcome: "εκκρεμεί", betOutcome: "pending",
             evaluationRule: "end_of_relevant_half",
             ...(currentHomeScore != null && currentAwayScore != null ? { startScore: Number(currentHomeScore) + Number(currentAwayScore), startHomeScore: Number(currentHomeScore), startAwayScore: Number(currentAwayScore) } : {}),
-            statsAtSignal: { onTarget, onTarget10m, totalOnTarget, manAdvantagePressure, redCardTeam: redCardInfo?.team || null, advantagedTeam: redCardInfo?.advantagedTeam || null, manAdvantageSot5, manAdvantageSot10, manAdvantageDanger5, manAdvantageDanger10, sotPressure5, sotPressure10, dangerousAttacks5, dangerousAttacks10, corners, attacks, dangerous, preMatchHistory: preMatchSeason.context || null, ...(totalXG != null ? { xG: totalXG } : {}) }
+            statsAtSignal: { onTarget, onTarget10m, totalOnTarget: reportedTotalOnTarget, manAdvantagePressure, redCardTeam: redCardInfo?.team || null, advantagedTeam: redCardInfo?.advantagedTeam || null, manAdvantageSot5, manAdvantageSot10, manAdvantageDanger5, manAdvantageDanger10, sotPressure5, sotPressure10, dangerousAttacks5, dangerousAttacks10, corners, attacks, dangerous, preMatchHistory: preMatchSeason.context || null, ...(totalXG != null ? { xG: totalXG } : {}) }
           }, ["betOutcome", "outcome", "betSettlementLabel", "betFinalScore", "betSettledAt", "evaluatedAt", "evaluationRule"]);
           // Persist every protocol-qualified AI alert independently of push delivery.
           // Push subscriptions are optional; an empty subscriber list must not hide alerts in-app.
@@ -6409,7 +6498,7 @@ const server = http.createServer(async (req, res) => {
                        Array.isArray(dangerousAttacks10) && dangerousAttacks10.some(value => value != null && value >= 10)
                       ? ["dangerous_attacks_pressure"] : [])
                   ],
-                  statsAtSignal: { onTarget, onTarget10m, totalOnTarget, xGQualifies, recentSotQualifies, cumulativeSotQualifies, manAdvantagePressure, manAdvantageSot5, manAdvantageSot10, manAdvantageDanger5, manAdvantageDanger10, dangerousAttacks5, dangerousAttacks10, teamShotProfiles, liveConversionSupport, ...(current.shotsOnTargetInsideBox != null ? { shotsOnTargetInsideBox: current.shotsOnTargetInsideBox } : {}), ...(current.bigChances != null ? { bigChances: current.bigChances } : {}), corners, attacks, dangerous, ...(totalXG != null && Number.isFinite(totalXG) ? { xG: totalXG } : {}), ...(xGDelta != null ? { xGDelta } : {}), dirtySheetSupport, dirtySheetHomeRate: dirtySheet.homeRate, dirtySheetAwayRate: dirtySheet.awayRate, dirtySheetSample: dirtySheet.sample, historicalOverLine: historicalOver.line, historicalOverSupport: historicalOver.support, historicalOverHomeRate: historicalOver.homeRate, historicalOverAwayRate: historicalOver.awayRate, historicalOverHomeSample: historicalOver.homeSample, historicalOverAwaySample: historicalOver.awaySample, preMatchHistory: preMatchSeason.context || null, preMatchHistoryScore: matchupEvidence.score, preMatchHistoryReasons: matchupEvidence.reasons, supportingCriteriaScore, evidenceKinds, points }
+                  statsAtSignal: { onTarget, onTarget10m, totalOnTarget: reportedTotalOnTarget, xGQualifies, recentSotQualifies, cumulativeSotQualifies, manAdvantagePressure, manAdvantageSot5, manAdvantageSot10, manAdvantageDanger5, manAdvantageDanger10, dangerousAttacks5, dangerousAttacks10, teamShotProfiles, liveConversionSupport, ...(current.shotsOnTargetInsideBox != null ? { shotsOnTargetInsideBox: current.shotsOnTargetInsideBox } : {}), ...(current.bigChances != null ? { bigChances: current.bigChances } : {}), corners, attacks, dangerous, ...(totalXG != null && Number.isFinite(totalXG) ? { xG: totalXG } : {}), ...(xGDelta != null ? { xGDelta } : {}), dirtySheetSupport, dirtySheetHomeRate: dirtySheet.homeRate, dirtySheetAwayRate: dirtySheet.awayRate, dirtySheetSample: dirtySheet.sample, historicalOverLine: historicalOver.line, historicalOverSupport: historicalOver.support, historicalOverHomeRate: historicalOver.homeRate, historicalOverAwayRate: historicalOver.awayRate, historicalOverHomeSample: historicalOver.homeSample, historicalOverAwaySample: historicalOver.awaySample, preMatchHistory: preMatchSeason.context || null, preMatchHistoryScore: matchupEvidence.score, preMatchHistoryReasons: matchupEvidence.reasons, supportingCriteriaScore, evidenceKinds, points }
                 };
                 await analyticsPool.query(
                   "INSERT INTO alert_history(alert_id,event_id,level,created_at,payload,updated_at) VALUES($1,$2,$3,to_timestamp($4/1000.0),$5::jsonb,NOW()) ON CONFLICT(alert_id) DO NOTHING",
@@ -6489,6 +6578,8 @@ const server = http.createServer(async (req, res) => {
     } catch (error) {
       console.error("Background push scan failed:", error.message);
       return send(res, 503, { error: "Background scan failed", detail: error.message });
+    } finally {
+      pushScanInFlight = false;
     }
   }
 
@@ -7831,8 +7922,7 @@ const server = http.createServer(async (req, res) => {
                         encodeURIComponent(String(pitchFixture.id)) + "/live", 15000);
                       const liveData = livePayload?.data || {};
                       const liveRows = Array.isArray(liveData.stats) ? liveData.stats : [];
-                      if (liveData.live === true && liveRows.length &&
-                          (!Number.isFinite(Number(liveData.age_seconds)) || Number(liveData.age_seconds) <= 60)) {
+                      if (isPitchLivePayloadFresh(liveData, liveRows, 60)) {
                         pitchApiSportScoreFallbackDiagnostics.liveFetched++;
                         const sameOrientation = getPitchApiFixtureOrientation(
                           pitchFixture?.home_team?.name,
@@ -7848,8 +7938,9 @@ const server = http.createServer(async (req, res) => {
                             );
                             if (found) {
                               const raw = found[side];
-                              const parsed = Number.parseFloat(String(raw ?? "").replace("%", "").replace(",", "."));
-                              if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+                              const isPossession = ["ball_possession", "possession", "possession_percentage"].includes(alias);
+                              const parsed = parsePitchLiveStat(raw, isPossession ? { max: 100 } : {});
+                              if (parsed !== null) return parsed;
                             }
                           }
                           if (!exactOnly) return null;
@@ -7860,10 +7951,7 @@ const server = http.createServer(async (req, res) => {
                           const targetSide = team.homeAway === "away" ? "away" : "home";
                           const sourceSide = sameOrientation ? targetSide : (targetSide === "home" ? "away" : "home");
                           const fill = (key, value) => {
-                            if (team[key] == null && value != null) {
-                              team[key] = value;
-                              supplied = true;
-                            }
+                            if (fillPitchLiveStatIfMissing(team, key, value)) supplied = true;
                           };
                           fill("shotsOnTarget", readExactSotStat(liveRows, sourceSide));
                           fill("psxg", readPitchLiveStat(sourceSide, ["psxg","post_shot_xg","post_shot_expected_goals","expected_goals_on_target","xgot"]));
@@ -8761,7 +8849,7 @@ const server = http.createServer(async (req, res) => {
           const sides = item.match.teams || [];
           const missingSot = sides.length >= 2 && sides.slice(0, 2).some(team => team.shotsOnTarget == null);
           const cached = goalApiLiveStatsCache.get(String(item.fixture.id));
-          return missingSot && (!cached || now - cached.at >= GOAL_API_STATS_CACHE_MS);
+          return missingSot && !isGoalApiStatsCacheFresh(cached, now, GOAL_API_STATS_CACHE_MS);
         }).sort((a, b) => {
           const aAt = goalApiLiveStatsCache.get(String(a.fixture.id))?.at ?? 0;
           const bAt = goalApiLiveStatsCache.get(String(b.fixture.id))?.at ?? 0;
@@ -8788,7 +8876,7 @@ const server = http.createServer(async (req, res) => {
               if (response.ok) {
                 const payload = await response.json();
                 const stats = extractGoalApiFixtureStats(payload);
-                goalApiLiveStatsCache.set(fixtureId, { at: now, stats });
+                setGoalApiStatsCacheEntry(goalApiLiveStatsCache, fixtureId, stats, now);
                 goalApiConsecutiveFailures = 0;
                 goalApiBackoffUntil = 0;
                 const supplied = stats ? applyGoalApiFixtureStats(candidate.match, candidate.fixture, stats) :
@@ -8827,7 +8915,7 @@ const server = http.createServer(async (req, res) => {
           keyConfigured: true, catalogueFixtures: goalApiLiveCatalog.rows.length,
           matchedFixtures: matched.length,
           ambiguousMatches: matches.filter(match => matchGoalApiFixture(match, goalApiLiveCatalog.rows).ambiguous).length,
-          statsCached: goalApiLiveStatsCache.size,
+          statsCached: countGoalApiStatsCached(goalApiLiveStatsCache),
           candidate: candidate ? { home: candidate.match.home, away: candidate.match.away } : null,
           dailyLimit: GOAL_API_DAILY_REQUEST_LIMIT
         }));
@@ -8934,50 +9022,18 @@ const server = http.createServer(async (req, res) => {
         const mergedFixtureRows = [...baseFixtureRows, ...(israelLeagueFixtures?.rows || [])];
         const uniqueFixtureRows = Array.from(new Map(mergedFixtureRows.filter(fixture => fixture?.id != null).map(fixture => [String(fixture.id), fixture])).values());
         sportApiFixtures = { ...(sportApiFixtures || {}), rows: uniqueFixtureRows };
-        const normalizeSportApiTeam = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\b(fc|cf|sc|afc|club|football|soccer|women|woman|ladies|female|w)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
-        const fixtureByPair = new Map();
-        for (const fixture of sportApiFixtures?.rows || []) {
-          const home = normalizeSportApiTeam(fixture.home_team || fixture.home || fixture.home_short);
-          const away = normalizeSportApiTeam(fixture.away_team || fixture.away || fixture.away_short);
-          if (home && away && fixture.id != null) {
-            fixtureByPair.set(home + "|" + away, fixture);
-            fixtureByPair.set(away + "|" + home, fixture);
-          }
-        }
         const matched = matches.map(match => {
-          const home = normalizeSportApiTeam(match.home);
-          const away = normalizeSportApiTeam(match.away);
-          return { match, fixture: fixtureByPair.get(home + "|" + away) || fixtureByPair.get(away + "|" + home) || null };
+          const result = matchSportApiFixture(match, sportApiFixtures?.rows || []);
+          return { match, fixture: result.fixture, orientation: result.orientation, ambiguous: result.ambiguous };
         }).filter(item => item.fixture);
-        const applySportApiStats = (match, fixture, cached) => {
-          if (!cached?.values) return false;
-          const fixtureHome = normalizeSportApiTeam(fixture.home_team || fixture.home || fixture.home_short);
-          const sameOrientation = fixtureHome === normalizeSportApiTeam(match.home);
-          const homeStats = sameOrientation ? cached.values.home : cached.values.away;
-          const awayStats = sameOrientation ? cached.values.away : cached.values.home;
-          const sides = [match.teams?.find(team => team.homeAway === "home") || match.teams?.[0], match.teams?.find(team => team.homeAway === "away") || match.teams?.[1]];
-          let supplied = false;
-          for (const [index, team] of sides.entries()) {
-            if (!team) continue;
-            const source = index === 0 ? homeStats : awayStats;
-            for (const [key, value] of Object.entries(source || {})) {
-              if (team[key] == null && value != null && Number.isFinite(Number(value))) {
-                team[key] = Number(value);
-                supplied = true;
-              }
-            }
-          }
-          if (supplied) {
-            const currentSource = String(match.statsSource || "unknown");
-            if (!currentSource.includes("SportAPI")) match.statsSource = currentSource + "+SportAPI";
-            match.statsAvailable = true;
-          }
-          return supplied;
-        };
+        const applySportApiStats = (match, fixture, cached, orientation) =>
+          applySportApiFixtureStats(match, fixture, cached, orientation).suppliedFields > 0;
         // Reuse cached samples for every matching fixture without extra API calls.
         for (const item of matched) {
           const cached = sportApiFixtureStatsCache.get(String(item.fixture.id));
-          if (cached) applySportApiStats(item.match, item.fixture, cached);
+          if (isSportApiStatsCacheFresh(cached, now, SPORTAPI_STATS_REFRESH_MS)) {
+            applySportApiStats(item.match, item.fixture, cached, item.orientation);
+          }
         }
         // Canary budget: one fixture's stats endpoint at most every five minutes.
         // This intentionally tests real provider coverage before scaling beyond the
@@ -8990,7 +9046,7 @@ const server = http.createServer(async (req, res) => {
             const sides = item.match.teams || [];
             const missingSot = sides.length >= 2 && sides.slice(0, 2).some(team => team.shotsOnTarget == null);
             const cached = sportApiFixtureStatsCache.get(String(item.fixture.id));
-            return missingSot && (!cached || now - cached.at >= SPORTAPI_STATS_REFRESH_MS);
+            return missingSot && !isSportApiStatsCacheEntryFresh(cached, now, SPORTAPI_STATS_REFRESH_MS);
           })
           .sort((a, b) => {
             const aCached = sportApiFixtureStatsCache.get(String(a.fixture.id));
@@ -9025,31 +9081,10 @@ const server = http.createServer(async (req, res) => {
             });
             if (response.ok) {
               const payload = await response.json();
-              const normalizeSide = side => {
-                const raw = payload?.data?.[side] || {};
-                const number = value => {
-                  if (value == null || value === "") return null;
-                  const parsed = Number.parseFloat(String(value).replace("%", "").replace(",", "."));
-                  return Number.isFinite(parsed) ? parsed : null;
-                };
-                return {
-                  shotsOnTarget: number(raw.shots_on_target ?? raw.shots_on_goal),
-                  totalShots: number(raw.total_shots ?? raw.shots_total ?? raw.shots ?? raw.shot_attempts),
-                  shotsOffTarget: number(raw.shots_off_target ?? raw.off_target_shots ?? raw.shots_off_goal),
-                  dangerousAttacks: number(raw.dangerous_attacks ?? raw.dangerous_attacks_for ?? raw.dangerous_attacks_created),
-                  shotsInBox: number(raw.shots_in_box ?? raw.shots_inside_box ?? raw.shots_in_penalty_area ?? raw.total_shots_inside_box),
-                  bigChances: number(raw.big_chances ?? raw.big_chance ?? raw.big_chances_created),
-                  corners: number(raw.corners ?? raw.corner_kicks),
-                  possession: number(raw.possession ?? raw.ball_possession)
-                };
-              };
-              const cached = {
-                at: now,
-                available: payload?.available === true,
-                values: { home: normalizeSide("home"), away: normalizeSide("away") }
-              };
+              const extracted = extractSportApiFixtureStats(payload);
+              const cached = { at: now, available: extracted.available, values: extracted.values };
               sportApiFixtureStatsCache.set(fixtureId, cached);
-              const supplied = applySportApiStats(candidate.match, candidate.fixture, cached);
+              const supplied = applySportApiStats(candidate.match, candidate.fixture, cached, candidate.orientation);
               console.log("[SportAPI canary] stats response:", JSON.stringify({
                 fixtureId,
                 home: candidate.match.home,
@@ -9223,8 +9258,11 @@ const server = http.createServer(async (req, res) => {
       const read = (team, keys, source, updatedAt) => {
         for (const key of keys) {
           const raw = team?.[key];
-          if (raw !== null && raw !== undefined && raw !== "" && Number.isFinite(Number(raw)) && Number(raw) >= 0) {
-            return { available: true, value: Number(raw), source: source || null, updatedAt: updatedAt || null };
+          if (raw === null || raw === undefined || typeof raw === "boolean" || typeof raw === "object") continue;
+          if (typeof raw === "string" && !/^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(raw.trim())) continue;
+          const parsed = Number(typeof raw === "string" ? raw.trim().replace(",", ".") : raw);
+          if (Number.isFinite(parsed) && parsed >= 0) {
+            return { available: true, value: parsed, source: source || null, updatedAt: updatedAt || null };
           }
         }
         return { available: false, value: null, source: source || null, updatedAt: updatedAt || null };
@@ -9242,6 +9280,11 @@ const server = http.createServer(async (req, res) => {
         defensivePressures: ["defensivePressures", "pressures"],
         pressureRecoveries: ["pressureRecoveries", "pressure_recoveries"]
       };
+      const snapshot = team => Object.fromEntries(
+        Object.entries(metricKeys).map(([metric, keys]) => [
+          metric, read(team, keys, source, updatedAt)
+        ])
+      );
       const matches = (Array.isArray(payload.matches) ? payload.matches : []).map(match => {
         const teams = Array.isArray(match.teams) ? match.teams : [];
         const home = teams.find(team => team?.homeAway === "home") || teams[0] || {};
@@ -9384,7 +9427,8 @@ if (PUSH_SCAN_TOKEN && process.env.PUSH_SCAN_INTERVAL_ENABLED !== "false") {
         signal: AbortSignal.timeout(90_000)
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) console.error("Startup push scan returned HTTP " + response.status + ": " + (result.detail || result.error || "unknown error"));
+      if (result.skipped) console.log("Startup push scan skipped: another scan is already in progress.");
+      else if (!response.ok) console.error("Startup push scan returned HTTP " + response.status + ": " + (result.detail || result.error || "unknown error"));
       else console.log("Startup push scan completed:", JSON.stringify({
         liveMatches: Number(result.liveMatches || 0), statsMatches: Number(result.statsMatches || 0),
         checked: Number(result.checked || 0), candidates: Number(result.candidates || 0),
@@ -9403,7 +9447,9 @@ if (PUSH_SCAN_TOKEN && process.env.PUSH_SCAN_INTERVAL_ENABLED !== "false") {
         signal: AbortSignal.timeout(90_000)
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
+      if (result.skipped) {
+        console.log("Scheduled push scan skipped: another scan is already in progress.");
+      } else if (!response.ok) {
         console.error("Scheduled push scan returned HTTP " + response.status + ": " + (result.detail || result.error || "unknown error"));
       } else {
         console.log("Scheduled push scan completed:", JSON.stringify({
