@@ -198,6 +198,63 @@ function createPregameStore({ pool, clock = () => new Date() } = {}) {
     return result.rows || [];
   }
 
+  async function listProposals({ leagueCode, market, limit = 100 } = {}) {
+    await ensureSchema();
+    const boundedLimit = Math.max(1, Math.min(500, Number(limit) || 100));
+    const clauses = [];
+    const values = [];
+    if (leagueCode) { values.push(String(leagueCode)); clauses.push("p.league_code = $" + values.length); }
+    if (market) {
+      if (!MARKETS.has(market)) throw new TypeError("Unsupported Pregame market");
+      values.push(market); clauses.push("p.market = $" + values.length);
+    }
+    values.push(boundedLimit);
+    const where = clauses.length ? "WHERE " + clauses.join(" AND ") : "";
+    const result = await pool.query(
+      `SELECT p.id, p.fixture_id, p.league_code, p.kickoff_at,
+              p.home_team, p.away_team, p.market, p.model_version, p.source,
+              p.source_fetched_at, p.evidence, p.created_at,
+              s.outcome, s.final_home_score, s.final_away_score,
+              s.result_source, s.settled_at
+         FROM pregame_proposals p
+         LEFT JOIN pregame_settlements s ON s.proposal_id=p.id
+         ${where}
+        ORDER BY p.kickoff_at DESC
+        LIMIT ${values.length}`,
+      values
+    );
+    return result.rows || [];
+  }
+
+  async function listHistory({ leagueCode, market, limit = 100 } = {}) {
+    await ensureSchema();
+    const boundedLimit = Math.max(1, Math.min(500, Number(limit) || 100));
+    const clauses = [];
+    const values = [];
+    if (leagueCode) { values.push(String(leagueCode)); clauses.push("p.league_code = $" + values.length); }
+    if (market) {
+      if (!MARKETS.has(market)) throw new TypeError("Unsupported Pregame market");
+      values.push(market); clauses.push("p.market = $" + values.length);
+    }
+    values.push(boundedLimit);
+    const where = clauses.length ? "WHERE " + clauses.join(" AND ") : "";
+    const result = await pool.query(
+      `SELECT p.id AS proposal_id, p.fixture_id, p.league_code, p.kickoff_at,
+              p.home_team, p.away_team, p.market, p.model_version, p.source,
+              p.source_fetched_at, p.evidence AS proposal_evidence,
+              s.outcome, s.final_home_score, s.final_away_score,
+              s.half_time_home_score, s.half_time_away_score,
+              s.result_source, s.settled_at, s.evidence AS settlement_evidence
+         FROM pregame_settlements s
+         JOIN pregame_proposals p ON p.id=s.proposal_id
+         ${where}
+        ORDER BY s.settled_at DESC
+        LIMIT ${values.length}`,
+      values
+    );
+    return result.rows || [];
+  }
+
   async function getHistory({ from, to, leagueCode, market } = {}) {
     await ensureSchema();
     const clauses = [];
@@ -225,7 +282,7 @@ function createPregameStore({ pool, clock = () => new Date() } = {}) {
     return result.rows ?? [];
   }
 
-  return { ensureSchema, saveProposal, settleProposal, listPendingProposals, getHistory };
+  return { ensureSchema, saveProposal, settleProposal, listPendingProposals, listProposals, listHistory, getHistory };
 }
 
 module.exports = { createPregameStore, makeProposalKey, evaluateMarket, MARKETS };
