@@ -45,6 +45,10 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
     "Pregame preview must be limited to read-only scoreboard/history/public-proposal CORS");
   assert.ok(server.includes('url.pathname === "/api/pregame/public" && req.method === "GET"'),
     "saved Pregame proposals must have a public read-only endpoint");
+  const mainPage = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  assert.ok(mainPage.includes('id="pregameNavLink"'), "Pregame must be directly reachable from the primary product navigation");
+  assert.ok(mainPage.includes('id="pregamePanelToggle"'), "Pregame must retain its section control");
+  assert.ok(mainPage.indexOf('id="pregamePanel"') > mainPage.indexOf('id="topTrends"'), "Pregame panel must be a separate section after Top Trends, not nested inside it");
   assert.ok(html.includes("API+'/api/pregame/public"),
     "public proposal feed must load without invoking the private PIN flow");
 });
