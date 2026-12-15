@@ -14,8 +14,10 @@ function filterHistoryAsOf(history, kickoffAt) {
     const date = Date.parse(match?.date || "");
     return Number.isFinite(date) && date < cutoff &&
       match?.state === "post" &&
-      Number.isFinite(Number(match?.home?.score)) &&
-      Number.isFinite(Number(match?.away?.score));
+      match?.home?.score != null && match?.home?.score !== "" &&
+      match?.away?.score != null && match?.away?.score !== "" &&
+      Number.isFinite(Number(match.home.score)) &&
+      Number.isFinite(Number(match.away.score));
   });
 }
 
