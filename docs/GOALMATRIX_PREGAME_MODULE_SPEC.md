@@ -161,3 +161,204 @@ Before any live activation:
 8. Package the shared domain module and adapters for the separate VANTIQ project after inspecting that repository.
 
 This document is a design contract, not evidence that the feature is implemented or operational.
+
+
+## 13. Versioned domain contracts
+
+The shared domain package must use product-neutral contracts. GoalMatrix/VANTIQ adapters translate provider and database records into these contracts; the domain must not know provider-specific field names.
+
+### 13.1 Stable identifiers and timestamps
+
+- `fixtureKey`: stable internal key derived from the canonical competition/season/provider fixture identity; retain every original provider fixture ID separately.
+- `kickoffAt`, `observedAt`, `predictionAt`, `settledAt`: ISO-8601 UTC timestamps. Store the source timezone/offset only as display metadata.
+- Every input feature must carry `value` (nullable), `sampleSize` (nullable), `source`, `sourceFetchedAt`, `validFrom`/cutoff where applicable, and a quality state.
+- A missing value is `null` with a reason code, never numeric zero. A measured zero is valid only when explicitly supplied by a source.
+- Contracts carry `schemaVersion`; model outputs additionally carry `modelVersion` and `featureSetVersion`.
+
+### 13.2 Fixture input contract
+
+```json
+{
+  "schemaVersion": 1,
+  "fixtureKey": "competition:season:provider:fixture-id",
+  "providerIds": [{"provider": "source-name", "id": "fixture-id"}],
+  "competition": {"id": "competition-id", "name": "Competition", "country": null, "season": "season-key"},
+  "teams": {
+    "home": {"id": null, "name": "Home", "normalizedKey": "home"},
+    "away": {"id": null, "name": "Away", "normalizedKey": "away"}
+  },
+  "kickoffAt": "2026-12-15T18:00:00Z",
+  "status": "scheduled",
+  "observedAt": "2026-12-15T04:00:00Z"
+}
+```
+
+The example values are illustrative only. Fixture identity must be resolved unambiguously before evaluation. Ambiguous team/fixture matching fails closed; do not merge records based on names alone.
+
+### 13.3 Evidence feature contract
+
+Each feature is independently traceable:
+```json
+{
+  "key": "home.full_match.over_1_5_rate",
+  "value": 0.72,
+  "sampleSize": 18,
+  "source": "competition-history",
+  "sourceFetchedAt": "2026-12-15T03:55:00Z",
+  "asOf": "2026-12-15T04:00:00Z",
+  "quality": "usable",
+  "missingReason": null
+}
+```
+Allowed quality states: `usable`, `stale`, `partial`, `insufficient_sample`, `missing`, `invalid`, `conflicting`. These states describe evidence quality, not pick confidence. If sources disagree, preserve both observations and record the conflict; do not silently average incompatible values.
+
+### 13.4 Market identifiers and settlement contracts
+
+Use immutable market IDs:
+- `full_time_over_1_5`
+- `full_time_over_2_5`
+- `first_half_over_0_5`
+- `both_teams_to_score`
+
+Each market definition contains period, line, selection, outcome rule, settlement rule version, and required evidence keys. The selector accepts only these IDs from a closed allowlist. It must not accept a caller-supplied arbitrary market string.
+
+### 13.5 Evaluation output
+
+An evaluation returns one record per candidate market, including unavailable candidates:
+```json
+{
+  "marketId": "full_time_over_1_5",
+  "eligible": true,
+  "modelProbability": null,
+  "probabilityStatus": "not_calibrated",
+  "supportingSignals": [],
+  "opposingSignals": [],
+  "missingInputs": [],
+  "sampleSizes": {},
+  "rejectionReasons": []
+}
+```
+The null probability above is intentional: a market may have evidence but must not be assigned a displayable probability until the model and validation gate permit it. The evaluator must never convert missing probability to zero or manufacture a probability to complete a card.
+
+### 13.6 Primary pick decision
+
+The selector returns either `{ status: "selected", primaryMarketId, evaluatedMarkets }` or `{ status: "no_pick", reasonCodes, evaluatedMarkets }`. It emits no more than one primary market per fixture. Ranking/tie-break policy and all numeric qualification thresholds remain undecided until a chronological backtest proposal is reviewed and explicitly approved.
+
+## 14. Persistence design (proposal only; no migration created)
+
+Use a dedicated schema or consistently prefixed tables. Proposed tables:
+
+### `pregame_fixtures`
+One canonical fixture identity per product environment:
+- primary key: `fixture_key`
+- provider IDs JSONB, competition/season identifiers, normalized home/away identifiers
+- `kickoff_at`, current fixture status, first-seen/last-seen timestamps
+- unique constraints for each provider + provider fixture ID where feasible
+- retain provider identity conflicts for review; do not auto-merge ambiguous fixtures.
+
+### `pregame_evaluations`
+One immutable evaluation snapshot per fixture and evaluation version:
+- primary key: `evaluation_id`; foreign key `fixture_key`
+- `prediction_at`, `kickoff_at_snapshot`, `model_version`, `feature_set_version`, `schema_version`
+- `input_snapshot` JSONB containing all features, source metadata, sample sizes, stale/partial flags, and as-of cutoff
+- `market_evaluations` JSONB with the four allowed market outcomes, eligibility, null reasons, support/opposition
+- `decision_status` (`selected` / `no_pick`), selected market ID (nullable), and a content hash
+- unique idempotency key on fixture + prediction version/cycle; never overwrite a prior pre-kickoff snapshot.
+
+### `pregame_picks`
+One row only when an evaluation selects a primary market:
+- primary key `pick_id`; unique `evaluation_id` and unique active primary pick per fixture/evaluation policy
+- immutable market ID, period/line/selection, probability and calibration status as captured
+- optional odds snapshot: bookmaker ID/name, exact decimal price, implied probability method, market line, observed timestamp, source
+- lifecycle status and settlement-rule version
+- no bookmaker price means null fields plus `odds_unavailable`; no synthetic price.
+
+### `pregame_settlement_events`
+Append-only audit events:
+- event ID, pick ID, event type, old/new status, official score/half-time score where verified
+- result source/provider fixture ID, source timestamp, recorded timestamp, rule version
+- correction/reversal reason and reference to superseded event
+- unique provider event/idempotency key to prevent duplicate settlement.
+
+The current state shown in UI should be derived from the latest valid event, not by deleting or rewriting the audit trail. These tables must never share records or foreign keys with live alert histories.
+
+## 15. Lifecycle and settlement state machine
+
+Suggested pick states:
+- `scheduled`: immutable pick exists and kickoff is in the future.
+- `in_progress`: fixture has started; the original pick is frozen and cannot be regenerated.
+- `pending_result`: match ended but a verified result is not yet available.
+- `won` / `lost`: result verified and market rule applied.
+- `void`: official abandonment/cancellation or policy-defined void condition.
+- `postponed`: fixture postponed before play; retain original record and link a rescheduled fixture only after identity is verified.
+- `under_review`: conflicting or corrected source results require reconciliation.
+
+Settlement must be deterministic and rule-versioned:
+- Full-time totals use regulation-time score unless the saved market rule explicitly states otherwise; extra time and penalty shootouts are excluded by default.
+- First-half Over 0.5 uses verified half-time score only.
+- BTTS uses regulation-time home and away goals; both must be strictly greater than zero.
+- Missing half-time score means first-half pick remains pending, not lost.
+- A duplicate result event has no second effect. A corrected official result appends a correction event and recalculates current state while preserving the previous settlement event.
+- A postponed fixture is not silently rebound to a different fixture solely because team names match.
+
+## 16. Odds and probability representation
+
+For decimal odds (o > 1), raw implied probability is (1/o). This is an unadjusted implied probability and includes bookmaker margin; do not call it a fair probability. If both sides/complete market prices are available and the market definition supports it, an overround-adjusted estimate may be displayed separately with the method and all input prices recorded. Never compare prices from different kickoff times as if simultaneous.
+
+Persist separately:
+- `modelProbability` (nullable, model-produced)
+- `rawImpliedProbability` (nullable, derived from exact odds)
+- `adjustedImpliedProbability` (nullable, only when calculation inputs are complete)
+- `calibrationRecordId` (nullable; links to a reproducible market-specific evaluation cohort)
+- `dataQuality` (categorical evidence state, not a probability)
+
+No odds feed/provider is selected by this design. Do not add a paid provider without explicit approval.
+
+## 17. Data leakage, freshness, and reproducibility rules
+
+- Every evaluation receives a single `asOf` timestamp. Every feature must be reproducible using only information available at or before that timestamp and strictly before kickoff.
+- For historical backtests, fixture results with event time greater than or equal to the target fixture kickoff are excluded from all features. The target fixture itself is always excluded.
+- If source timestamps are absent, source freshness cannot be proven; mark the input quality unknown and reject it wherever freshness is required.
+- Partial season history is not automatically unusable, but its coverage must be explicit and the qualification policy must be validated for partial samples. No default assumption that partial equals complete.
+- The evaluation snapshot is immutable. New history, changed odds, revised team names, or model updates create a new evaluation/version only before kickoff and according to a documented re-evaluation policy; after kickoff they cannot alter the saved pick.
+- Store deterministic input ordering and a canonical content hash to support exact replay.
+
+## 18. Module/API boundary proposal
+
+Domain functions (pure, deterministic, no network/database access):
+- `validateFixture(fixture)`
+- `filterHistoryAsOf(history, fixtureKickoff, asOf)`
+- `buildPregameFeatures(fixture, history, profiles, firstHalfEvidence)`
+- `evaluateAllowedMarkets(features, modelConfig)`
+- `selectPrimaryMarket(evaluations, approvedPolicy)`
+- `buildPredictionSnapshot(input, evaluation)`
+- `settlePick(pick, verifiedResult, settlementRuleVersion)`
+
+Adapter responsibilities:
+- GoalMatrix adapter: read the existing competition-history and pre-match profile sources, preserve their freshness/partial metadata, normalize to domain contracts, and provide only verified first-half/odds data if later approved.
+- VANTIQ adapter: map VANTIQ's own fixture/history/odds sources into the same contracts; no GoalMatrix provider credentials or DB access.
+- Storage adapter: transactionally persist immutable snapshots and append-only settlement events, enforcing idempotency and uniqueness.
+- UI adapter: render only domain outputs and explain unavailable/no-pick reasons; it must not calculate probabilities or silently fill missing fields.
+
+No domain function may import `server.js`, `index.html`, live scanner modules, alert trigger constants, push dispatch, or live settlement modules.
+
+## 19. Test matrix and release gates
+
+| Area | Required deterministic cases | Expected behavior |
+|---|---|---|
+| Fixture identity | exact provider ID; duplicate ID; ambiguous team match; changed kickoff | reject ambiguity; preserve identity history |
+| As-of cutoff | result before kickoff; result exactly at kickoff; result after kickoff; missing timestamp | include only proven pre-kickoff data |
+| Full-time totals | total goals 0, 1, 2, 3+; null score; malformed score | exact line settlement; null stays pending |
+| First half | verified 0-0 HT; 1+ HT; absent HT; invalid HT | only verified HT can settle/evaluate |
+| BTTS | 0-0; 1-0; 0-1; 1-1; null side | exact both-scored logic; null pending |
+| Probability grid | sum-to-one; O1.5/O2.5/BTTS identities; boundary values | finite [0,1] values, consistent totals |
+| Market allowlist | 1X2, double chance, corners, cards, generic O0.5 FT | rejected, never emitted |
+| Evidence integrity | missing/null, measured zero, stale, partial, source conflict | preserve distinctions; reject per approved policy |
+| Selection | no qualified market; tie; all four available | at most one primary; deterministic tie-break |
+| Snapshot | repeated scan; model version change; odds change | idempotent same cycle; immutable historical snapshot |
+| Settlement | duplicate event; delayed result; correction; postponed/abandoned | append-only, idempotent, auditable |
+| Isolation | simulated DB/provider failure; live scanner integration | Pregame failure cannot affect any live feature |
+| Portability | domain tests run without GoalMatrix modules/env | domain package is product-neutral |
+
+Numeric minimum sample sizes, freshness windows, market qualification cutoffs, and tie-break priorities are intentionally not specified here. They require a separate evidence-based proposal and explicit approval.
+
