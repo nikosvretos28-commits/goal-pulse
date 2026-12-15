@@ -121,7 +121,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    market('Goal-Goal',fmt(hs.btts)+' / '+fmt(as.btts),'Ιστορική συχνότητα BTTS · εντός / εκτός έδρας')
   ].join('');
   const trends=decision.trends||null;
-  const trendLine=(label,row)=>label+': W/D/L '+row.wins+'/'+row.draws+'/'+row.losses+' · CS '+row.cleanSheets+'/'+row.sample+' · FTS '+row.failedToScore+'/'+row.sample+' · 2+ scored '+row.scoredTwoPlus+'/'+row.sample+' · O2.5 '+row.over25+'/'+row.sample+' · BTTS '+row.btts+'/'+row.sample;
+  const trendLine=(label,row)=>label+': W/D/L '+row.wins+'/'+row.draws+'/'+row.losses+' · unbeaten '+(row.wins+row.draws)+'/'+row.sample+' · CS '+row.cleanSheets+'/'+row.sample+' · FTS '+row.failedToScore+'/'+row.sample+' · 2+ scored/conceded '+row.scoredTwoPlus+'/'+row.concededTwoPlus+' · O1.5/O2.5 '+row.over15+'/'+row.over25+' · BTTS '+row.btts+'/'+row.sample;
   const trendHtml=trends
    ? '<div class="trend-context"><b>TOP TRENDS CONTEXT · ΕΝΔΕΙΞΕΙΣ ΑΠΟ ΤΟ ΙΔΙΟ ΙΣΤΟΡΙΚΟ</b><div style="margin-top:7px">'+esc(trendLine('Home last 6 at home',trends.home.lastSix))+'</div><div style="margin-top:5px">'+esc(trendLine('Away last 6 away',trends.away.lastSix))+'</div><div style="margin-top:5px">H2H τελευταίοι '+trends.headToHead.sample+': O1.5 '+trends.headToHead.over15+'/'+trends.headToHead.sample+' · O2.5 '+trends.headToHead.over25+'/'+trends.headToHead.sample+' · BTTS '+trends.headToHead.btts+'/'+trends.headToHead.sample+'</div><div style="margin-top:5px">Τα trends είναι περιγραφικό πλαίσιο από τα ίδια αποτελέσματα, όχι πρόσθετα ανεξάρτητα δείγματα. HT: μη διαθέσιμο.</div></div>'
    : '';
