@@ -23,9 +23,26 @@ function safeScore(value, field) {
   return score;
 }
 
-function makeProposalKey({ fixtureId, market, modelVersion }) {
+function normalizeTeamIdentity(value) {
+  return String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\b(fc|cf|afc|sc|ac|club|football|soccer|the)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+}
+
+function canonicalFixtureIdentity({ fixtureId, homeTeam, awayTeam, kickoffAt }) {
+  const home = normalizeTeamIdentity(homeTeam);
+  const away = normalizeTeamIdentity(awayTeam);
+  const kickoff = new Date(kickoffAt).getTime();
+  if (home && away && Number.isFinite(kickoff)) {
+    return ["teams", home, away, new Date(kickoff).toISOString()].join("|");
+  }
+  return "id|" + String(fixtureId ?? "").trim();
+}
+
+function makeProposalKey({ fixtureId, homeTeam, awayTeam, kickoffAt, market, modelVersion }) {
   return createHash("sha256")
-    .update([fixtureId, market, modelVersion].join("|"))
+    .update([canonicalFixtureIdentity({ fixtureId, homeTeam, awayTeam, kickoffAt }), market, modelVersion].join("|"))
     .digest("hex");
 }
 
@@ -113,11 +130,32 @@ function createPregameStore({ pool, clock = () => new Date() } = {}) {
     if (!VERIFIED_SOURCES.has(source)) throw new TypeError("Unverified proposal source");
     const kickoff = new Date(input.kickoffAt);
     if (!Number.isFinite(kickoff.getTime())) throw new TypeError("A valid kickoffAt is required");
-    const proposalKey = makeProposalKey({ fixtureId, market, modelVersion });
+    const homeTeam = requiredString(input.homeTeam, "homeTeam");
+    const awayTeam = requiredString(input.awayTeam, "awayTeam");
+    const kickoffAt = kickoff.toISOString();
+    const proposalKey = makeProposalKey({ fixtureId, homeTeam, awayTeam, kickoffAt, market, modelVersion });
+
+    // Reconcile legacy provider-ID duplicates before inserting the canonical key.
+    const sameFixture = await pool.query(
+      `SELECT id, proposal_key, fixture_id, home_team, away_team, kickoff_at, market, model_version, created_at
+         FROM pregame_proposals
+        WHERE kickoff_at = $1 AND market = $2 AND model_version = $3
+        ORDER BY id ASC
+        LIMIT 100`,
+      [kickoffAt, market, modelVersion]
+    );
+    const canonicalIdentity = canonicalFixtureIdentity({ fixtureId, homeTeam, awayTeam, kickoffAt });
+    const existingCanonical = (sameFixture.rows || []).find(row =>
+      canonicalFixtureIdentity({
+        fixtureId: row.fixture_id, homeTeam: row.home_team,
+        awayTeam: row.away_team, kickoffAt: row.kickoff_at
+      }) === canonicalIdentity
+    );
+    if (existingCanonical) return { created: false, proposal: existingCanonical };
+
     const values = [
       proposalKey, fixtureId, requiredString(input.leagueCode, "leagueCode"),
-      kickoff.toISOString(), requiredString(input.homeTeam, "homeTeam"),
-      requiredString(input.awayTeam, "awayTeam"), market, modelVersion, source,
+      kickoffAt, homeTeam, awayTeam, market, modelVersion, source,
       input.sourceFetchedAt ? new Date(input.sourceFetchedAt).toISOString() : null,
       JSON.stringify(input.evidence ?? {})
     ];
@@ -191,6 +229,18 @@ function createPregameStore({ pool, clock = () => new Date() } = {}) {
           AND p.kickoff_at >= NOW() - INTERVAL '30 days'
           AND ($1 = '' OR p.league_code = $1)
           AND NOT EXISTS (SELECT 1 FROM pregame_settlements s WHERE s.proposal_id = p.id)
+          AND NOT EXISTS (
+            SELECT 1
+              FROM pregame_proposals earlier
+             WHERE earlier.id < p.id
+               AND earlier.kickoff_at = p.kickoff_at
+               AND earlier.market = p.market
+               AND earlier.model_version = p.model_version
+               AND lower(regexp_replace(earlier.home_team, '[^a-zA-Z0-9]', '', 'g')) =
+                   lower(regexp_replace(p.home_team, '[^a-zA-Z0-9]', '', 'g'))
+               AND lower(regexp_replace(earlier.away_team, '[^a-zA-Z0-9]', '', 'g')) =
+                   lower(regexp_replace(p.away_team, '[^a-zA-Z0-9]', '', 'g'))
+          )
         ORDER BY p.kickoff_at DESC
         LIMIT $2`,
       [code, boundedLimit]
@@ -285,4 +335,4 @@ function createPregameStore({ pool, clock = () => new Date() } = {}) {
   return { ensureSchema, saveProposal, settleProposal, listPendingProposals, listProposals, listHistory, getHistory };
 }
 
-module.exports = { createPregameStore, makeProposalKey, evaluateMarket, MARKETS };
+module.exports = { createPregameStore, makeProposalKey, canonicalFixtureIdentity, evaluateMarket, MARKETS };

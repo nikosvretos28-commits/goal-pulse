@@ -12,9 +12,17 @@ function fakePool() {
     calls,
     async query(sql, values = []) {
       calls.push({ sql, values });
+      if (sql.includes("FROM pregame_proposals") && sql.includes("WHERE kickoff_at = $1 AND market = $2")) {
+        if (!proposal || values[1] !== proposal.market || values[2] !== proposal.model_version) return { rows: [] };
+        return { rows: [proposal] };
+      }
       if (sql.includes("INSERT INTO pregame_proposals")) {
         if (proposal) return { rows: [] };
-        proposal = { id: 7, proposal_key: values[0], fixture_id: values[1], market: values[6], model_version: values[7] };
+        proposal = {
+          id: 7, proposal_key: values[0], fixture_id: values[1],
+          kickoff_at: values[3], home_team: values[4], away_team: values[5],
+          market: values[6], model_version: values[7]
+        };
         return { rows: [proposal] };
       }
       if (sql.includes("FROM pregame_proposals WHERE proposal_key")) return { rows: proposal ? [proposal] : [] };
@@ -47,6 +55,11 @@ const proposalInput = {
 test("proposal key is deterministic and scoped to fixture, market and model", () => {
   assert.equal(makeProposalKey(proposalInput), makeProposalKey(proposalInput));
   assert.notEqual(makeProposalKey(proposalInput), makeProposalKey({ ...proposalInput, market: "btts_yes" }));
+  assert.equal(
+    makeProposalKey(proposalInput),
+    makeProposalKey({ ...proposalInput, fixtureId: "provider-alias-900" }),
+    "provider-specific IDs must not create a second proposal for the same teams and kickoff"
+  );
 });
 
 test("market settlement uses final scores and does not fabricate half-time data", () => {
@@ -61,7 +74,7 @@ test("proposal persistence is idempotent and keeps an evidence snapshot", async 
   const pool = fakePool();
   const store = createPregameStore({ pool });
   const first = await store.saveProposal(proposalInput);
-  const second = await store.saveProposal(proposalInput);
+  const second = await store.saveProposal({ ...proposalInput, fixtureId: "provider-alias-100" });
   assert.equal(first.created, true);
   assert.equal(second.created, false);
   assert.equal(first.proposal.id, second.proposal.id);
@@ -101,6 +114,16 @@ test("settlement is immutable and duplicate attempts return the original result"
   assert.equal(first.created, true);
   assert.equal(second.created, false);
   assert.equal(second.settlement.outcome, "won");
+});
+
+test("pending settlement queue excludes legacy duplicate fixture aliases", async () => {
+  const pool = fakePool();
+  const store = createPregameStore({ pool });
+  await store.listPendingProposals({ limit: 50 });
+  const query = pool.calls.find(call => call.sql.includes("FROM pregame_proposals p"));
+  assert.ok(query.sql.includes("earlier.id < p.id"));
+  assert.ok(query.sql.includes("earlier.kickoff_at = p.kickoff_at"));
+  assert.ok(query.sql.includes("earlier.market = p.market"));
 });
 
 test("history query only aggregates recorded settlements", async () => {
