@@ -17,4 +17,12 @@ test("Pregame preview embeds syntactically valid browser scripts and real API wi
     assert.ok(html.includes(market), "missing allowed market: " + market);
   }
   assert.match(html, /0 ενεργές προτάσεις/);
+
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  const allowlist = server.match(/const ALLOWED_ORIGINS = new Set\\(\\[([\\s\\S]*?)\\]\\);/);
+  assert.ok(allowlist, "expected the trusted origin allowlist");
+  assert.doesNotMatch(allowlist[1], /goalmatrix-pregame-preview\\.onrender\\.com/,
+    "Pregame preview must not be trusted for arbitrary POST/admin requests");
+  assert.match(server, /isPregamePreviewRead[\\s\\S]*?\\[\\"GET\\", \\"OPTIONS\\"\\][\\s\\S]*?\\[\\"\\/api\\/scoreboard\\", \\"\\/api\\/competition-history\\"\\]/,
+    "Pregame preview must be limited to read-only scoreboard/history CORS");
 });
