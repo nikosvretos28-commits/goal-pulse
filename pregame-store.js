@@ -229,6 +229,18 @@ function createPregameStore({ pool, clock = () => new Date() } = {}) {
           AND p.kickoff_at >= NOW() - INTERVAL '30 days'
           AND ($1 = '' OR p.league_code = $1)
           AND NOT EXISTS (SELECT 1 FROM pregame_settlements s WHERE s.proposal_id = p.id)
+          AND NOT EXISTS (
+            SELECT 1
+              FROM pregame_proposals earlier
+             WHERE earlier.id < p.id
+               AND earlier.kickoff_at = p.kickoff_at
+               AND earlier.market = p.market
+               AND earlier.model_version = p.model_version
+               AND lower(regexp_replace(earlier.home_team, '[^a-zA-Z0-9]', '', 'g')) =
+                   lower(regexp_replace(p.home_team, '[^a-zA-Z0-9]', '', 'g'))
+               AND lower(regexp_replace(earlier.away_team, '[^a-zA-Z0-9]', '', 'g')) =
+                   lower(regexp_replace(p.away_team, '[^a-zA-Z0-9]', '', 'g'))
+          )
         ORDER BY p.kickoff_at DESC
         LIMIT $2`,
       [code, boundedLimit]
