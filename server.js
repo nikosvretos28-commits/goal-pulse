@@ -49,6 +49,7 @@ const { matchSportApiFixture, extractSportApiFixtureStats, applySportApiFixtureS
 const { getScoreboardCacheTtl } = require("./scoreboard-cache-policy");
 const { parsePitchLiveStat, fillPitchLiveStatIfMissing } = require("./pitchapi-live-stat-parser");
 const { isPitchLivePayloadFresh } = require("./pitchapi-live-freshness");
+const { espnLeagueSlug, isRealYyyymmdd } = require("./espn-league-slugs");
 let Pool = null;
 try { ({ Pool } = require("pg")); } catch {}
 
@@ -304,7 +305,7 @@ async function fetchEspnSettlementResult(fixture, expected = {}) {
     let status = 0;
     try {
       const url = "https://site.api.espn.com/apis/site/v2/sports/soccer/" +
-        encodeURIComponent(leagueCode) + "/summary?event=" + encodeURIComponent(eventId);
+        encodeURIComponent(espnLeagueSlug(leagueCode)) + "/summary?event=" + encodeURIComponent(eventId);
       let response = await fetch(url, {
         headers: ESPN_HEADERS,
         signal: AbortSignal.timeout(9000)
@@ -313,7 +314,7 @@ async function fetchEspnSettlementResult(fixture, expected = {}) {
       // receive HTTP 403 from site.api while the equivalent site.web host works.
       if (response.status === 403 || response.status === 429 || response.status >= 500) {
         const fallbackUrl = "https://site.web.api.espn.com/apis/site/v2/sports/soccer/" +
-          encodeURIComponent(leagueCode) + "/summary?event=" + encodeURIComponent(eventId);
+          encodeURIComponent(espnLeagueSlug(leagueCode)) + "/summary?event=" + encodeURIComponent(eventId);
         response = await fetch(fallbackUrl, {
           headers: ESPN_HEADERS,
           signal: AbortSignal.timeout(9000)
@@ -1527,7 +1528,7 @@ async function fetchEspnSoccerSummary(leagueCode, eventId) {
   }
   if (espnSoccerSummaryInflight.has(key)) return espnSoccerSummaryInflight.get(key);
   const request = (async () => {
-    const path = "/apis/site/v2/sports/soccer/" + encodeURIComponent(league) +
+    const path = "/apis/site/v2/sports/soccer/" + encodeURIComponent(espnLeagueSlug(league)) +
       "/summary?event=" + encodeURIComponent(event);
     let response = await fetch("https://site.api.espn.com" + path, {
       headers: { "Accept": "application/json" }, signal: AbortSignal.timeout(8000)
@@ -2216,7 +2217,7 @@ async function collectPreMatchLeagueSeason(leagueCode, options = {}) {
     // Keep month requests batched to avoid calendar-year response truncation.
     for (let offset = 0; offset < monthRanges.length; offset += 3) {
       const monthResults = await Promise.all(monthRanges.slice(offset, offset + 3).map(async month => {
-        const url = "https://site.api.espn.com/apis/site/v2/sports/soccer/" + encodeURIComponent(code) +
+        const url = "https://site.api.espn.com/apis/site/v2/sports/soccer/" + encodeURIComponent(espnLeagueSlug(code)) +
           "/scoreboard?dates=" + month + "&limit=500";
         let response = await fetch(url, { headers: ESPN_HEADERS, signal: AbortSignal.timeout(25000) });
         if (response.status === 403 || response.status === 429 || response.status >= 500) {
@@ -6574,7 +6575,7 @@ const server = http.createServer(async (req, res) => {
     const cached = cache.get(key);
     if (cached && Date.now() - cached.at < 30 * 60 * 1000) return send(res, 200, cached.body);
     try {
-      const response = await fetch("https://site.api.espn.com/apis/site/v2/sports/soccer/" + league + "/standings?season=" + season, {
+      const response = await fetch("https://site.api.espn.com/apis/site/v2/sports/soccer/" + espnLeagueSlug(league) + "/standings?season=" + season, {
         headers: ESPN_HEADERS,
         signal: AbortSignal.timeout(15000)
       });
@@ -6664,7 +6665,7 @@ const server = http.createServer(async (req, res) => {
     const cached = cache.get(key);
     if (cached && Date.now()-cached.at < 5*60*1000) return send(res, 200, cached.body);
     try {
-      const response = await fetch("https://site.api.espn.com/apis/site/v2/sports/soccer/" + league + "/scoreboard?limit=1000&dates=" + startRaw + "-" + endRaw, {
+      const response = await fetch("https://site.api.espn.com/apis/site/v2/sports/soccer/" + espnLeagueSlug(league) + "/scoreboard?limit=1000&dates=" + startRaw + "-" + endRaw, {
         headers: ESPN_HEADERS, signal: AbortSignal.timeout(18000)
       });
       if (!response.ok) throw new Error("Fixtures provider unavailable");
@@ -6755,8 +6756,8 @@ const server = http.createServer(async (req, res) => {
         // ESPN scoreboard season-month selectors use YYYYMM. Date-range
         // selectors (YYYYMMDD-YYYYMMDD) are rejected with HTTP 400 by ESPN.
         const month = formatEspnMonth(window.start);
-        const endpoint = "https://site.api.espn.com/apis/site/v2/sports/soccer/" + league + "/scoreboard?dates=" + month + "&limit=500";
-        const fallbackEndpoint = "https://site.web.api.espn.com/apis/site/v2/sports/soccer/" + league + "/scoreboard?dates=" + month + "&limit=500";
+        const endpoint = "https://site.api.espn.com/apis/site/v2/sports/soccer/" + espnLeagueSlug(league) + "/scoreboard?dates=" + month + "&limit=500";
+        const fallbackEndpoint = "https://site.web.api.espn.com/apis/site/v2/sports/soccer/" + espnLeagueSlug(league) + "/scoreboard?dates=" + month + "&limit=500";
         // Bound concurrent history requests across all leagues and retry the
         // alternate ESPN hostname even when the primary request times out or
         // fails at the network layer.
@@ -6839,7 +6840,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname === "/api/scoreboard") {
       const date = url.searchParams.get("date") || "";
-      if (!/^\d{8}$/.test(date)) return send(res, 400, { error: "date must be YYYYMMDD" });
+      if (!isRealYyyymmdd(date)) return send(res, 400, { error: "date must be YYYYMMDD" });
       const cached = scoreboardCache.get(date);
       // Cache past Athens dates longer without changing live scoreboard freshness.
       const scoreboardTtlMs = getScoreboardCacheTtl(date);
@@ -6865,7 +6866,7 @@ const server = http.createServer(async (req, res) => {
           for (const batch of espnBatches) {
             const results = await Promise.all(batch.map(async code => {
               try {
-                let response = await fetch("https://site.api.espn.com/apis/site/v2/sports/soccer/" + code + "/scoreboard?dates=" + date, {
+                let response = await fetch("https://site.api.espn.com/apis/site/v2/sports/soccer/" + espnLeagueSlug(code) + "/scoreboard?dates=" + date, {
                   headers: { "Accept": "application/json" },
                   signal: AbortSignal.timeout(6000)
                 });
@@ -6873,7 +6874,7 @@ const server = http.createServer(async (req, res) => {
                 // equivalent public scoreboard endpoint on its web API hostname before
                 // marking this competition unavailable.
                 if (response.status === 403 || response.status === 429 || response.status >= 500) {
-                  response = await fetch("https://site.web.api.espn.com/apis/site/v2/sports/soccer/" + code + "/scoreboard?dates=" + date, {
+                  response = await fetch("https://site.web.api.espn.com/apis/site/v2/sports/soccer/" + espnLeagueSlug(code) + "/scoreboard?dates=" + date, {
                     headers: { "Accept": "application/json" },
                     signal: AbortSignal.timeout(6000)
                   });
@@ -7284,7 +7285,7 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === "/api/live-metrics") {
       const date = url.searchParams.get("date") || "";
-      if (!/^\d{8}$/.test(date)) return send(res, 400, { error: "date must be YYYYMMDD" });
+      if (!isRealYyyymmdd(date)) return send(res, 400, { error: "date must be YYYYMMDD" });
       // Keep Hi Activity and Cloud Alert cache/history scopes isolated while reusing
       // the read-only live-state recognizer and provider metrics collection.
       const highActivityOnly = url.searchParams.get("scope") === "high-activity";
@@ -8237,7 +8238,7 @@ const server = http.createServer(async (req, res) => {
               continue;
             }
             espnSummaryDiagnostics.attempted++;
-            let response = await fetch("https://site.api.espn.com/apis/site/v2/sports/soccer/" + item.leagueCode + "/summary?event=" + encodeURIComponent(event.id), {
+            let response = await fetch("https://site.api.espn.com/apis/site/v2/sports/soccer/" + espnLeagueSlug(item.leagueCode) + "/summary?event=" + encodeURIComponent(event.id), {
               headers: { "Accept": "application/json" },
               signal: AbortSignal.timeout(8000)
             });
@@ -8246,7 +8247,7 @@ const server = http.createServer(async (req, res) => {
             // Retry only explicit HTTP denial/throttling/server errors; do not alter
             // provider selection, match parsing, or any alert/protocol behavior.
             if (response.status === 403 || response.status === 429 || response.status >= 500) {
-              response = await fetch("https://site.web.api.espn.com/apis/site/v2/sports/soccer/" + item.leagueCode + "/summary?event=" + encodeURIComponent(event.id), {
+              response = await fetch("https://site.web.api.espn.com/apis/site/v2/sports/soccer/" + espnLeagueSlug(item.leagueCode) + "/summary?event=" + encodeURIComponent(event.id), {
                 headers: { "Accept": "application/json" },
                 signal: AbortSignal.timeout(8000)
               });
