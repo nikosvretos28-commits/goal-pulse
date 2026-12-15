@@ -52,9 +52,12 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    const kickoff=Date.parse(event.date||'');
    if(!event.id||!home?.team||!away?.team||!Number.isFinite(kickoff)||kickoff<=Date.now()||state!=='pre')continue;
    const code=String(feed.code||'');
-   if(!code||code==='sportscore')continue;
-   const id=String(event.id);if(seen.has(id))continue;seen.add(id);
-   out.push({id,code,league:event.leagueName||code,home:home.team.displayName||home.team.name||'Home',away:away.team.displayName||away.team.name||'Away',kickoff:new Date(kickoff).toISOString()});
+   if(!code||code==='sportscore'||code.startsWith('sportscore.')||code.startsWith('pitch.'))continue;
+   const id=String(event.id),homeName=home.team.displayName||home.team.name||'Home',awayName=away.team.displayName||away.team.name||'Away',kickoffAt=new Date(kickoff).toISOString();
+   const identity=norm(homeName)+'||'+norm(awayName)+'||'+kickoffAt;
+   if(seen.has(identity)||seen.has('id:'+id))continue;
+   seen.add(identity);seen.add('id:'+id);
+   out.push({id,code,league:event.leagueName||code,home:homeName,away:awayName,kickoff:kickoffAt});
   }
   return out.sort((a,b)=>a.kickoff.localeCompare(b.kickoff));
  }
@@ -132,7 +135,13 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
  function renderProposals(rows){
   if(!Array.isArray(rows)||!rows.length){proposalLedger.innerHTML='<b>PREGAME PROPOSALS · PERSISTED RECORDS</b><div style="margin-top:7px">Δεν έχουν αποθηκευτεί ακόμη προτάσεις.</div>';return}
   const marketNames={over_1_5:'Over 1.5',over_2_5:'Over 2.5',first_half_over_0_5:'HT Over 0.5',btts_yes:'Goal-Goal'};
-  proposalLedger.innerHTML='<b>PREGAME PROPOSALS · PERSISTED RECORDS</b>'+rows.map(row=>{
+  const uniqueRows=[],seen=new Set();
+  for(const row of rows){
+   const key=norm(row.home_team)+'||'+norm(row.away_team)+'||'+Date.parse(row.kickoff_at)+'||'+row.market;
+   if(seen.has(key))continue;
+   seen.add(key);uniqueRows.push(row);
+  }
+  proposalLedger.innerHTML='<b>PREGAME PROPOSALS · PERSISTED RECORDS</b>'+uniqueRows.map(row=>{
    const outcome=String(row.outcome||'pending').toLowerCase(),label=outcome==='won'?'WON':outcome==='lost'?'LOST':'PENDING';
    const score=row.final_home_score==null||row.final_away_score==null?'—':row.final_home_score+'-'+row.final_away_score;
    return '<div style="border-top:1px solid #244150;margin-top:10px;padding-top:10px"><strong>'+esc(row.home_team)+' — '+esc(row.away_team)+'</strong><div style="margin-top:4px">'+esc(marketNames[row.market]||row.market)+' · <b>'+label+'</b> · '+esc(score)+'</div><small>'+esc(row.league_code)+' · '+esc(new Date(row.kickoff_at).toLocaleString('el-GR'))+' · '+esc(row.source||'source unavailable')+'</small></div>';
