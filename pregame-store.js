@@ -24,10 +24,10 @@ function safeScore(value, field) {
 }
 
 function normalizeTeamIdentity(value) {
-  return String(value ?? "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+  return String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/\\b(fc|cf|afc|sc|ac|club|football|soccer|the)\\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ").trim().replace(/\\s+/g, " ");
+    .replace(/\b(fc|cf|afc|sc|ac|club|football|soccer|the)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
 function canonicalFixtureIdentity({ fixtureId, homeTeam, awayTeam, kickoffAt }) {
