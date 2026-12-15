@@ -23,12 +23,13 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
 <nav class="tabs"><span class="tab">Live</span><span class="tab">Top Trends</span><span class="tab active">🎯 Pregame · Προτάσεις</span></nav>
 <section class="panel"><div class="head"><div><div class="eyebrow">PRE-MATCH ONLY</div><h2>Επερχόμενοι αγώνες</h2><p>Πραγματικό πρόγραμμα από την υπάρχουσα GoalMatrix API · ανάλυση πριν από τη σέντρα.</p></div><span class="status">READ-ONLY DATA</span></div>
 <div class="actions"><input class="date" id="fixtureDate" type="date" aria-label="Ημερομηνία αγώνων"><button class="btn" id="loadFixtures" type="button">↻ Φόρτωση αγώνων</button><span class="hint" id="feedStatus" role="status" aria-live="polite">Σύνδεση με το πρόγραμμα αγώνων…</span></div>
-<div class="notice"><strong>Δεν ενεργοποιούνται ακόμη στοιχηματικές προτάσεις.</strong>Τα αριθμητικά κριτήρια επιλογής και η βαθμονόμηση δεν έχουν εγκριθεί. Οι αγώνες και τα διαθέσιμα ιστορικά στοιχεία εμφανίζονται πραγματικά, αλλά κάθε αγορά παραμένει «υπό αξιολόγηση». Δεν δημιουργούμε ψεύτικες πιθανότητες, αποδόσεις ή στατιστικά.</div>
+<div class="notice"><strong>Pregame · Συντηρητική πιλοτική επιλογή.</strong>Μία πρόταση το πολύ ανά αγώνα, μόνο όταν υπάρχουν τουλάχιστον 8 επαληθευμένοι εντός/εκτός έδρας αγώνες ανά ομάδα και οι ανεξάρτητες ενδείξεις της αγοράς φτάνουν το 70%. Ελλιπές, μερικό ή παλιό ιστορικό δεν παράγει πρόταση. Δεν εμφανίζονται αποδόσεις ή μη βαθμονομημένες πιθανότητες.</div>
 <div class="empty" id="fixtureEmpty"><b>Ανάκτηση επερχόμενων αγώνων…</b><p>Η σελίδα συνδέεται με το υπάρχον GoalMatrix scoreboard.</p></div>
 <div class="cards" id="fixtureCards" aria-live="polite"></div>
 <div class="foot">Αγορές που εξετάζονται: Over 1.5 · Over 2.5 · Over 0.5 1ου ημιχρόνου · Goal-Goal. Το 1ο ημίχρονο απαιτεί ειδικά επαληθευμένα δεδομένα HT. Οι πιθανότητες του υπάρχοντος μοντέλου, όπου εμφανίζονται, χαρακτηρίζονται ρητά μη βαθμονομημένες και δεν αποτελούν πρόταση. Δεν υπάρχει σύνδεση bookmaker/odds.</div>
 </section><footer>GOALMATRIX · PREGAME PREVIEW · Τα δεδομένα προέρχονται από τις ήδη συνδεδεμένες πηγές του GoalMatrix. Δεν αλλάζει κανένα Live Alert, threshold ή provider limit.</footer>
 </main>
+<script src="./pregame-domain.js"></script>
 <script>
 (()=> {
  const API='https://goalmatrix-live.onrender.com';
@@ -77,22 +78,49 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
  async function loadHistory(code,kickoff){
   const season=seasonFor(code,kickoff),key=code+':'+season;
   if(historyCache.has(key))return historyCache.get(key);
-  const promise=(async()=>{const r=await fetch(API+'/api/competition-history?league='+encodeURIComponent(code)+'&season='+season,{cache:'no-store',signal:AbortSignal.timeout(25000)});if(!r.ok)throw new Error('history HTTP '+r.status);const j=await r.json();return Array.isArray(j.matches)?j.matches.filter(m=>m.state==='post'&&m.home?.score!=null&&m.away?.score!=null):[]})();
+  const promise=(async()=>{
+   const r=await fetch(API+'/api/competition-history?league='+encodeURIComponent(code)+'&season='+season,{cache:'no-store',signal:AbortSignal.timeout(25000)});
+   if(!r.ok)throw new Error('history HTTP '+r.status);
+   const j=await r.json();
+   return {
+    matches:Array.isArray(j.matches)?j.matches:[],
+    meta:{source:j.source||'ESPN public scoreboard',fetchedAt:j.fetchedAt||null,partial:j.partial===true,stale:j.stale===true,successfulWindows:j.successfulWindows??null,totalWindows:j.totalWindows??null}
+   };
+  })();
   historyCache.set(key,promise);try{return await promise}catch(e){historyCache.delete(key);throw e}
  }
  function market(label,value,detail){return '<div class="market"><b>'+esc(label)+'</b><span>'+esc(value)+'</span><small>'+esc(detail)+'</small></div>'}
- function renderFixture(match,history,historyError){
-  const h=history.filter(m=>Date.parse(m.date||'')<Date.parse(match.kickoff));
-  const p=probabilities(match.home,match.away,h),hs=sideEvidence(match.home,h),as=sideEvidence(match.away,h);
+ function renderFixture(match,historyResult,historyError){
+  const history=historyResult?.matches||[],meta=historyResult?.meta||{};
+  const decision=historyError
+   ? {status:'no_pick',reason:'history_request_failed',candidates:[],historyMatches:0}
+   : window.GoalMatrixPregame.evaluateFixture({home:match.home,away:match.away,kickoffAt:match.kickoff,history,historyMeta:meta});
   const fmt=v=>v==null?'Μη διαθέσιμο':Math.round(v*100)+'%';
-  const bttsSupported=hs.n>=3&&as.n>=3&&hs.scored>0&&hs.conceded>0&&as.scored>0&&as.conceded>0;
+  const hs=decision.homeStats||{},as=decision.awayStats||{};
+  const candidate=decision.primary||null;
+  const labels={full_time_over_1_5:'Over 1.5 · τελικό',full_time_over_2_5:'Over 2.5 · τελικό',both_teams_to_score:'Goal-Goal'};
+  const evidence=(candidate?.evidence||[]).map(item=>item.label+': '+fmt(item.rate)).join(' · ');
+  const reasons={
+   history_request_failed:'Δεν φορτώθηκε το ιστορικό.',
+   history_is_stale:'Το ιστορικό είναι παλιό.',
+   history_is_partial:'Το ιστορικό της διοργάνωσης είναι μερικό.',
+   history_freshness_unverified_or_expired:'Δεν επιβεβαιώθηκε η φρεσκάδα του ιστορικού.',
+   history_source_unverified:'Η πηγή ιστορικού δεν επιβεβαιώθηκε.',
+   insufficient_venue_sample:'Δεν υπάρχουν 8 επαληθευμένοι αγώνες ανά έδρα και για τις δύο ομάδες.',
+   no_market_passed_policy:'Καμία από τις επιτρεπόμενες αγορές δεν πέρασε το όριο 70%.',
+   invalid_fixture_identity_or_kickoff:'Δεν επιβεβαιώθηκε η ταυτότητα ή η ώρα του αγώνα.'
+  };
+  const proposal=candidate
+   ? '<div class="notice" style="margin:14px 0;border-color:#24664f"><strong>ΠΡΟΤΑΣΗ PREGAME · '+esc(labels[candidate.marketId]||candidate.marketId)+'</strong>Ελάχιστη παρατηρημένη συχνότητα: <b>'+fmt(candidate.supportRate)+'</b> · Δείγμα: '+hs.sample+' εντός έδρας και '+as.sample+' εκτός έδρας. '+esc(evidence)+'.</div>'
+   : '<div class="notice" style="margin:14px 0"><strong>Χωρίς πρόταση</strong>'+esc(reasons[decision.reason]||'Τα στοιχεία δεν πληρούν τα κριτήρια επιλογής.')+'</div>';
   const lines=[
-   market('Over 1.5',fmt(p?.over15),p?'Poisson baseline · μη βαθμονομημένο':'Ανεπαρκές ιστορικό για μοντέλο'),
-   market('Over 2.5',fmt(p?.over25),p?'Poisson baseline · μη βαθμονομημένο':'Ανεπαρκές ιστορικό για μοντέλο'),
-   market('Over 0.5 · 1ο ημίχρονο','Μη διαθέσιμο','Δεν επιστρέφονται επαληθευμένα HT δεδομένα από το τρέχον ιστορικό'),
-   market('Goal-Goal',bttsSupported?fmt(p?.btts):'Ανεπαρκής αμφίπλευρη ένδειξη',bttsSupported?'Υπάρχουν ενδείξεις σκοραρίσματος και παραχώρησης και από τις δύο ομάδες':'Απαιτείται ανεξάρτητη υποστήριξη και για τις δύο ομάδες')
+   market('Over 1.5',fmt(hs.over15)+' / '+fmt(as.over15),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
+   market('Over 2.5',fmt(hs.over25)+' / '+fmt(as.over25),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
+   market('Over 0.5 · 1ο ημίχρονο','Μη διαθέσιμο','Δεν υπάρχουν επαληθευμένα δεδομένα ημιχρόνου'),
+   market('Goal-Goal',fmt(hs.btts)+' / '+fmt(as.btts),'Ιστορική συχνότητα BTTS · εντός / εκτός έδρας')
   ].join('');
-  return '<article class="fixture"><div class="fixture-top"><div><h3>'+esc(match.home)+' — '+esc(match.away)+'</h3><div class="meta">'+esc(match.league)+' · '+esc(dateLabel(match.kickoff))+' · '+esc(match.code)+'</div></div><span class="tag">ΥΠΟ ΑΞΙΟΛΟΓΗΣΗ</span></div><div class="meta" style="margin-top:12px">Ιστορικά αποτελέσματα πριν από τη σέντρα: <b>'+h.length+'</b>'+(historyError?' · Ιστορικό μη διαθέσιμο':'')+'</div><div class="evidence">'+lines+'</div><div class="foot">Δεν εκδίδεται τελική πρόταση. '+(historyError?'Αιτία: '+esc(historyError):'Τα στοιχεία είναι ενδεικτικά και μη βαθμονομημένα.')+'</div></article>';
+  const quality=meta.partial?'ΜΕΡΙΚΟ':meta.stale?'ΠΑΛΑΙΟ':'ΕΛΕΓΧΟΣ ΠΟΙΟΤΗΤΑΣ';
+  return '<article class="fixture"><div class="fixture-top"><div><h3>'+esc(match.home)+' — '+esc(match.away)+'</h3><div class="meta">'+esc(match.league)+' · '+esc(dateLabel(match.kickoff))+' · '+esc(match.code)+'</div></div><span class="tag">'+(candidate?'PREGAME PICK':quality)+'</span></div><div class="meta" style="margin-top:12px">Επαληθευμένα αποτελέσματα πριν από τη σέντρα: <b>'+Number(decision.historyMatches||0)+'</b> · Πηγή: '+esc(meta.source||'μη διαθέσιμη')+'</div>'+proposal+'<div class="evidence">'+lines+'</div><div class="foot">Η συχνότητα είναι ιστορική παρατήρηση, όχι πιθανότητα νίκης ή εγγύηση. Μοντέλο/αποδόσεις δεν έχουν βαθμονομηθεί ή συνδεθεί. Η επιλογή δεν αποθηκεύεται ακόμη στο ιστορικό settlement.</div></article>';
  }
  async function load(){
   const selected=dateInput.value;if(!selected){status.textContent='Επίλεξε ημερομηνία.';return}
@@ -111,8 +139,9 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
     const results=await Promise.all(batch.map(async code=>{const fixture=fixtures.find(m=>m.code===code);try{return [code,await loadHistory(code,fixture.kickoff),null]}catch(e){return [code,[],String(e.message||e)]}}));
     for(const [code,h,error] of results){historyMap.set(code,h);if(error)historyErrors.set(code,error)}
    }
-   cards.innerHTML=fixtures.slice(0,40).map(m=>renderFixture(m,historyMap.get(m.code)||[],historyErrors.get(m.code)||(!historyMap.has(m.code)?'Δεν φορτώθηκε ιστορικό για τη συγκεκριμένη διοργάνωση':null))).join('');
-   status.textContent=fixtures.length+' επερχόμενοι αγώνες · '+historyMap.size+' διοργανώσεις με έλεγχο ιστορικού · 0 ενεργές προτάσεις';
+   cards.innerHTML=fixtures.slice(0,40).map(m=>renderFixture(m,historyMap.get(m.code)||{matches:[],meta:{}},historyErrors.get(m.code)||(!historyMap.has(m.code)?'Δεν φορτώθηκε ιστορικό για τη συγκεκριμένη διοργάνωση':null))).join('');
+   const pickCount=fixtures.slice(0,40).filter(m=>{const h=historyMap.get(m.code);if(!h)return false;return window.GoalMatrixPregame.evaluateFixture({home:m.home,away:m.away,kickoffAt:m.kickoff,history:h.matches,historyMeta:h.meta}).status==='selected'}).length;
+   status.textContent=fixtures.length+' επερχόμενοι αγώνες · '+historyMap.size+' διοργανώσεις · '+pickCount+' υποψήφιες προτάσεις Pregame';
   }catch(error){
    empty.hidden=false;empty.innerHTML='<b>Δεν ολοκληρώθηκε η σύνδεση</b><p>'+esc(error.message||error)+' · Δεν δημιουργήθηκαν προτάσεις.</p>';status.textContent='Σφάλμα ανάκτησης δεδομένων';
   }finally{button.disabled=false}
