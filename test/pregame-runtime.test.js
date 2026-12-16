@@ -126,3 +126,48 @@ test("settlement skips final fixtures without a recognized result source", async
   const result = await runtime.settlePending();
   assert.deepEqual(result, { pending: 1, settled: 0, skipped: 1, failed: 0 });
 });
+
+
+test("scan checks every available competition instead of stopping at eight", async () => {
+  const checked = [];
+  const feeds = Array.from({ length: 11 }, (_, index) => ({
+    code: "league." + (index + 1),
+    events: [scoreboardEvent({
+      id: "fixture-" + index, date: kickoff, state: "pre",
+      home: "Home " + index, away: "Away " + index
+    })]
+  }));
+  const store = {
+    async saveProposal() { return { created: false }; },
+    async listPendingProposals() { return []; },
+    async settleProposal() { throw new Error("not used"); }
+  };
+  const runtime = createPregameRuntime({
+    store,
+    clock: () => now,
+    fetchScoreboard: async () => ({ feeds }),
+    fetchHistory: async code => {
+      checked.push(code);
+      return { source: "ESPN public scoreboard", fetchedAt: now.toISOString(), partial: false, matches: [] };
+    }
+  });
+  const result = await runtime.scan({ date: "20261215" });
+  assert.equal(checked.length, 11);
+  assert.equal(result.summary.competitionsAvailable, 11);
+  assert.equal(result.summary.competitionsChecked, 11);
+  assert.equal(result.summary.skippedUnscannedCompetitions, 0);
+});
+
+test("extractFixtures accepts provider-native PitchAPI competition IDs", () => {
+  const payload = { feeds: [{
+    code: "pitch.l-12345", source: "PitchAPI",
+    events: [scoreboardEvent({
+      id: "pitch-fixture-1", date: kickoff, state: "pre",
+      home: "Al Fateh", away: "Al Kholood", source: "PitchAPI"
+    })]
+  }] };
+  const fixtures = extractFixtures(payload, now.getTime());
+  assert.equal(fixtures.length, 1);
+  assert.equal(fixtures[0].leagueCode, "pitch.l-12345");
+  assert.equal(fixtures[0].source, "PitchAPI");
+});
