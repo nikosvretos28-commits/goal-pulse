@@ -2624,10 +2624,20 @@ async function pitchGet(apiPath, ttlMs = CACHE_TTL_MS) {
   let sharedRequest = pitchInflight.get(apiPath);
   if (!sharedRequest) {
     sharedRequest = (async () => {
-      const response = await fetch(API_BASE + apiPath, {
-        headers: { "X-API-KEY": key, "Accept": "application/json" },
-        signal: AbortSignal.timeout(12000)
-      });
+      let response;
+      try {
+        response = await fetch(API_BASE + apiPath, {
+          headers: { "X-API-KEY": key, "Accept": "application/json" },
+          signal: AbortSignal.timeout(12000)
+        });
+      } catch (requestError) {
+        const causeCode = requestError?.cause?.code || requestError?.code || requestError?.name || "unknown";
+        const detail = requestError instanceof Error ? requestError.message : String(requestError);
+        const error = new Error("PitchAPI network request failed for " + apiPath + " (" + causeCode + "): " + detail);
+        error.code = causeCode;
+        error.apiPath = apiPath;
+        throw error;
+      }
       const raw = await response.text();
       let body;
       try { body = JSON.parse(raw); } catch { body = { error: { message: "Invalid response from football data provider" } }; }
