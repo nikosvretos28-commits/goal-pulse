@@ -6873,7 +6873,7 @@ const server = http.createServer(async (req, res) => {
         const ageMs = Date.now() - persistedAt;
         if (Number.isFinite(persistedAt) && ageMs >= 0 && ageMs <= 24 * 60 * 60 * 1000) {
           const verifiedSnapshot = { ...persistedHistory.body, fetchedAt: new Date(persistedAt).toISOString(), stale: false };
-          cache.set(historyKey, { at: persistedAt, body: verifiedSnapshot });
+          cache.set(historyKey, { at: Date.now(), body: verifiedSnapshot });
           console.info("[GoalMatrix competition history] serving verified PostgreSQL cache:", JSON.stringify({ league, season, matches: verifiedSnapshot.matches.length, ageMinutes: Math.round(ageMs / 60000) }));
           return send(res, 200, verifiedSnapshot);
         }
