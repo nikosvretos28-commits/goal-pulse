@@ -69,4 +69,14 @@ async function fetchCompetitionHistoryWindow({
   throw new Error("Competition history provider failed: " + failures.join("; "));
 }
 
-module.exports = { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth };
+async function fetchPitchLeagueDirectoryForCode(code, { pitchGet, pitchLeagueAliases } = {}) {
+  if (typeof pitchGet !== "function" || typeof pitchLeagueAliases !== "function") {
+    throw new TypeError("pitchGet and pitchLeagueAliases are required");
+  }
+  const aliases = pitchLeagueAliases(code);
+  if (!Array.isArray(aliases) || aliases.length === 0) return null;
+  const response = await pitchGet("/v1/leagues");
+  return { aliases, leagues: response?.data?.leagues || [] };
+}
+
+module.exports = { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth, fetchPitchLeagueDirectoryForCode };
