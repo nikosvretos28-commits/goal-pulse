@@ -1,6 +1,6 @@
 "use strict";
 
-const { evaluateFixture } = require("./preview/pregame/pregame-domain");
+const { evaluateFixture, filterHistoryAsOf, venueStats, MIN_SAMPLE } = require("./preview/pregame/pregame-domain");
 const { canonicalFixtureIdentity } = require("./pregame-store");
 
 const MODEL_VERSION = "pregame-v1";
@@ -97,7 +97,40 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
       const results = await Promise.all(batch.map(async leagueCode => {
         const fixture = fixtures.find(item => item.leagueCode === leagueCode);
         try {
-          return [leagueCode, await fetchHistory(leagueCode, compactDate(fixture.kickoffAt))];
+          const kickoffDate = compactDate(fixture.kickoffAt);
+          const current = await fetchHistory(leagueCode, kickoffDate);
+          const currentMatches = filterHistoryAsOf(current?.matches || [], fixture.kickoffAt);
+          const homeSample = venueStats(currentMatches, fixture.homeTeam, "home").sample;
+          const awaySample = venueStats(currentMatches, fixture.awayTeam, "away").sample;
+          if (homeSample >= MIN_SAMPLE && awaySample >= MIN_SAMPLE) {
+            return [leagueCode, { ...current, matches: currentMatches, seasonUsage: { current: currentMatches.length, previous: 0 } }];
+          }
+          // Fetch the immediately previous season only when at least one venue sample is short.
+          const previous = await fetchHistory(leagueCode, kickoffDate, { seasonOffset: -1 });
+          if (!previous || previous.error || previous.partial === true || previous.stale === true ||
+              current?.partial === true || current?.stale === true ||
+              !Array.isArray(previous.matches) || !Array.isArray(current?.matches)) {
+            return [leagueCode, current];
+          }
+          const previousMatches = filterHistoryAsOf(previous.matches, fixture.kickoffAt);
+          const seen = new Set();
+          const combined = [];
+          for (const [seasonLabel, rows] of [["current", currentMatches], ["previous", previousMatches]]) {
+            for (const match of rows) {
+              const eventId = String(match?.id || match?.eventId || match?.event_id || "").trim();
+              const identity = eventId || [match?.date, match?.home?.name, match?.away?.name].join("|").toLowerCase();
+              if (!identity || seen.has(identity)) continue;
+              seen.add(identity);
+              combined.push({ ...match, historySeason: seasonLabel, historySource: seasonLabel === "current" ? current.source : previous.source });
+            }
+          }
+          return [leagueCode, {
+            ...current,
+            matches: combined,
+            seasonUsage: { current: currentMatches.length, previous: combined.length - currentMatches.length },
+            previousSeasonFetchedAt: previous.fetchedAt || null,
+            previousSeasonSource: previous.source || null
+          }];
         } catch (error) {
           return [leagueCode, { error: String(error.message || error) }];
         }
