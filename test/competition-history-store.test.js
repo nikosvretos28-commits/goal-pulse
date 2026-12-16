@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createCompetitionHistoryStore } = require("../competition-history-store");
+const { findPitchLeagueByDynamicCode } = require("../competition-history");
 
 function createFakePool() {
   const rows = new Map();
@@ -69,4 +70,15 @@ test("store safely degrades when PostgreSQL is not configured", async () => {
   const store = createCompetitionHistoryStore();
   assert.equal(await store.save("eng.1", 2026, { matches: [{ id: "1" }] }), false);
   assert.equal(await store.load("eng.1", 2026), null);
+});
+
+
+test("dynamic PitchAPI competition IDs preserve underscores and resolve exactly", () => {
+  const leagues = [
+    { id: "l_3mxNA4", name: "Saudi First Division" },
+    { id: "l_4DQNq3", name: "Other League" }
+  ];
+  assert.deepEqual(findPitchLeagueByDynamicCode("pitch.l_3mxNA4", leagues), leagues[0]);
+  assert.equal(findPitchLeagueByDynamicCode("pitch.l_3mxNA4", [{ id: "l_4DQNq3" }]), null);
+  assert.equal(findPitchLeagueByDynamicCode("pitch.l-3mxNA4", leagues), null);
 });
