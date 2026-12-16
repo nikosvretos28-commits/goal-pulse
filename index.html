@@ -7736,9 +7736,17 @@ body{color:#63f5d0}
    if(!selectedCodes.length){
     list.innerHTML='<div class="gp-trend-empty">Δεν βρέθηκαν επερχόμενοι αγώνες σε διοργανώσεις με υποστηριζόμενο ιστορικό για την επιλεγμένη ημερομηνία.</div>';
     status.textContent='0 διοργανώσεις διαθέσιμες για επαληθευμένο έλεγχο.';
-    if(count)count.textContent='0 ΥΠΟΨΗΦΙΟΙ';
+    if(count)count.textContent=String(persistedByFixture.size)+' ΠΡΟΤΑΣΕΙΣ';
     return;
    }
+   let persistedByFixture=new Map();
+   try{
+    const proposalResponse=await fetch('/api/pregame/public?_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(20000)});
+    const proposalPayload=await proposalResponse.json().catch(()=>({}));
+    if(proposalResponse.ok&&Array.isArray(proposalPayload.proposals)){
+     persistedByFixture=new Map(proposalPayload.proposals.map(item=>[String(item.fixture_id),item]));
+    }
+   }catch(error){console.warn('[Pregame] persisted proposal feed unavailable:',error.message||error)}
    const rows=[];
    const renderRows=()=>{
     const ordered=[...rows].sort((a,b)=>(Number(a.match.kickoffAt)||Infinity)-(Number(b.match.kickoffAt)||Infinity)||String(a.match.id||'').localeCompare(String(b.match.id||'')));
@@ -7752,10 +7760,14 @@ body{color:#63f5d0}
       ['Goal-Goal',pct(venueSampleReady?home.btts:null)+' / '+pct(venueSampleReady?away.btts:null)]
      ];
      const lines=stats.map(([label,value])=>'<div class="gp-trend-stat">'+escPregame(label)+' <span class="gp-trend-pct">'+escPregame(value)+'</span><small style="display:block;color:#91aaba">Παρατηρημένα ιστορικά δεδομένα · εντός / εκτός έδρας</small></div>').join('');
-     const pick=candidate
-      ? '<div class="gp-trend-stat"><b>ΥΠΟΨΗΦΙΑ ΑΓΟΡΑ · ΚΛΕΙΔΩΜΕΝΗ</b><span class="gp-trend-pct">'+escPregame(marketLabels[candidate.marketId]||candidate.marketId)+'</span><small>Ελάχιστη παρατηρημένη συχνότητα: '+pct(candidate.supportRate)+'</small></div>'
-      : '<div class="gp-trend-foot">'+escPregame(historyError||reasonLabels[decision.reason]||'Δεν πληρούνται τα κριτήρια.')+(decision.reason==='insufficient_venue_sample'?'<br><small>'+escPregame(pregameVenueDiagnostics(decision,home,away))+'</small>':'')+'</div>';
-     return '<article class="gp-trend-card"><div class="gp-trend-card-top"><div><div class="gp-trend-match">'+escPregame(match.home.name)+' — '+escPregame(match.away.name)+'</div><div class="gp-trend-league">'+escPregame(match.league||match.leagueCode)+' · '+escPregame(match.clock||'ΠΡΟΣΕΧΗΣ')+'</div></div><span class="gp-trend-status">ΥΠΟ ΑΞΙΟΛΟΓΗΣΗ</span></div><div class="gp-trend-stat">Επαληθευμένα αποτελέσματα πριν από τη σέντρα: <b>'+historyCount+'</b></div>'+pick+lines+'<div class="gp-trend-foot">Τα ιστορικά ποσοστά είναι περιγραφικά, όχι βαθμονομημένες πιθανότητες. Δεν εκδίδεται ούτε αποθηκεύεται ενεργή πρόταση από αυτό το read-only panel.</div></article>';
+     const persistedProposal=persistedByFixture.get(String(match.id));
+     const persistedMarkets={over_1_5:'Over 1.5 · τελικό',over_2_5:'Over 2.5 · τελικό',first_half_over_0_5:'Over 0.5 · 1ο ημίχρονο',btts_yes:'Goal-Goal'};
+     const pick=persistedProposal
+      ? '<div class="gp-trend-stat"><b>ΠΡΑΓΜΑΤΙΚΗ ΠΡΟΤΑΣΗ PREGAME · ΑΠΟΘΗΚΕΥΜΕΝΗ</b><span class="gp-trend-pct">'+escPregame(persistedMarkets[persistedProposal.market]||persistedProposal.market)+'</span><small>Καταχωρημένη στο Pregame ledger · '+escPregame(persistedProposal.source||'επαληθευμένη πηγή')+'</small></div>'
+      : candidate
+       ? '<div class="gp-trend-stat"><b>ΠΛΗΡΟΙ ΤΑ ΚΡΙΤΗΡΙΑ · ΑΝΑΜΟΝΗ ΚΑΤΑΧΩΡΙΣΗΣ SERVER</b><span class="gp-trend-pct">'+escPregame(marketLabels[candidate.marketId]||candidate.marketId)+'</span><small>Ελάχιστη παρατηρημένη συχνότητα: '+pct(candidate.supportRate)+'</small></div>'
+       : '<div class="gp-trend-foot">'+escPregame(historyError||reasonLabels[decision.reason]||'Δεν πληρούνται τα κριτήρια.')+(decision.reason==='insufficient_venue_sample'?'<br><small>'+escPregame(pregameVenueDiagnostics(decision,home,away))+'</small>':'')+'</div>';
+     return '<article class="gp-trend-card"><div class="gp-trend-card-top"><div><div class="gp-trend-match">'+escPregame(match.home.name)+' — '+escPregame(match.away.name)+'</div><div class="gp-trend-league">'+escPregame(match.league||match.leagueCode)+' · '+escPregame(match.clock||'ΠΡΟΣΕΧΗΣ')+'</div></div><span class="gp-trend-status">'+(persistedProposal?'PREGAME PROPOSAL':candidate?'ΚΡΙΤΗΡΙΑ ΟΚ':'ΧΩΡΙΣ ΠΡΟΤΑΣΗ')+'</span></div><div class="gp-trend-stat">Επαληθευμένα αποτελέσματα πριν από τη σέντρα: <b>'+historyCount+'</b></div>'+pick+lines+'<div class="gp-trend-foot">Τα ιστορικά ποσοστά είναι περιγραφικά. Ενεργή πρόταση θεωρείται μόνο ό,τι έχει αποθηκευτεί από τον server στο Pregame ledger.</div></article>';
     }).join(''):'<div class="gp-trend-empty">Αναμονή πρώτων αποτελεσμάτων ανάκτησης…</div>';
    };
    if(count)count.textContent='0 ΥΠΟΨΗΦΙΟΙ';
@@ -7783,11 +7795,11 @@ body{color:#63f5d0}
     }));
     for(const resultRows of batchResults)rows.push(...resultRows);
     renderRows();
-    if(count)count.textContent=String(rows.length)+' ΥΠΟΨΗΦΙΟΙ';
+    if(count)count.textContent=String(persistedByFixture.size)+' ΠΡΟΤΑΣΕΙΣ';
     status.textContent='Ολοκληρώθηκαν '+Math.min(index+batch.length,selectedCodes.length)+'/'+selectedCodes.length+' διοργανώσεις · '+rows.length+' αγώνες εμφανίστηκαν · '+(selectedCodes.length-index-batch.length)+' απομένουν.';
    }
    const eligible=rows.filter(row=>row.decision.status==='selected').length;
-   status.textContent=rows.length+' αγώνες ελέγχθηκαν σε '+selectedCodes.length+' διοργανώσεις · '+eligible+' πληρούν τα κριτήρια · 0 ενεργές προτάσεις (παραμένουν κλειδωμένες).';
+   status.textContent=rows.length+' αγώνες ελέγχθηκαν σε '+selectedCodes.length+' διοργανώσεις · '+eligible+' πληρούν τα κριτήρια · '+persistedByFixture.size+' πραγματικές προτάσεις είναι αποθηκευμένες στο ledger.';
    if(selectedCodes.length<leagueCounts.size)status.textContent+=' '+(leagueCounts.size-selectedCodes.length)+' διοργανώσεις δεν είχαν επερχόμενους αγώνες ή έγκυρο κωδικό.';
   }catch(error){
    status.textContent='Δεν ολοκληρώθηκε ο έλεγχος: '+String(error.message||error);
