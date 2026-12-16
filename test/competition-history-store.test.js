@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createCompetitionHistoryStore } = require("../competition-history-store");
-const { findPitchLeagueByDynamicCode } = require("../competition-history");
+const { findPitchLeagueByDynamicCode, formatDynamicPitchLeagueCode } = require("../competition-history");
 
 function createFakePool() {
   const rows = new Map();
@@ -81,4 +81,10 @@ test("dynamic PitchAPI competition IDs preserve underscores and resolve exactly"
   assert.deepEqual(findPitchLeagueByDynamicCode("pitch.l_3mxNA4", leagues), leagues[0]);
   assert.equal(findPitchLeagueByDynamicCode("pitch.l_3mxNA4", [{ id: "l_4DQNq3" }]), null);
   assert.equal(findPitchLeagueByDynamicCode("pitch.l-3mxNA4", leagues), null);
+});
+
+
+test("dynamic PitchAPI feed codes preserve underscores in provider league IDs", () => {
+  assert.equal(formatDynamicPitchLeagueCode("l_3mxNA4"), "pitch.l_3mxNA4");
+  assert.equal(formatDynamicPitchLeagueCode("league/id"), "pitch.league-id");
 });
