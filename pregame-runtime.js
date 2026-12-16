@@ -176,6 +176,9 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
           historyMatches: decision.historyMatches,
           historySource: source,
           historyFetchedAt: history.fetchedAt,
+          seasonUsage: history.seasonUsage || { current: history.matches?.length || 0, previous: 0 },
+          previousSeasonFetchedAt: history.previousSeasonFetchedAt || null,
+          previousSeasonSource: history.previousSeasonSource || null,
           fixtureSource: fixture.source,
           fixtureId: fixture.id
         }
