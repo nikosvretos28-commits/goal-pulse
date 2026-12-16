@@ -85,6 +85,38 @@ test("scan persists one supported proposal with evidence and remains idempotent"
   assert.equal(saved[0].evidence.historyMatches, 16);
 });
 
+test("scan fetches previous season only when a venue sample is below six and deduplicates event IDs", async () => {
+  const calls = [];
+  const saved = [];
+  const currentRows = historyRows().slice(0, 10);
+  const previousRows = historyRows().slice(0, 6).map((row, index) => ({
+    ...row, id: "previous-" + index,
+    date: new Date(Date.parse(row.date) - 365 * 86400000).toISOString()
+  }));
+  const runtime = createPregameRuntime({
+    store: {
+      async saveProposal(input) { saved.push(input); return { created: true }; },
+      async listPendingProposals() { return []; },
+      async settleProposal() { throw new Error("not used"); }
+    },
+    clock: () => now,
+    fetchScoreboard: async () => ({ feeds: [{ code: "eng.1", events: [
+      scoreboardEvent({ id: "fixture-two-seasons", date: kickoff, state: "pre", home: "Home FC", away: "Away FC" })
+    ] }] }),
+    fetchHistory: async (_league, _date, options = {}) => {
+      calls.push(options.seasonOffset || 0);
+      return options.seasonOffset === -1
+        ? { source: "ESPN public scoreboard", fetchedAt: now.toISOString(), partial: false, stale: false, matches: previousRows }
+        : { source: "ESPN public scoreboard", fetchedAt: now.toISOString(), partial: false, stale: false, matches: currentRows };
+    }
+  });
+  const result = await runtime.scan({ date: "20261215" });
+  assert.deepEqual(calls, [0, -1]);
+  assert.equal(result.summary.selected, 1);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].evidence.historyMatches, 13);
+});
+
 test("settlement requires exact fixture id, verified final state, scores and source", async () => {
   const settled = [];
   const store = {
