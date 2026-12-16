@@ -12,8 +12,36 @@ const ALLOWED_MARKETS = Object.freeze([
 
 function normalizeTeam(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/\b(fc|cf|afc|sc|ac|club|the)\b/g, " ")
+    // Dotted initials ("A.F.C", "F.C.") are one token. Collapse them first so the
+    // club-suffix removal below treats "Sunderland A.F.C" and "Sunderland" alike.
+    .toLowerCase().replace(/\b(?:[a-z]\.){2,}[a-z]?/g, match => match.replace(/\./g, ""))
+    .replace(/\b(fc|cf|afc|sc|ac|club|the)\b/g, " ")
     .replace(/[^a-z0-9]+/g, "").trim();
+}
+
+// Read-only evidence for a team that has too few venue matches: how many rows it appears in at all,
+// and which differently-spelled names in the same history might be the same club. It never changes
+// matching: it only makes a name mismatch visible instead of silently losing history.
+function teamDiagnostics(history, teamName) {
+  const key = normalizeTeam(teamName);
+  const rows = Array.isArray(history) ? history : [];
+  let anyVenue = 0;
+  const near = new Map();
+  for (const match of rows) {
+    for (const side of [match?.home?.name, match?.away?.name]) {
+      const normalized = normalizeTeam(side);
+      if (!normalized) continue;
+      if (normalized === key) { anyVenue += 1; break; }
+      if (key.length >= 4 && normalized.length >= 4 && (normalized.includes(key) || key.includes(normalized))) {
+        near.set(String(side), (near.get(String(side)) || 0) + 1);
+      }
+    }
+  }
+  return {
+    team: String(teamName || ""),
+    anyVenue,
+    possibleOtherSpellings: [...near.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, matches]) => ({ name, matches }))
+  };
 }
 
 function validScore(value) {
@@ -137,7 +165,10 @@ function evaluateFixture({ home, away, kickoffAt, history = [], historyMeta = {}
   const awayStats = venueStats(usable, away, "away");
   const trends = buildTrendContext(usable, home, away);
   if (homeStats.sample < MIN_SAMPLE || awayStats.sample < MIN_SAMPLE) {
-    return noPick("insufficient_venue_sample", { homeStats, awayStats, trends, historyMatches: usable.length });
+    return noPick("insufficient_venue_sample", {
+      homeStats, awayStats, trends, historyMatches: usable.length,
+      diagnostics: { home: teamDiagnostics(usable, home), away: teamDiagnostics(usable, away) }
+    });
   }
 
   const candidates = [];
@@ -172,6 +203,6 @@ function evaluateFixture({ home, away, kickoffAt, history = [], historyMeta = {}
   };
 }
 
-const api = { ALLOWED_MARKETS, MIN_SAMPLE, MIN_SUPPORT, filterHistoryAsOf, venueStats, buildTrendContext, evaluateFixture };
+const api = { ALLOWED_MARKETS, MIN_SAMPLE, MIN_SUPPORT, normalizeTeam, teamDiagnostics, filterHistoryAsOf, venueStats, buildTrendContext, evaluateFixture };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 if (typeof window !== "undefined") window.GoalMatrixPregame = api;
