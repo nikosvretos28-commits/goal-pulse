@@ -2915,6 +2915,10 @@ function isAllowedRequestOrigin(req) {
     return false;
   }
 }
+let pregamePublicScanAt = 0;
+let pregamePublicScanPromise = null;
+const PREGAME_PUBLIC_SCAN_COOLDOWN_MS = 10 * 60 * 1000;
+
 const server = http.createServer(async (req, res) => {
   const origin = req.headers.origin;
   const requestUrl = new URL(req.url, "http://localhost");
@@ -2957,9 +2961,30 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { previewUnlock: GOALMATRIX_PREVIEW_UNLOCK });
   }
 
-  // Public, read-only Pregame proposal feed. No PIN and no evidence payloads.
+  // Public proposal feed also triggers the server-side Pregame runtime.
+  // This is what turns the page visit into a real scan + ledger write; it is
+  // throttled and shared across concurrent requests to avoid duplicate work.
   if (url.pathname === "/api/pregame/public" && req.method === "GET") {
-    if (!pregameStore) return send(res, 503, { ok: false, error: "Pregame persistence database unavailable" });
+    if (!pregameStore || !pregameRuntime) return send(res, 503, { ok: false, error: "Pregame persistence database unavailable" });
+    let scanResult = null;
+    let scanError = null;
+    try {
+      const now = Date.now();
+      if (pregamePublicScanPromise) {
+        scanResult = await pregamePublicScanPromise;
+      } else if (now - pregamePublicScanAt >= PREGAME_PUBLIC_SCAN_COOLDOWN_MS) {
+        pregamePublicScanPromise = pregameRuntime.run({ date: athensDateKey().replace(/-/g, "") });
+        try {
+          scanResult = await pregamePublicScanPromise;
+          pregamePublicScanAt = Date.now();
+        } finally {
+          pregamePublicScanPromise = null;
+        }
+      }
+    } catch (error) {
+      scanError = String(error.message || error);
+      console.error("[Pregame] public-triggered scan failed:", scanError);
+    }
     try {
       const rows = await pregameStore.listProposals({ limit: 500 });
       const proposals = rows.map(row => ({
@@ -2973,7 +2998,7 @@ const server = http.createServer(async (req, res) => {
         created_at: row.created_at
       }));
       res.setHeader("Cache-Control", "no-store, max-age=0");
-      return send(res, 200, { ok: true, count: proposals.length, proposals });
+      return send(res, 200, { ok: true, count: proposals.length, proposals, scan: scanResult ? scanResult.summary : null, scanError });
     } catch (error) {
       console.error("[Pregame] public proposal read failed:", error.message || error);
       return send(res, 503, { ok: false, error: "Pregame proposals could not be loaded" });
