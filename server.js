@@ -1792,7 +1792,8 @@ const pregameRuntime = pregameStore ? createPregameRuntime({
     const endpoint = "http://127.0.0.1:" + PORT + "/api/competition-history?league=" + encodeURIComponent(leagueCode) + "&season=" + season;
     const response = await fetch(endpoint, { signal: AbortSignal.timeout(90000) });
     if (!response.ok) throw new Error("Pregame history HTTP " + response.status);
-    return response.json();
+    const snapshot = await response.json();
+    return { ...snapshot, season, seasonOffset: Number(options?.seasonOffset) || 0 };
   }
 }) : null;
 // Dedicated pool prevents shared analytics traffic from starving HI Activity history.
