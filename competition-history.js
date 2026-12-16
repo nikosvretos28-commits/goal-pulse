@@ -24,10 +24,16 @@ function formatEspnMonth(date) {
   return String(value.getUTCFullYear()) + String(value.getUTCMonth() + 1).padStart(2, "0");
 }
 
-function isHistoryLeagueSupported(league, supportedLeagues) {
-  if (typeof league !== "string" || league.startsWith("sportscore.")) return false;
-  if (supportedLeagues instanceof Set) return supportedLeagues.has(league);
-  return Array.isArray(supportedLeagues) && supportedLeagues.includes(league);
+function isHistoryLeagueSupported(league, supportedLeagues, { allowExternal = false } = {}) {
+  if (typeof league !== "string" || league.length > 80 || league.startsWith("sportscore.")) return false;
+  const configured = supportedLeagues instanceof Set
+    ? supportedLeagues.has(league)
+    : Array.isArray(supportedLeagues) && supportedLeagues.includes(league);
+  if (configured) return true;
+  // Scoreboard feeds can include provider-backed competitions beyond the
+  // curated ESPN scoreboard list. Permit only safe competition-code syntax
+  // when the caller has an alternate provider available to resolve the code.
+  return allowExternal === true && /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/i.test(league);
 }
 
 async function fetchCompetitionHistoryWindow({
