@@ -1,6 +1,6 @@
 "use strict";
 
-const { evaluateFixture } = require("./preview/pregame/pregame-domain");
+const { evaluateFixture, filterHistoryAsOf, venueStats, MIN_SAMPLE } = require("./preview/pregame/pregame-domain");
 const { canonicalFixtureIdentity } = require("./pregame-store");
 
 const MODEL_VERSION = "pregame-v1";
@@ -15,6 +15,29 @@ function compactDate(value) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) throw new TypeError("Invalid date");
   return date.toISOString().slice(0, 10).replace(/-/g, "");
+}
+
+function isUsableHistorySnapshot(history, now = Date.now()) {
+  if (!history || !Array.isArray(history.matches) || history.matches.length === 0 ||
+      history.partial === true || history.stale === true ||
+      !["PitchAPI", "ESPN public scoreboard"].includes(String(history.source || ""))) return false;
+  const fetchedAt = Date.parse(history.fetchedAt || "");
+  return Number.isFinite(fetchedAt) && fetchedAt <= now && now - fetchedAt <= 24 * 60 * 60 * 1000;
+}
+
+function mergeHistorySnapshots(current, previous) {
+  const matchesById = new Map();
+  for (const snapshot of [current, previous]) {
+    for (const match of snapshot.matches) {
+      const id = String(match?.id || "");
+      if (!id || matchesById.has(id)) continue;
+      matchesById.set(id, { ...match, historySeason: match.season ?? snapshot.season ?? null, historySource: snapshot.source });
+    }
+  }
+  const oldestFetchedAt = Math.min(...[current, previous].map(snapshot => Date.parse(snapshot.fetchedAt)));
+  return { ...current, matches: [...matchesById.values()], fetchedAt: new Date(oldestFetchedAt).toISOString(),
+    partial: false, stale: false, seasons: [current.season, previous.season].filter(value => value != null),
+    sources: [...new Set([current.source, previous.source])] };
 }
 
 function eventParts(feed, event) {
@@ -106,9 +129,27 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
     }
 
     const summary = { date: dateKey, fixtures: fixtures.length, competitionsAvailable: leagueCounts.size, competitionsChecked: histories.size, selected: 0, saved: 0, duplicates: 0, rejected: 0, skippedUnscannedCompetitions: Math.max(0, leagueCounts.size - histories.size) };
+    const previousSeasonHistories = new Map();
     for (const fixture of fixtures) {
-      const history = histories.get(fixture.leagueCode);
+      let history = histories.get(fixture.leagueCode);
       if (!history || history.error) { summary.rejected++; continue; }
+
+      // Fetch the prior season only when a verified current-season venue sample is below six.
+      if (isUsableHistorySnapshot(history, clock().getTime())) {
+        const currentRows = filterHistoryAsOf(history.matches, fixture.kickoffAt);
+        const homeCurrent = venueStats(currentRows, fixture.homeTeam, "home").sample;
+        const awayCurrent = venueStats(currentRows, fixture.awayTeam, "away").sample;
+        if (homeCurrent < MIN_SAMPLE || awayCurrent < MIN_SAMPLE) {
+          let previous = previousSeasonHistories.get(fixture.leagueCode);
+          if (previous === undefined) {
+            try { previous = await fetchHistory(fixture.leagueCode, compactDate(fixture.kickoffAt), -1); }
+            catch (error) { previous = { error: String(error.message || error) }; }
+            previousSeasonHistories.set(fixture.leagueCode, previous);
+          }
+          if (isUsableHistorySnapshot(previous, clock().getTime())) history = mergeHistorySnapshots(history, previous);
+        }
+      }
+
       const decision = evaluateFixture({
         home: fixture.homeTeam, away: fixture.awayTeam, kickoffAt: fixture.kickoffAt,
         history: history.matches || [],
@@ -141,6 +182,7 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
           homeStats: decision.homeStats,
           awayStats: decision.awayStats,
           historyMatches: decision.historyMatches,
+          historyProvenance: filterHistoryAsOf(history.matches || [], fixture.kickoffAt).map(match => ({ eventId: String(match.id), season: match.historySeason ?? match.season ?? history.season ?? null, source: match.historySource || history.source || null })),
           historySource: source,
           historyFetchedAt: history.fetchedAt,
           fixtureSource: fixture.source,
