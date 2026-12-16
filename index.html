@@ -7686,7 +7686,7 @@ body{color:#63f5d0}
   history_is_partial:'Το ιστορικό είναι μερικό.',
   history_freshness_unverified_or_expired:'Δεν επιβεβαιώθηκε η φρεσκάδα του ιστορικού.',
   history_source_unverified:'Η πηγή ιστορικού δεν επιβεβαιώθηκε.',
-  insufficient_venue_sample:'Απαιτούνται τουλάχιστον 8 επαληθευμένοι εντός έδρας και 8 εκτός έδρας αγώνες.',
+  insufficient_venue_sample:'Απαιτούνται τουλάχιστον 6 επαληθευμένοι εντός έδρας και 6 εκτός έδρας αγώνες.',
   no_market_passed_policy:'Καμία επιτρεπόμενη αγορά δεν πέρασε το συντηρητικό όριο.',
   invalid_fixture_identity_or_kickoff:'Δεν επιβεβαιώθηκε η ταυτότητα ή η ώρα του αγώνα.'
  };
@@ -7739,11 +7739,12 @@ body{color:#63f5d0}
     const ordered=[...rows].sort((a,b)=>(Number(a.match.kickoffAt)||Infinity)-(Number(b.match.kickoffAt)||Infinity)||String(a.match.id||'').localeCompare(String(b.match.id||'')));
     list.innerHTML=ordered.length?ordered.slice(0,40).map(({match,decision,historyCount,historyError})=>{
      const home=decision.homeStats||{},away=decision.awayStats||{},candidate=decision.primary||null;
+     const venueSampleReady=Number(home.sample||0)>=window.GoalMatrixPregame.MIN_SAMPLE&&Number(away.sample||0)>=window.GoalMatrixPregame.MIN_SAMPLE;
      const stats=[
-      ['Over 1.5',pct(home.over15)+' / '+pct(away.over15)],
-      ['Over 2.5',pct(home.over25)+' / '+pct(away.over25)],
+      ['Over 1.5',pct(venueSampleReady?home.over15:null)+' / '+pct(venueSampleReady?away.over15:null)],
+      ['Over 2.5',pct(venueSampleReady?home.over25:null)+' / '+pct(venueSampleReady?away.over25:null)],
       ['Over 0.5 · 1ο ημίχρονο','Μη διαθέσιμο · απαιτούνται επαληθευμένα HT scores'],
-      ['Goal-Goal',pct(home.btts)+' / '+pct(away.btts)]
+      ['Goal-Goal',pct(venueSampleReady?home.btts:null)+' / '+pct(venueSampleReady?away.btts:null)]
      ];
      const lines=stats.map(([label,value])=>'<div class="gp-trend-stat">'+escPregame(label)+' <span class="gp-trend-pct">'+escPregame(value)+'</span><small style="display:block;color:#91aaba">Παρατηρημένα ιστορικά δεδομένα · εντός / εκτός έδρας</small></div>').join('');
      const pick=candidate
