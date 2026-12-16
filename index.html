@@ -7727,7 +7727,7 @@ body{color:#63f5d0}
    }
    const rows=[];
    const renderRows=()=>{
-    const ordered=[...rows].sort((a,b)=>String(a.match.date||'').localeCompare(String(b.match.date||'')));
+    const ordered=[...rows].sort((a,b)=>(Number(a.match.kickoffAt)||Infinity)-(Number(b.match.kickoffAt)||Infinity)||String(a.match.id||'').localeCompare(String(b.match.id||'')));
     list.innerHTML=ordered.length?ordered.slice(0,40).map(({match,decision,historyCount,historyError})=>{
      const home=decision.homeStats||{},away=decision.awayStats||{},candidate=decision.primary||null;
      const stats=[
@@ -7750,7 +7750,10 @@ body{color:#63f5d0}
     try{
      const data=await loadVerifiedHistory(code,dateText);
      for(const match of matches.filter(item=>item.leagueCode===code)){
-      const kickoff=match.date||dateText+'T23:59:59Z';
+      // match.date is a display string such as "16/12"; the verified kickoff is kickoffAt (ms).
+      // Without a real kickoff the evaluator must reject the fixture, so no time is invented.
+      const kickoffMs=Number(match.kickoffAt);
+      const kickoff=Number.isFinite(kickoffMs)&&kickoffMs>0?new Date(kickoffMs).toISOString():'';
       const decision=window.GoalMatrixPregame.evaluateFixture({home:match.home.name,away:match.away.name,kickoffAt:kickoff,history:data.matches,historyMeta:data.meta});
       rows.push({match,decision,historyCount:decision.historyMatches||0,historyError:null});
      }
