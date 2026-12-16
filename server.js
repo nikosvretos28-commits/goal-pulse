@@ -6857,6 +6857,30 @@ const server = http.createServer(async (req, res) => {
     if (!Number.isInteger(season) || season < 2000 || season > new Date().getUTCFullYear() + 1) return send(res, 400, { error: "Invalid season", matches: [] });
     const historyKey = "competition-history:" + league + ":" + season;
     const isDynamicPitchLeague = /^pitch\.[a-z0-9_-]+$/i.test(league);
+
+    // Reuse verified history before contacting providers. A complete PostgreSQL
+    // snapshot fetched within the 24-hour freshness window remains valid evidence
+    // and avoids repeated full-season requests timing out.
+    const memoryHistory = cache.get(historyKey);
+    if (memoryHistory && memoryHistory.body && Array.isArray(memoryHistory.body.matches) && Date.now() - memoryHistory.at < 30 * 60 * 1000) {
+      return send(res, 200, memoryHistory.body);
+    }
+    let persistedHistory = null;
+    try {
+      persistedHistory = await competitionHistoryStore.load(league, season);
+      if (persistedHistory && persistedHistory.body && Array.isArray(persistedHistory.body.matches) && persistedHistory.body.matches.length > 0 && persistedHistory.body.partial !== true) {
+        const persistedAt = Date.parse(persistedHistory.fetchedAt || persistedHistory.body.fetchedAt || "");
+        const ageMs = Date.now() - persistedAt;
+        if (Number.isFinite(persistedAt) && ageMs >= 0 && ageMs <= 24 * 60 * 60 * 1000) {
+          const verifiedSnapshot = { ...persistedHistory.body, fetchedAt: new Date(persistedAt).toISOString(), stale: false };
+          cache.set(historyKey, { at: persistedAt, body: verifiedSnapshot });
+          console.info("[GoalMatrix competition history] serving verified PostgreSQL cache:", JSON.stringify({ league, season, matches: verifiedSnapshot.matches.length, ageMinutes: Math.round(ageMs / 60000) }));
+          return send(res, 200, verifiedSnapshot);
+        }
+      }
+    } catch (storeError) {
+      console.warn("[GoalMatrix competition history] persistent cache lookup failed:", league, season, storeError.message || storeError);
+    }
     try {
       const pitchLeague = process.env.PITCH_API_KEY ? await findPitchLeague(league) : null;
       if (pitchLeague && pitchLeague.id) {
@@ -6890,9 +6914,12 @@ const server = http.createServer(async (req, res) => {
     }
     // A pitch.<id> code is a provider-native competition, not an ESPN slug.
     // If exact PitchAPI lookup yielded no verified completed results, fail closed.
-    if (isDynamicPitchLeague) return send(res, 502, { error: "PitchAPI dynamic competition has no verified completed history", matches: [] });
-    const historyCached = cache.get(historyKey);
-    if (historyCached && Date.now() - historyCached.at < 30 * 60 * 1000) return send(res, 200, historyCached.body);
+    if (isDynamicPitchLeague) {
+      if (persistedHistory && persistedHistory.body && Array.isArray(persistedHistory.body.matches) && persistedHistory.body.matches.length) {
+        return send(res, 200, { ...persistedHistory.body, fetchedAt: persistedHistory.fetchedAt, stale: true, staleSince: persistedHistory.fetchedAt, staleSource: "postgres" });
+      }
+      return send(res, 502, { error: "PitchAPI dynamic competition has no verified completed history", matches: [] });
+    }
     const calendarSeason = ["bra.1", "arg.1", "usa.1", "bra.copa_do_brazil", "arg.copa", "conmebol.libertadores", "conmebol.sudamericana"].includes(league);
     const splitSeason = ["mex.1", "aus.1"].includes(league);
     const start = calendarSeason ? new Date(Date.UTC(season, 0, 1)) : splitSeason ? new Date(Date.UTC(season, 6, 1)) : new Date(Date.UTC(season, 7, 1));
@@ -6978,19 +7005,9 @@ const server = http.createServer(async (req, res) => {
           staleSource: "memory"
         });
       }
-      try {
-        const persistedHistory = await competitionHistoryStore.load(league, season);
-        if (persistedHistory && persistedHistory.body && Array.isArray(persistedHistory.body.matches)) {
-          console.warn("Competition history serving stale PostgreSQL cache:", league, season, error.message || "provider unavailable");
-          return send(res, 200, {
-            ...persistedHistory.body,
-            stale: true,
-            staleSince: persistedHistory.fetchedAt,
-            staleSource: "postgres"
-          });
-        }
-      } catch (storeError) {
-        console.error("[GoalMatrix competition history] persistent cache read failed:", league, season, storeError.message || storeError);
+      if (persistedHistory && persistedHistory.body && Array.isArray(persistedHistory.body.matches)) {
+        console.warn("Competition history serving stale PostgreSQL cache:", league, season, error.message || "provider unavailable");
+        return send(res, 200, { ...persistedHistory.body, fetchedAt: persistedHistory.fetchedAt, stale: true, staleSince: persistedHistory.fetchedAt, staleSource: "postgres" });
       }
       console.error("[GoalMatrix competition history] ESPN season fetch failed:", league, season, error.message || "unknown provider error");
       return send(res, 502, { error: "Competition season request failed", matches: [] });
