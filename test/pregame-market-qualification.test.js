@@ -25,11 +25,15 @@ const meta = { source: "ESPN public scoreboard", fetchedAt: "2026-12-15T05:00:00
 const kickoffAt = "2026-12-15T18:00:00.000Z";
 const now = Date.parse("2026-12-15T06:00:00.000Z");
 
-test("Pregame policy requires eight verified home and away venue matches", () => {
-  assert.equal(MIN_SAMPLE, 8);
-  const result = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt, history: historyFor({ count: 7 }), historyMeta: meta, now });
+test("Pregame policy requires six verified home and away venue matches", () => {
+  assert.equal(MIN_SAMPLE, 6);
+  const result = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt, history: historyFor({ count: 5 }), historyMeta: meta, now });
   assert.equal(result.status, "no_pick");
   assert.equal(result.reason, "insufficient_venue_sample");
+  const boundary = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt, history: historyFor({ count: 6 }), historyMeta: meta, now });
+  assert.equal(boundary.homeStats.sample, 6);
+  assert.equal(boundary.awayStats.sample, 6);
+  assert.equal(boundary.status, "selected");
 });
 
 test("Pregame Over 1.5 requires at least 70% in both independent venue samples", () => {
