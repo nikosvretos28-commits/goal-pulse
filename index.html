@@ -7736,7 +7736,7 @@ body{color:#63f5d0}
    if(!selectedCodes.length){
     list.innerHTML='<div class="gp-trend-empty">Δεν βρέθηκαν επερχόμενοι αγώνες σε διοργανώσεις με υποστηριζόμενο ιστορικό για την επιλεγμένη ημερομηνία.</div>';
     status.textContent='0 διοργανώσεις διαθέσιμες για επαληθευμένο έλεγχο.';
-    if(count)count.textContent=String(persistedByFixture.size)+' ΠΡΟΤΑΣΕΙΣ';
+    if(count)count.textContent='0 ΠΡΟΤΑΣΕΙΣ';
     return;
    }
    let persistedByFixture=new Map();
