@@ -7710,7 +7710,7 @@ body{color:#63f5d0}
   status.textContent='ΑΝΑΚΤΗΣΗ ΕΠΑΛΗΘΕΥΜΕΝΩΝ ΠΡΟΑΓΩΝΙΣΤΙΚΩΝ ΔΕΔΟΜΕΝΩΝ…';
   try{
    if(!window.GoalMatrixPregame||typeof window.GoalMatrixPregame.evaluateFixture!=='function')throw new Error('Δεν φορτώθηκε η κοινή μηχανή αξιολόγησης Pregame.');
-   const normalizeFixtureTeam=value=>String(value||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/\\b(fc|cf|afc|sc|ac|club|football|soccer|the)\\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');
+   const normalizeFixtureTeam=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\b(fc|cf|afc|sc|ac|club|football|soccer|the)\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
    const matches=[],seenFixtures=new Set();
    for(const match of (Array.isArray(allMatches)?allMatches:[])){
     if(!match||match.state!=='pre'||!match.home?.name||!match.away?.name||!match.leagueCode)continue;
