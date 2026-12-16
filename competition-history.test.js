@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth } = require("./competition-history");
+const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth, fetchPitchLeagueDirectoryForCode } = require("./competition-history");
 
 test("history endpoint accepts configured ESPN and validated alternate-provider competition codes", () => {
   const supported = ["eng.1", "gre.1"];
@@ -12,6 +12,32 @@ test("history endpoint accepts configured ESPN and validated alternate-provider 
   assert.equal(isHistoryLeagueSupported("egy.cup", supported, { allowExternal: true }), true);
   assert.equal(isHistoryLeagueSupported("bad code/../../path", supported, { allowExternal: true }), false);
   assert.equal(isHistoryLeagueSupported("x".repeat(81), supported, { allowExternal: true }), false);
+});
+
+
+test("unknown PitchAPI league aliases do not spend a directory request", async () => {
+  let calls = 0;
+  const result = await fetchPitchLeagueDirectoryForCode("sau.2", {
+    pitchLeagueAliases: () => [],
+    pitchGet: async () => { calls += 1; return { data: { leagues: [] } }; }
+  });
+  assert.equal(result, null);
+  assert.equal(calls, 0);
+});
+
+test("known PitchAPI league aliases fetch the directory exactly once", async () => {
+  let calls = 0;
+  const directory = [{ id: "league-1", name: "Saudi Pro League" }];
+  const result = await fetchPitchLeagueDirectoryForCode("sau.1", {
+    pitchLeagueAliases: code => code === "sau.1" ? ["Saudi Pro League"] : [],
+    pitchGet: async path => {
+      calls += 1;
+      assert.equal(path, "/v1/leagues");
+      return { data: { leagues: directory } };
+    }
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(result, { aliases: ["Saudi Pro League"], leagues: directory });
 });
 
 test("history window falls back when the primary host fails at network level", async () => {
