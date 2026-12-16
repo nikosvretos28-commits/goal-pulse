@@ -6839,7 +6839,7 @@ const server = http.createServer(async (req, res) => {
     const league = String(url.searchParams.get("league") || "");
     const seasonRaw = Number(url.searchParams.get("season") || new Date().getUTCFullYear());
     const season = Math.round(seasonRaw);
-    if (!isHistoryLeagueSupported(league, SCOREBOARD_LEAGUES)) return send(res, 400, { error: "Unsupported league", matches: [] });
+    if (!isHistoryLeagueSupported(league, SCOREBOARD_LEAGUES, { allowExternal: Boolean(process.env.PITCH_API_KEY) })) return send(res, 400, { error: "Invalid or unsupported competition code", matches: [] });
     if (!Number.isInteger(season) || season < 2000 || season > new Date().getUTCFullYear() + 1) return send(res, 400, { error: "Invalid season", matches: [] });
     const historyKey = "competition-history:" + league + ":" + season;
     try {
