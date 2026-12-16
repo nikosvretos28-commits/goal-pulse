@@ -2051,7 +2051,7 @@ function pitchSeasonForCode(code, year, seasons) {
   return wanted;
 }
 async function findPitchLeague(code) {
-  const dynamicCode = /^pitch\\.([a-z0-9-]+)$/i.test(String(code || ""));
+  const dynamicCode = /^pitch\.([a-z0-9-]+)$/i.test(String(code || ""));
   if (dynamicCode) {
     const response = await pitchGet("/v1/leagues");
     return findPitchLeagueByDynamicCode(code, response?.data?.leagues || []);
