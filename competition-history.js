@@ -69,6 +69,11 @@ async function fetchCompetitionHistoryWindow({
   throw new Error("Competition history provider failed: " + failures.join("; "));
 }
 
+function formatDynamicPitchLeagueCode(leagueId) {
+  const safeId = String(leagueId || "").replace(/[^a-zA-Z0-9_-]/g, "-");
+  return "pitch." + (safeId || "other");
+}
+
 function findPitchLeagueByDynamicCode(code, leagues) {
   const match = /^pitch\.([a-z0-9_-]+)$/i.exec(String(code || ""));
   if (!match || !Array.isArray(leagues)) return null;
@@ -87,4 +92,4 @@ async function fetchPitchLeagueDirectoryForCode(code, { pitchGet, pitchLeagueAli
   return { aliases, leagues: response?.data?.leagues || [] };
 }
 
-module.exports = { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth, fetchPitchLeagueDirectoryForCode, findPitchLeagueByDynamicCode };
+module.exports = { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth, fetchPitchLeagueDirectoryForCode, findPitchLeagueByDynamicCode, formatDynamicPitchLeagueCode };
