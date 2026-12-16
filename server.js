@@ -24,7 +24,7 @@ const { findUniqueEspnLiveCandidate } = require("./espn-live-match");
 const { findPitchApiFixtureCandidates, normalizePitchApiTeamName, getPitchApiFixtureOrientation, findPitchApiLeagueCandidates, findPitchApiLeaguesByCountry } = require("./pitchapi-fixture-match");
 const { extractSportScoreCompetitionMetadata } = require("./sportscore-live-match");
 const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirstHalfEightSotMinute } = require("./ai-minute-window");
-const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth } = require("./competition-history");
+const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth, fetchPitchLeagueDirectoryForCode } = require("./competition-history");
 const { createCompetitionHistoryStore } = require("./competition-history-store");
 const { buildPreMatchMatchupContext, seasonBoundsForLeague, seasonEventFilterForLeague, scorePreMatchMatchupContext } = require("./pre-match-intelligence");
 const { createPregameStore } = require("./pregame-store");
@@ -2051,10 +2051,9 @@ function pitchSeasonForCode(code, year, seasons) {
   return wanted;
 }
 async function findPitchLeague(code) {
-  const response = await pitchGet("/v1/leagues");
-  const leagues = response?.data?.leagues || [];
-  const aliases = pitchLeagueAliases(code);
-  if (!aliases.length) return null;
+  const directory = await fetchPitchLeagueDirectoryForCode(code, { pitchGet, pitchLeagueAliases });
+  if (!directory) return null;
+  const { aliases, leagues } = directory;
   const normal = value => String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
   // Match a competition only when its normalized name matches an explicit alias.
   // Substring matching and falling back to the first result can silently map
