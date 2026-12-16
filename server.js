@@ -24,7 +24,7 @@ const { findUniqueEspnLiveCandidate } = require("./espn-live-match");
 const { findPitchApiFixtureCandidates, normalizePitchApiTeamName, getPitchApiFixtureOrientation, findPitchApiLeagueCandidates, findPitchApiLeaguesByCountry } = require("./pitchapi-fixture-match");
 const { extractSportScoreCompetitionMetadata } = require("./sportscore-live-match");
 const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirstHalfEightSotMinute } = require("./ai-minute-window");
-const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth, fetchPitchLeagueDirectoryForCode } = require("./competition-history");
+const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth, fetchPitchLeagueDirectoryForCode, findPitchLeagueByDynamicCode } = require("./competition-history");
 const { createCompetitionHistoryStore } = require("./competition-history-store");
 const { buildPreMatchMatchupContext, seasonBoundsForLeague, seasonEventFilterForLeague, scorePreMatchMatchupContext } = require("./pre-match-intelligence");
 const { createPregameStore } = require("./pregame-store");
@@ -2051,6 +2051,11 @@ function pitchSeasonForCode(code, year, seasons) {
   return wanted;
 }
 async function findPitchLeague(code) {
+  const dynamicCode = /^pitch\\.([a-z0-9-]+)$/i.test(String(code || ""));
+  if (dynamicCode) {
+    const response = await pitchGet("/v1/leagues");
+    return findPitchLeagueByDynamicCode(code, response?.data?.leagues || []);
+  }
   const directory = await fetchPitchLeagueDirectoryForCode(code, { pitchGet, pitchLeagueAliases });
   if (!directory) return null;
   const { aliases, leagues } = directory;
@@ -6841,6 +6846,7 @@ const server = http.createServer(async (req, res) => {
     if (!isHistoryLeagueSupported(league, SCOREBOARD_LEAGUES, { allowExternal: Boolean(process.env.PITCH_API_KEY) })) return send(res, 400, { error: "Invalid or unsupported competition code", matches: [] });
     if (!Number.isInteger(season) || season < 2000 || season > new Date().getUTCFullYear() + 1) return send(res, 400, { error: "Invalid season", matches: [] });
     const historyKey = "competition-history:" + league + ":" + season;
+    const isDynamicPitchLeague = /^pitch\\.[a-z0-9-]+$/i.test(league);
     try {
       const pitchLeague = process.env.PITCH_API_KEY ? await findPitchLeague(league) : null;
       if (pitchLeague && pitchLeague.id) {
@@ -6870,7 +6876,11 @@ const server = http.createServer(async (req, res) => {
       }
     } catch (providerError) {
       console.error("PitchAPI competition history fallback:", league, season, providerError.message);
+      if (isDynamicPitchLeague) return send(res, 502, { error: "PitchAPI dynamic competition history unavailable", matches: [] });
     }
+    // A pitch.<id> code is a provider-native competition, not an ESPN slug.
+    // If exact PitchAPI lookup yielded no verified completed results, fail closed.
+    if (isDynamicPitchLeague) return send(res, 502, { error: "PitchAPI dynamic competition has no verified completed history", matches: [] });
     const historyCached = cache.get(historyKey);
     if (historyCached && Date.now() - historyCached.at < 30 * 60 * 1000) return send(res, 200, historyCached.body);
     const calendarSeason = ["bra.1", "arg.1", "usa.1", "bra.copa_do_brazil", "arg.copa", "conmebol.libertadores", "conmebol.sudamericana"].includes(league);
