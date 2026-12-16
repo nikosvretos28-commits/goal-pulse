@@ -178,13 +178,15 @@ test("scan checks every available competition instead of stopping at eight", asy
     store,
     clock: () => now,
     fetchScoreboard: async () => ({ feeds }),
-    fetchHistory: async code => {
-      checked.push(code);
+    fetchHistory: async (code, _date, options = {}) => {
+      checked.push({ code, seasonOffset: options.seasonOffset || 0 });
       return { source: "ESPN public scoreboard", fetchedAt: now.toISOString(), partial: false, matches: [] };
     }
   });
   const result = await runtime.scan({ date: "20261215" });
-  assert.equal(checked.length, 11);
+  assert.equal(checked.filter(item => item.seasonOffset === 0).length, 11);
+  assert.equal(checked.filter(item => item.seasonOffset === -1).length, 11);
+  assert.equal(new Set(checked.filter(item => item.seasonOffset === 0).map(item => item.code)).size, 11);
   assert.equal(result.summary.competitionsAvailable, 11);
   assert.equal(result.summary.competitionsChecked, 11);
   assert.equal(result.summary.skippedUnscannedCompetitions, 0);
