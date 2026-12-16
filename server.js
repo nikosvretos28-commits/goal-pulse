@@ -9729,7 +9729,7 @@ server.listen(PORT, "0.0.0.0", () => {
     if (!pregameRuntime || !pregameStore || pregameScheduledRunInProgress) return;
     pregameScheduledRunInProgress = true;
     try {
-      const result = await pregameRuntime.run({ date: athensDateKey() });
+      const result = await pregameRuntime.run({ date: athensDateKey().replace(/-/g, "") });
       console.log("[Pregame] scheduled runtime completed:", JSON.stringify({
         date: result.summary?.date || null,
         fixtures: result.summary?.fixtures || 0,
