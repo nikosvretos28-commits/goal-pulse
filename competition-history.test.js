@@ -3,11 +3,15 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth } = require("./competition-history");
 
-test("history endpoint only accepts ESPN-backed competition codes", () => {
+test("history endpoint accepts configured ESPN and validated alternate-provider competition codes", () => {
   const supported = ["eng.1", "gre.1"];
   assert.equal(isHistoryLeagueSupported("eng.1", supported), true);
-  assert.equal(isHistoryLeagueSupported("sportscore.mongolia-premier", supported), false);
+  assert.equal(isHistoryLeagueSupported("sportscore.mongolia-premier", supported, { allowExternal: true }), false);
   assert.equal(isHistoryLeagueSupported("unknown.1", supported), false);
+  assert.equal(isHistoryLeagueSupported("sau.2", supported, { allowExternal: true }), true);
+  assert.equal(isHistoryLeagueSupported("egy.cup", supported, { allowExternal: true }), true);
+  assert.equal(isHistoryLeagueSupported("bad code/../../path", supported, { allowExternal: true }), false);
+  assert.equal(isHistoryLeagueSupported("x".repeat(81), supported, { allowExternal: true }), false);
 });
 
 test("history window falls back when the primary host fails at network level", async () => {
