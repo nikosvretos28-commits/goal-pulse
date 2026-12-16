@@ -1,6 +1,6 @@
 "use strict";
 
-const MIN_SAMPLE = 8;
+const MIN_SAMPLE = 6;
 const MIN_SUPPORT = 0.70;
 const MAX_HISTORY_AGE_MS = 24 * 60 * 60 * 1000;
 const ALLOWED_MARKETS = Object.freeze([
