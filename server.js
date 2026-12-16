@@ -24,7 +24,7 @@ const { findUniqueEspnLiveCandidate } = require("./espn-live-match");
 const { findPitchApiFixtureCandidates, normalizePitchApiTeamName, getPitchApiFixtureOrientation, findPitchApiLeagueCandidates, findPitchApiLeaguesByCountry } = require("./pitchapi-fixture-match");
 const { extractSportScoreCompetitionMetadata } = require("./sportscore-live-match");
 const { isAiMinuteEligible, isCumulativeSotMinute, isFirstHalfSotMinute, isFirstHalfEightSotMinute } = require("./ai-minute-window");
-const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth, fetchPitchLeagueDirectoryForCode, findPitchLeagueByDynamicCode } = require("./competition-history");
+const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, formatEspnMonth, fetchPitchLeagueDirectoryForCode, findPitchLeagueByDynamicCode, formatDynamicPitchLeagueCode } = require("./competition-history");
 const { createCompetitionHistoryStore } = require("./competition-history-store");
 const { buildPreMatchMatchupContext, seasonBoundsForLeague, seasonEventFilterForLeague, scorePreMatchMatchupContext } = require("./pre-match-intelligence");
 const { createPregameStore } = require("./pregame-store");
@@ -7094,7 +7094,7 @@ const server = http.createServer(async (req, res) => {
                 if (!code) {
                   const leagueId = String(match.league?.id || "");
                   const leagueSlug = normal(match.league?.name || "other").replace(/\s+/g, "-").slice(0, 36) || "other";
-                  code = "pitch." + (leagueId || leagueSlug).replace(/[^a-zA-Z0-9-]/g, "-");
+                  code = formatDynamicPitchLeagueCode(leagueId || leagueSlug);
                 }
                 const rawStatus = match.status;
                 const statusParts = typeof rawStatus === "string"
