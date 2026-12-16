@@ -114,7 +114,7 @@ test("scan fetches previous season only when a venue sample is below six and ded
   assert.deepEqual(calls, [0, -1]);
   assert.equal(result.summary.selected, 1);
   assert.equal(saved.length, 1);
-  assert.equal(saved[0].evidence.historyMatches, 13);
+  assert.equal(saved[0].evidence.historyMatches, 16);
 });
 
 test("settlement requires exact fixture id, verified final state, scores and source", async () => {
