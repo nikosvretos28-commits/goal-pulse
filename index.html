@@ -7695,7 +7695,7 @@ body{color:#63f5d0}
   const season=trendSeasonFor(code,dateText),key=code+':'+season;
   if(historyCache.has(key))return historyCache.get(key);
   const promise=(async()=>{
-   const response=await fetch(ANALYTICS_API+'/api/competition-history?league='+encodeURIComponent(code)+'&season='+season,{signal:AbortSignal.timeout(22000),cache:'no-store'});
+   const response=await fetch(ANALYTICS_API+'/api/competition-history?league='+encodeURIComponent(code)+'&season='+season,{signal:AbortSignal.timeout(120000),cache:'no-store'});
    if(!response.ok)throw new Error('History HTTP '+response.status);
    const payload=await response.json();
    if(!Array.isArray(payload.matches))throw new Error('Η πηγή δεν επέστρεψε ιστορικά αποτελέσματα');
