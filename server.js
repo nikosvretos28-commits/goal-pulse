@@ -1783,15 +1783,17 @@ const pregameRuntime = pregameStore ? createPregameRuntime({
     if (!response.ok) throw new Error("Pregame scoreboard HTTP " + response.status);
     return response.json();
   },
-  fetchHistory: async (leagueCode, kickoffDate) => {
+  fetchHistory: async (leagueCode, kickoffDate, options = {}) => {
     const year = Number(String(kickoffDate).slice(0, 4));
     const month = Number(String(kickoffDate).slice(4, 6));
     const calendarSeason = ["bra.1", "arg.1", "usa.1", "bra.copa_do_brazil", "arg.copa", "conmebol.libertadores", "conmebol.sudamericana"].includes(leagueCode);
-    const season = calendarSeason ? year : month >= 7 ? year : year - 1;
+    const currentSeason = calendarSeason ? year : month >= 7 ? year : year - 1;
+    const season = currentSeason + (Number(options?.seasonOffset) || 0);
     const endpoint = "http://127.0.0.1:" + PORT + "/api/competition-history?league=" + encodeURIComponent(leagueCode) + "&season=" + season;
     const response = await fetch(endpoint, { signal: AbortSignal.timeout(90000) });
     if (!response.ok) throw new Error("Pregame history HTTP " + response.status);
-    return response.json();
+    const snapshot = await response.json();
+    return { ...snapshot, season, seasonOffset: Number(options?.seasonOffset) || 0 };
   }
 }) : null;
 // Dedicated pool prevents shared analytics traffic from starving HI Activity history.

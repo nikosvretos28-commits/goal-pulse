@@ -82,7 +82,93 @@ test("scan persists one supported proposal with evidence and remains idempotent"
   assert.equal(saved[0].fixtureId, "fixture-1");
   assert.equal(saved[0].market, "over_1_5");
   assert.equal(saved[0].source, "ESPN public scoreboard");
-  assert.equal(saved[0].evidence.historyMatches, 16);
+  assert.equal(saved[0].evidence.historyMatches, 16, "all sixteen unique event IDs are retained");
+});
+
+test("scan fetches previous season only when a venue sample is below six and deduplicates event IDs", async () => {
+  const calls = [];
+  const saved = [];
+  const currentRows = historyRows().slice(0, 10);
+  const previousRows = historyRows().slice(0, 6).map((row, index) => ({
+    ...row, id: index === 0 ? "h0" : "previous-" + index,
+    date: new Date(Date.parse(row.date) - 365 * 86400000).toISOString()
+  }));
+  const runtime = createPregameRuntime({
+    store: {
+      async saveProposal(input) { saved.push(input); return { created: true }; },
+      async listPendingProposals() { return []; },
+      async settleProposal() { throw new Error("not used"); }
+    },
+    clock: () => now,
+    fetchScoreboard: async () => ({ feeds: [{ code: "eng.1", events: [
+      scoreboardEvent({ id: "fixture-two-seasons", date: kickoff, state: "pre", home: "Home FC", away: "Away FC" })
+    ] }] }),
+    fetchHistory: async (_league, _date, options = {}) => {
+      calls.push(options.seasonOffset || 0);
+      return options.seasonOffset === -1
+        ? { source: "ESPN public scoreboard", fetchedAt: now.toISOString(), partial: false, stale: false, matches: previousRows }
+        : { source: "ESPN public scoreboard", fetchedAt: now.toISOString(), partial: false, stale: false, matches: currentRows };
+    }
+  });
+  const result = await runtime.scan({ date: "20261215" });
+  assert.deepEqual(calls, [0, -1]);
+  assert.equal(result.summary.selected, 1);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].evidence.historyMatches, 15, "the duplicated event ID across seasons is counted once");
+});
+
+test("previous-season fallback is evaluated independently for each fixture in the same league", async () => {
+  const calls = [];
+  const saved = [];
+  const currentRows = [];
+  const previousRows = [];
+  const addVenueRows = (rows, team, venue, count, prefix, daysBack) => {
+    for (let i = 0; i < count; i++) {
+      const date = new Date(now.getTime() - daysBack * 86400000 - i * 3600000).toISOString();
+      rows.push({
+        id: prefix + "-" + i, date, state: "post",
+        home: { name: venue === "home" ? team : "Opponent " + prefix + " " + i, score: 1 },
+        away: { name: venue === "away" ? team : "Opponent " + prefix + " " + i, score: 1 }
+      });
+    }
+  };
+  addVenueRows(currentRows, "Home A", "home", 6, "ha", 1);
+  addVenueRows(currentRows, "Away A", "away", 6, "aa", 1);
+  addVenueRows(currentRows, "Home B", "home", 5, "hb", 1);
+  addVenueRows(currentRows, "Away B", "away", 5, "ab", 1);
+  addVenueRows(previousRows, "Home B", "home", 1, "prev-hb", 400);
+  addVenueRows(previousRows, "Away B", "away", 1, "prev-ab", 400);
+  const runtime = createPregameRuntime({
+    store: {
+      async saveProposal(input) { saved.push(input); return { created: true }; },
+      async listPendingProposals() { return []; },
+      async settleProposal() { throw new Error("not used"); }
+    },
+    clock: () => now,
+    fetchScoreboard: async () => ({ feeds: [{ code: "eng.1", events: [
+      scoreboardEvent({ id: "fixture-a", date: kickoff, state: "pre", home: "Home A", away: "Away A" }),
+      scoreboardEvent({ id: "fixture-b", date: kickoff, state: "pre", home: "Home B", away: "Away B" })
+    ] }] }),
+    fetchHistory: async (_league, _date, options = {}) => {
+      calls.push(options.seasonOffset || 0);
+      return {
+        source: "ESPN public scoreboard",
+        fetchedAt: now.toISOString(),
+        partial: false,
+        stale: false,
+        matches: options.seasonOffset === -1 ? previousRows : currentRows
+      };
+    }
+  });
+  const result = await runtime.scan({ date: "20261215" });
+  assert.deepEqual(calls, [0, -1]);
+  assert.equal(result.summary.selected, 2);
+  assert.equal(saved.length, 2);
+  const first = saved.find(item => item.fixtureId === "fixture-a");
+  const second = saved.find(item => item.fixtureId === "fixture-b");
+  assert.equal(first.evidence.seasonUsage.previous, 0);
+  assert.equal(second.evidence.seasonUsage.previous, 2);
+  assert.equal(second.evidence.historyProvenance.filter(item => item.season === "previous").length, 2);
 });
 
 test("settlement requires exact fixture id, verified final state, scores and source", async () => {
@@ -146,13 +232,15 @@ test("scan checks every available competition instead of stopping at eight", asy
     store,
     clock: () => now,
     fetchScoreboard: async () => ({ feeds }),
-    fetchHistory: async code => {
-      checked.push(code);
+    fetchHistory: async (code, _date, options = {}) => {
+      checked.push({ code, seasonOffset: options.seasonOffset || 0 });
       return { source: "ESPN public scoreboard", fetchedAt: now.toISOString(), partial: false, matches: [] };
     }
   });
   const result = await runtime.scan({ date: "20261215" });
-  assert.equal(checked.length, 11);
+  assert.equal(checked.filter(item => item.seasonOffset === 0).length, 11);
+  assert.equal(checked.filter(item => item.seasonOffset === -1).length, 11);
+  assert.equal(new Set(checked.filter(item => item.seasonOffset === 0).map(item => item.code)).size, 11);
   assert.equal(result.summary.competitionsAvailable, 11);
   assert.equal(result.summary.competitionsChecked, 11);
   assert.equal(result.summary.skippedUnscannedCompetitions, 0);
