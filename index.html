@@ -7770,7 +7770,7 @@ body{color:#63f5d0}
      return '<article class="gp-trend-card"><div class="gp-trend-card-top"><div><div class="gp-trend-match">'+escPregame(match.home.name)+' — '+escPregame(match.away.name)+'</div><div class="gp-trend-league">'+escPregame(match.league||match.leagueCode)+' · '+escPregame(match.clock||'ΠΡΟΣΕΧΗΣ')+'</div></div><span class="gp-trend-status">'+(persistedProposal?'PREGAME PROPOSAL':candidate?'ΚΡΙΤΗΡΙΑ ΟΚ':'ΧΩΡΙΣ ΠΡΟΤΑΣΗ')+'</span></div><div class="gp-trend-stat">Επαληθευμένα αποτελέσματα πριν από τη σέντρα: <b>'+historyCount+'</b></div>'+pick+lines+'<div class="gp-trend-foot">Τα ιστορικά ποσοστά είναι περιγραφικά. Ενεργή πρόταση θεωρείται μόνο ό,τι έχει αποθηκευτεί από τον server στο Pregame ledger.</div></article>';
     }).join(''):'<div class="gp-trend-empty">Αναμονή πρώτων αποτελεσμάτων ανάκτησης…</div>';
    };
-   if(count)count.textContent='0 ΥΠΟΨΗΦΙΟΙ';
+   if(count)count.textContent=String(persistedByFixture.size)+' ΠΡΟΤΑΣΕΙΣ';
    for(let index=0;index<selectedCodes.length;index+=4){
     const batch=selectedCodes.slice(index,index+4);
     status.textContent='Ανάκτηση ιστορικού '+(index+1)+'-'+(index+batch.length)+'/'+selectedCodes.length+' διοργανώσεων · '+rows.length+' αγώνες αξιολογήθηκαν';
