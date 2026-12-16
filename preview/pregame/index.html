@@ -194,7 +194,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    const payload=await r.json(),fixtures=fixturesFrom(payload);
    if(!fixtures.length){empty.innerHTML='<b>Δεν βρέθηκαν επερχόμενοι αγώνες</b><p>Δεν υπάρχουν διαθέσιμα pre-match fixtures για την επιλεγμένη ημερομηνία.</p>';status.textContent='0 επερχόμενοι αγώνες';return}
    empty.hidden=true;status.textContent=fixtures.length+' επερχόμενοι αγώνες · ανάκτηση ιστορικού…';
-   const leagueCounts=new Map();for(const m of fixtures)if(!m.code.startsWith('pitch.')&&!m.code.startsWith('sportscore.'))leagueCounts.set(m.code,(leagueCounts.get(m.code)||0)+1);
+   const leagueCounts=new Map();for(const m of fixtures)if(!m.code.startsWith('sportscore.'))leagueCounts.set(m.code,(leagueCounts.get(m.code)||0)+1);
    const selectedLeagues=[...leagueCounts.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(x=>x[0]);
    const historyMap=new Map(),historyErrors=new Map();
    for(let i=0;i<selectedLeagues.length;i+=4){
