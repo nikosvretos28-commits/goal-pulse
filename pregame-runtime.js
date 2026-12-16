@@ -57,7 +57,7 @@ function extractFixtures(scoreboard, now = Date.now()) {
   for (const feed of scoreboard?.feeds || []) {
     for (const event of feed.events || []) {
       const fixture = eventParts(feed, event);
-      if (fixture.leagueCode === "sportscore" || fixture.leagueCode.startsWith("sportscore-") || fixture.leagueCode.startsWith("pitch.")) continue;
+      if (fixture.leagueCode === "sportscore" || fixture.leagueCode.startsWith("sportscore-")) continue;
       const kickoff = Date.parse(fixture.kickoffAt);
       if (!fixture.id || !fixture.leagueCode || !fixture.homeTeam || !fixture.awayTeam ||
           !Number.isFinite(kickoff) || fixture.state !== "pre" || kickoff <= now ||
@@ -89,15 +89,23 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
     const fixtures = extractFixtures(scoreboard, clock().getTime());
     const leagueCounts = new Map();
     for (const fixture of fixtures) leagueCounts.set(fixture.leagueCode, (leagueCounts.get(fixture.leagueCode) || 0) + 1);
-    const selectedLeagues = [...leagueCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([code]) => code);
+    const selectedLeagues = [...leagueCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([code]) => code);
     const histories = new Map();
-    for (const leagueCode of selectedLeagues) {
-      const fixture = fixtures.find(item => item.leagueCode === leagueCode);
-      try { histories.set(leagueCode, await fetchHistory(leagueCode, compactDate(fixture.kickoffAt))); }
-      catch (error) { histories.set(leagueCode, { error: String(error.message || error) }); }
+    // Keep requests bounded while checking every competition in the scoreboard.
+    for (let offset = 0; offset < selectedLeagues.length; offset += 4) {
+      const batch = selectedLeagues.slice(offset, offset + 4);
+      const results = await Promise.all(batch.map(async leagueCode => {
+        const fixture = fixtures.find(item => item.leagueCode === leagueCode);
+        try {
+          return [leagueCode, await fetchHistory(leagueCode, compactDate(fixture.kickoffAt))];
+        } catch (error) {
+          return [leagueCode, { error: String(error.message || error) }];
+        }
+      }));
+      for (const [leagueCode, history] of results) histories.set(leagueCode, history);
     }
 
-    const summary = { date: dateKey, fixtures: fixtures.length, competitionsChecked: histories.size, selected: 0, saved: 0, duplicates: 0, rejected: 0, skippedUnscannedCompetitions: Math.max(0, leagueCounts.size - histories.size) };
+    const summary = { date: dateKey, fixtures: fixtures.length, competitionsAvailable: leagueCounts.size, competitionsChecked: histories.size, selected: 0, saved: 0, duplicates: 0, rejected: 0, skippedUnscannedCompetitions: Math.max(0, leagueCounts.size - histories.size) };
     for (const fixture of fixtures) {
       const history = histories.get(fixture.leagueCode);
       if (!history || history.error) { summary.rejected++; continue; }
