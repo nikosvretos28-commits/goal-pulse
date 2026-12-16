@@ -9722,6 +9722,34 @@ setTimeout(() => { runProtocolAnalyst().catch(() => {}); }, 15000).unref?.();
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log("Goal Pulse listening on " + PORT);
+  // Pregame is a proposal-producing runtime, not a browser-only preview.
+  // Run once after startup and then refresh proposals/settlements every 30 minutes.
+  let pregameScheduledRunInProgress = false;
+  const runScheduledPregame = async () => {
+    if (!pregameRuntime || !pregameStore || pregameScheduledRunInProgress) return;
+    pregameScheduledRunInProgress = true;
+    try {
+      const result = await pregameRuntime.run({ date: athensDateKey() });
+      console.log("[Pregame] scheduled runtime completed:", JSON.stringify({
+        date: result.summary?.date || null,
+        fixtures: result.summary?.fixtures || 0,
+        selected: result.summary?.selected || 0,
+        saved: result.summary?.saved || 0,
+        duplicates: result.summary?.duplicates || 0,
+        rejected: result.summary?.rejected || 0,
+        settlement: result.settlement || null
+      }));
+    } catch (error) {
+      console.error("[Pregame] scheduled runtime failed:", error.message || error);
+    } finally {
+      pregameScheduledRunInProgress = false;
+    }
+  };
+  setTimeout(() => { runScheduledPregame().catch(() => {}); }, 12000).unref?.();
+  const pregameScheduledTimer = setInterval(() => {
+    runScheduledPregame().catch(() => {});
+  }, 30 * 60 * 1000);
+  pregameScheduledTimer.unref();
   if (CLOUD_ALERT_SCANNER_ENABLED) cloudAlertScanner.start();
   matrixAlertScanner.start();
   liveIntelligenceRuntime.start();
