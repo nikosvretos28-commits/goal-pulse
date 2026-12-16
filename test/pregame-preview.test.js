@@ -30,6 +30,8 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
   const domain = require("../preview/pregame/pregame-domain");
   assert.equal(typeof domain.evaluateFixture, "function", "preview must load the tested qualification engine");
   assert.ok(html.includes("./pregame-domain.js"), "preview must load the shared qualification engine");
+  assert.ok(html.includes("if(!m.code.startsWith('sportscore.'))"), "preview must include dynamic PitchAPI competitions in history lookup");
+  assert.ok(!html.includes("!m.code.startsWith('pitch.')"), "preview must not exclude provider-native PitchAPI competitions");
 
   const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
   const allowlistStart = server.indexOf("const ALLOWED_ORIGINS = new Set([");
