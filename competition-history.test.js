@@ -133,3 +133,15 @@ test("known PitchAPI league aliases fetch the directory exactly once", async () 
   assert.equal(calls, 1);
   assert.deepEqual(result, { aliases: ["Saudi Pro League"], leagues });
 });
+
+
+test("dynamic PitchAPI competition codes resolve by exact provider league ID only", () => {
+  const leagues = [
+    { id: "l-12345", name: "Heritage Football Star League" },
+    { id: "l-99999", name: "Unrelated Premier League" }
+  ];
+  assert.equal(findPitchLeagueByDynamicCode("pitch.l-12345", leagues), leagues[0]);
+  assert.equal(findPitchLeagueByDynamicCode("pitch.l-1234", leagues), null);
+  assert.equal(findPitchLeagueByDynamicCode("eng.1", leagues), null);
+  assert.equal(findPitchLeagueByDynamicCode("pitch.heritage-football-star-league", leagues), null);
+});
