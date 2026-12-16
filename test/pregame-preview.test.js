@@ -21,7 +21,7 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
     "Goal-Goal",
     "PREGAME PICK",
     "υποψήφιες προτάσεις Pregame",
-    "code.startsWith('pitch.')",
+    "selectedLeagues=[...leagueCounts.entries()]",
     "const uniqueRows=[],seen=new Set()",
     "const identity=norm(homeName)+'||'+norm(awayName)+'||'+kickoffAt",
     "./pregame-domain.js"
@@ -30,6 +30,8 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
   const domain = require("../preview/pregame/pregame-domain");
   assert.equal(typeof domain.evaluateFixture, "function", "preview must load the tested qualification engine");
   assert.ok(html.includes("./pregame-domain.js"), "preview must load the shared qualification engine");
+  assert.ok(html.includes("if(!m.code.startsWith('sportscore.'))"), "preview must include dynamic PitchAPI competitions in history lookup");
+  assert.ok(!html.includes("!m.code.startsWith('pitch.')"), "preview must not exclude provider-native PitchAPI competitions");
 
   const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
   const allowlistStart = server.indexOf("const ALLOWED_ORIGINS = new Set([");
@@ -54,8 +56,9 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
   assert.ok(pregameUi.includes("GoalMatrixPregame.evaluateFixture"), "embedded panel must use the shared conservative evaluator");
   assert.ok(pregameUi.includes("historyMeta:data.meta"), "embedded panel must pass verified source freshness metadata");
   assert.ok(!pregameUi.includes("evaluateAllowedMarkets") && !pregameUi.includes("selectPrimaryMarket"), "obsolete evaluator API must not be called");
-  assert.ok(pregameUi.includes(".slice(0,8)"), "embedded Pregame must cap each pass at eight competitions");
-  assert.ok(pregameUi.includes("for(let index=0;index<selectedCodes.length;index++)"), "embedded Pregame must process competitions incrementally");
+  assert.ok(!pregameUi.includes(".slice(0,8)"), "embedded Pregame must not cap evaluation at eight competitions");
+  assert.ok(pregameUi.includes("index+=4"), "embedded Pregame must fetch all competitions in bounded batches");
+  assert.ok(pregameUi.includes("for(let index=0;index<selectedCodes.length;index+=4)"), "embedded Pregame must process all competitions in bounded batches");
   assert.ok(pregameUi.includes("renderRows();"), "embedded Pregame must render results after each completed competition");
   assert.ok(!pregameUi.includes("Promise.all(codes.map"), "embedded Pregame must not wait for every competition history request before rendering");
   assert.ok(mainPage.includes('id="pregameNavLink"'), "Pregame must be directly reachable from the primary product navigation");

@@ -7710,7 +7710,16 @@ body{color:#63f5d0}
   status.textContent='ΑΝΑΚΤΗΣΗ ΕΠΑΛΗΘΕΥΜΕΝΩΝ ΠΡΟΑΓΩΝΙΣΤΙΚΩΝ ΔΕΔΟΜΕΝΩΝ…';
   try{
    if(!window.GoalMatrixPregame||typeof window.GoalMatrixPregame.evaluateFixture!=='function')throw new Error('Δεν φορτώθηκε η κοινή μηχανή αξιολόγησης Pregame.');
-   const matches=(Array.isArray(allMatches)?allMatches:[]).filter(m=>m&&m.state==='pre'&&m.home?.name&&m.away?.name&&m.leagueCode);
+   const normalizeFixtureTeam=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\b(fc|cf|afc|sc|ac|club|football|soccer|the)\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+   const matches=[],seenFixtures=new Set();
+   for(const match of (Array.isArray(allMatches)?allMatches:[])){
+    if(!match||match.state!=='pre'||!match.home?.name||!match.away?.name||!match.leagueCode)continue;
+    const kickoff=Number(match.kickoffAt);
+    if(!Number.isFinite(kickoff)||kickoff<=Date.now())continue;
+    const identity=normalizeFixtureTeam(match.home.name)+'||'+normalizeFixtureTeam(match.away.name)+'||'+new Date(kickoff).toISOString();
+    if(seenFixtures.has(identity))continue;
+    seenFixtures.add(identity);matches.push(match);
+   }
    const dateText=selectedMatchDate;
    const leagueCounts=new Map();
    for(const match of matches){
@@ -7718,7 +7727,7 @@ body{color:#63f5d0}
     if(!code||code.startsWith('sportscore.'))continue;
     leagueCounts.set(code,(leagueCounts.get(code)||0)+1);
    }
-   const selectedCodes=[...leagueCounts.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,8).map(([code])=>code);
+   const selectedCodes=[...leagueCounts.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([code])=>code);
    if(!selectedCodes.length){
     list.innerHTML='<div class="gp-trend-empty">Δεν βρέθηκαν επερχόμενοι αγώνες σε διοργανώσεις με υποστηριζόμενο ιστορικό για την επιλεγμένη ημερομηνία.</div>';
     status.textContent='0 διοργανώσεις διαθέσιμες για επαληθευμένο έλεγχο.';
@@ -7744,32 +7753,36 @@ body{color:#63f5d0}
     }).join(''):'<div class="gp-trend-empty">Αναμονή πρώτων αποτελεσμάτων ανάκτησης…</div>';
    };
    if(count)count.textContent='0 ΥΠΟΨΗΦΙΟΙ';
-   for(let index=0;index<selectedCodes.length;index++){
-    const code=selectedCodes[index];
-    status.textContent='Ανάκτηση ιστορικού '+(index+1)+'/'+selectedCodes.length+' διοργανώσεων: '+code+' · '+rows.length+' αγώνες αξιολογήθηκαν';
-    try{
-     const data=await loadVerifiedHistory(code,dateText);
-     for(const match of matches.filter(item=>item.leagueCode===code)){
-      // match.date is a display string such as "16/12"; the verified kickoff is kickoffAt (ms).
-      // Without a real kickoff the evaluator must reject the fixture, so no time is invented.
-      const kickoffMs=Number(match.kickoffAt);
-      const kickoff=Number.isFinite(kickoffMs)&&kickoffMs>0?new Date(kickoffMs).toISOString():'';
-      const decision=window.GoalMatrixPregame.evaluateFixture({home:match.home.name,away:match.away.name,kickoffAt:kickoff,history:data.matches,historyMeta:data.meta});
-      rows.push({match,decision,historyCount:decision.historyMatches||0,historyError:null});
+   for(let index=0;index<selectedCodes.length;index+=4){
+    const batch=selectedCodes.slice(index,index+4);
+    status.textContent='Ανάκτηση ιστορικού '+(index+1)+'-'+(index+batch.length)+'/'+selectedCodes.length+' διοργανώσεων · '+rows.length+' αγώνες αξιολογήθηκαν';
+    const batchResults=await Promise.all(batch.map(async code=>{
+     const leagueRows=[];
+     try{
+      const data=await loadVerifiedHistory(code,dateText);
+      for(const match of matches.filter(item=>item.leagueCode===code)){
+       // kickoffAt is the verified epoch timestamp; display dates are never parsed as kickoff.
+       const kickoffMs=Number(match.kickoffAt);
+       const kickoff=Number.isFinite(kickoffMs)&&kickoffMs>0?new Date(kickoffMs).toISOString():'';
+       const decision=window.GoalMatrixPregame.evaluateFixture({home:match.home.name,away:match.away.name,kickoffAt:kickoff,history:data.matches,historyMeta:data.meta});
+       leagueRows.push({match,decision,historyCount:decision.historyMatches||0,historyError:null});
+      }
+     }catch(error){
+      const message=String(error.message||error);
+      for(const match of matches.filter(item=>item.leagueCode===code)){
+       leagueRows.push({match,decision:{status:'no_pick',reason:'history_request_failed',candidates:[],historyMatches:0},historyCount:0,historyError:'Δεν φορτώθηκε το ιστορικό ('+message+').'});
+      }
      }
-    }catch(error){
-     const message=String(error.message||error);
-     for(const match of matches.filter(item=>item.leagueCode===code)){
-      rows.push({match,decision:{status:'no_pick',reason:'history_request_failed',candidates:[],historyMatches:0},historyCount:0,historyError:'Δεν φορτώθηκε το ιστορικό ('+message+').'});
-     }
-    }
+     return leagueRows;
+    }));
+    for(const resultRows of batchResults)rows.push(...resultRows);
     renderRows();
     if(count)count.textContent=String(rows.length)+' ΥΠΟΨΗΦΙΟΙ';
-    status.textContent='Ολοκληρώθηκαν '+(index+1)+'/'+selectedCodes.length+' διοργανώσεις · '+rows.length+' αγώνες εμφανίστηκαν · '+(selectedCodes.length-(index+1))+' απομένουν.';
+    status.textContent='Ολοκληρώθηκαν '+Math.min(index+batch.length,selectedCodes.length)+'/'+selectedCodes.length+' διοργανώσεις · '+rows.length+' αγώνες εμφανίστηκαν · '+(selectedCodes.length-index-batch.length)+' απομένουν.';
    }
    const eligible=rows.filter(row=>row.decision.status==='selected').length;
    status.textContent=rows.length+' αγώνες ελέγχθηκαν σε '+selectedCodes.length+' διοργανώσεις · '+eligible+' πληρούν τα κριτήρια · 0 ενεργές προτάσεις (παραμένουν κλειδωμένες).';
-   if(selectedCodes.length<leagueCounts.size)status.textContent+=' Καλύφθηκαν οι 8 διοργανώσεις με τους περισσότερους επερχόμενους αγώνες· '+(leagueCounts.size-selectedCodes.length)+' άλλες έμειναν εκτός αυτού του ελέγχου.';
+   if(selectedCodes.length<leagueCounts.size)status.textContent+=' '+(leagueCounts.size-selectedCodes.length)+' διοργανώσεις δεν είχαν επερχόμενους αγώνες ή έγκυρο κωδικό.';
   }catch(error){
    status.textContent='Δεν ολοκληρώθηκε ο έλεγχος: '+String(error.message||error);
    list.innerHTML='<div class="gp-trend-empty">Τα προαγωνιστικά δεδομένα δεν ήταν διαθέσιμα. Δεν δημιουργήθηκαν προτάσεις.</div>';
