@@ -7752,12 +7752,15 @@ body{color:#63f5d0}
     const ordered=[...rows].sort((a,b)=>(Number(a.match.kickoffAt)||Infinity)-(Number(b.match.kickoffAt)||Infinity)||String(a.match.id||'').localeCompare(String(b.match.id||'')));
     list.innerHTML=ordered.length?ordered.slice(0,40).map(({match,decision,historyCount,historyError})=>{
      const home=decision.homeStats||{},away=decision.awayStats||{},candidate=decision.primary||null;
-     const venueSampleReady=Number(home.sample||0)>=window.GoalMatrixPregame.MIN_SAMPLE&&Number(away.sample||0)>=window.GoalMatrixPregame.MIN_SAMPLE;
+     // Display each venue independently: one side meeting MIN_SAMPLE must not be hidden
+     // just because the opposing side has fewer verified matches.
+     const homeSampleReady=Number(home.sample||0)>=window.GoalMatrixPregame.MIN_SAMPLE;
+     const awaySampleReady=Number(away.sample||0)>=window.GoalMatrixPregame.MIN_SAMPLE;
      const stats=[
-      ['Over 1.5',pct(venueSampleReady?home.over15:null)+' / '+pct(venueSampleReady?away.over15:null)],
-      ['Over 2.5',pct(venueSampleReady?home.over25:null)+' / '+pct(venueSampleReady?away.over25:null)],
+      ['Over 1.5',pct(homeSampleReady?home.over15:null)+' / '+pct(awaySampleReady?away.over15:null)],
+      ['Over 2.5',pct(homeSampleReady?home.over25:null)+' / '+pct(awaySampleReady?away.over25:null)],
       ['Over 0.5 · 1ο ημίχρονο','Μη διαθέσιμο · απαιτούνται επαληθευμένα HT scores'],
-      ['Goal-Goal',pct(venueSampleReady?home.btts:null)+' / '+pct(venueSampleReady?away.btts:null)]
+      ['Goal-Goal',pct(homeSampleReady?home.btts:null)+' / '+pct(awaySampleReady?away.btts:null)]
      ];
      const lines=stats.map(([label,value])=>'<div class="gp-trend-stat">'+escPregame(label)+' <span class="gp-trend-pct">'+escPregame(value)+'</span><small style="display:block;color:#91aaba">Παρατηρημένα ιστορικά δεδομένα · εντός / εκτός έδρας</small></div>').join('');
      const persistedProposal=persistedByFixture.get(String(match.id));
