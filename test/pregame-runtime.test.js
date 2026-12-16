@@ -82,7 +82,7 @@ test("scan persists one supported proposal with evidence and remains idempotent"
   assert.equal(saved[0].fixtureId, "fixture-1");
   assert.equal(saved[0].market, "over_1_5");
   assert.equal(saved[0].source, "ESPN public scoreboard");
-  assert.equal(saved[0].evidence.historyMatches, 16);
+  assert.equal(saved[0].evidence.historyMatches, 15, "the repeated h0 event ID must be counted only once");
 });
 
 test("scan fetches previous season only when a venue sample is below six and deduplicates event IDs", async () => {
@@ -90,7 +90,7 @@ test("scan fetches previous season only when a venue sample is below six and ded
   const saved = [];
   const currentRows = historyRows().slice(0, 10);
   const previousRows = historyRows().slice(0, 6).map((row, index) => ({
-    ...row, id: "previous-" + index,
+    ...row, id: index === 0 ? "h0" : "previous-" + index,
     date: new Date(Date.parse(row.date) - 365 * 86400000).toISOString()
   }));
   const runtime = createPregameRuntime({
