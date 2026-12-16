@@ -84,7 +84,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
   const season=seasonFor(code,kickoff),key=code+':'+season;
   if(historyCache.has(key))return historyCache.get(key);
   const promise=(async()=>{
-   const r=await fetch(API+'/api/competition-history?league='+encodeURIComponent(code)+'&season='+season,{cache:'no-store',signal:AbortSignal.timeout(25000)});
+   const r=await fetch(API+'/api/competition-history?league='+encodeURIComponent(code)+'&season='+season,{cache:'no-store',signal:AbortSignal.timeout(120000)});
    if(!r.ok)throw new Error('history HTTP '+r.status);
    const j=await r.json();
    return {
