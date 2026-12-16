@@ -1755,7 +1755,7 @@ const analyticsPool = poolConnectionString && Pool ? new Pool({
   ssl: poolSsl,
   max: 3,
   idleTimeoutMillis: 10000,
-  connectionTimeoutMillis: 5000
+  connectionTimeoutMillis: 15000
 }) : null;
 // Durable PostgreSQL quota: fail closed if storage is unavailable; shared across restarts/instances.
 const soccerDataRequestBudget = createDailyRequestBudget({
