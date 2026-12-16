@@ -105,6 +105,11 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
   const candidate=decision.primary||null;
   const labels={full_time_over_1_5:'Over 1.5 · τελικό',full_time_over_2_5:'Over 2.5 · τελικό',both_teams_to_score:'Goal-Goal'};
   const evidence=(candidate?.evidence||[]).map(item=>item.label+': '+fmt(item.rate)).join(' · ');
+  const venueDiag=d=>{
+   if(!d)return '';
+   const part=(side,label)=>side?' · '+label+': '+Number(side.anyVenue||0)+' αγώνες συνολικά'+((side.possibleOtherSpellings||[]).length?' (πιθανή άλλη γραφή: '+side.possibleOtherSpellings.map(x=>x.name+' ×'+x.matches).join(', ')+')':''):'';
+   return part(d.home,'γηπεδούχος')+part(d.away,'φιλοξενούμενη');
+  };
   const reasons={
    history_request_failed:'Δεν φορτώθηκε το ιστορικό.',
    history_is_stale:'Το ιστορικό είναι παλιό.',
@@ -117,7 +122,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
   };
   const proposal=candidate
    ? '<div class="notice" style="margin:14px 0;border-color:#24664f"><strong>ΠΡΟΤΑΣΗ PREGAME · '+esc(labels[candidate.marketId]||candidate.marketId)+'</strong>Ελάχιστη παρατηρημένη συχνότητα: <b>'+fmt(candidate.supportRate)+'</b> · Δείγμα: '+hs.sample+' εντός έδρας και '+as.sample+' εκτός έδρας. '+esc(evidence)+'.</div>'
-   : '<div class="notice" style="margin:14px 0"><strong>Χωρίς πρόταση</strong>'+esc(reasons[decision.reason]||'Τα στοιχεία δεν πληρούν τα κριτήρια επιλογής.')+'</div>';
+   : '<div class="notice" style="margin:14px 0"><strong>Χωρίς πρόταση</strong>'+esc(reasons[decision.reason]||'Τα στοιχεία δεν πληρούν τα κριτήρια επιλογής.')+(decision.reason==='insufficient_venue_sample'&&hs&&as?' <br><small>Εντός έδρας '+Number(hs.sample||0)+'/6 · εκτός έδρας '+Number(as.sample||0)+'/6'+venueDiag(decision.diagnostics)+'</small>':'')+'</div>';
   const lines=[
    market('Over 1.5',fmt(venueSampleReady?hs.over15:null)+' / '+fmt(venueSampleReady?as.over15:null),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
    market('Over 2.5',fmt(venueSampleReady?hs.over25:null)+' / '+fmt(venueSampleReady?as.over25:null),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),

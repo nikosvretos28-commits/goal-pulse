@@ -104,3 +104,35 @@ test("Top Trends context exposes venue form, clean sheets, scoring droughts, 2+ 
   assert.equal(context.headToHead.btts, 6);
   assert.equal(context.firstHalf.available, false);
 });
+
+test("Pregame team-name normalization treats dotted club suffixes like their plain forms", () => {
+  const { normalizeTeam } = require("../preview/pregame/pregame-domain");
+  assert.equal(normalizeTeam("Sunderland A.F.C"), normalizeTeam("Sunderland"));
+  assert.equal(normalizeTeam("F.C. Köln"), normalizeTeam("Koln"));
+  assert.equal(normalizeTeam("Chennaiyin FC"), normalizeTeam("Chennaiyin"));
+  // Different clubs must still differ.
+  assert.notEqual(normalizeTeam("Manchester City"), normalizeTeam("Manchester United"));
+  assert.notEqual(normalizeTeam("Sporting Club Delhi"), normalizeTeam("Delhi"));
+});
+
+test("Pregame uses history recorded under a dotted spelling of the same club", () => {
+  const rows = historyFor({ count: 8 }).map(match => ({
+    ...match,
+    home: { ...match.home, name: match.home.name === "Home FC" ? "Home A.F.C" : match.home.name }
+  }));
+  const result = evaluateFixture({ home: "Home", away: "Away FC", kickoffAt, history: rows, historyMeta: meta, now });
+  assert.equal(result.homeStats.sample, 8, "dotted spelling must not lose the home venue sample");
+  assert.equal(result.status, "selected");
+});
+
+test("Pregame explains an insufficient venue sample with counts and possible other spellings", () => {
+  const rows = historyFor({ count: 3 }).map(match => ({
+    ...match,
+    home: { ...match.home, name: match.home.name === "Home FC" ? "Home Town United" : match.home.name }
+  }));
+  const result = evaluateFixture({ home: "Home Town", away: "Away FC", kickoffAt, history: rows, historyMeta: meta, now });
+  assert.equal(result.reason, "insufficient_venue_sample");
+  assert.equal(result.diagnostics.home.anyVenue, 0);
+  assert.equal(result.diagnostics.home.possibleOtherSpellings[0].name, "Home Town United");
+  assert.equal(result.diagnostics.away.anyVenue, 3 + 0);
+});
