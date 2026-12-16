@@ -135,7 +135,7 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
       const currentHomeSample = venueStats(currentMatches, fixture.homeTeam, "home").sample;
       const currentAwaySample = venueStats(currentMatches, fixture.awayTeam, "away").sample;
       let historyMatches = currentMatches.map(match => ({
-        ...match, historySeason: "current", historySource: current.source || null
+        ...match, historySeason: Number.isInteger(Number(current.season)) ? Number(current.season) : "current", historySource: current.source || null
       }));
       let historyMeta = {
         source: current.source || null,
@@ -163,7 +163,7 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
             seenEventIds.add(eventId);
             return true;
           }).map(match => ({
-            ...match, historySeason: "previous", historySource: previous.source
+            ...match, historySeason: Number.isInteger(Number(previous.season)) ? Number(previous.season) : "previous", historySource: previous.source
           }));
           historyMatches = [...historyMatches, ...uniquePrevious];
           seasonUsage = { current: currentMatches.length, previous: uniquePrevious.length };
