@@ -2051,10 +2051,11 @@ function pitchSeasonForCode(code, year, seasons) {
   return wanted;
 }
 async function findPitchLeague(code) {
+  const aliases = pitchLeagueAliases(code);
+  // Reject unmapped codes before spending a PitchAPI directory request.
+  if (!aliases.length) return null;
   const response = await pitchGet("/v1/leagues");
   const leagues = response?.data?.leagues || [];
-  const aliases = pitchLeagueAliases(code);
-  if (!aliases.length) return null;
   const normal = value => String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
   // Match a competition only when its normalized name matches an explicit alias.
   // Substring matching and falling back to the first result can silently map
