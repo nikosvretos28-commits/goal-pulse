@@ -67,3 +67,10 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
   assert.ok(html.includes("API+'/api/pregame/public"),
     "public proposal feed must load without invoking the private PIN flow");
 });
+
+test("Embedded Pregame cards explain an insufficient venue sample with counts and diagnostics", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  assert.ok(html.includes("const pregameVenueDiagnostics="), "embedded Pregame must define the venue diagnostics helper");
+  assert.ok(html.includes("decision.reason==='insufficient_venue_sample'?'<br><small>'"), "diagnostics must be shown only for insufficient venue samples");
+  assert.ok(html.includes("πιθανή άλλη γραφή"), "possible other spellings must be visible");
+});
