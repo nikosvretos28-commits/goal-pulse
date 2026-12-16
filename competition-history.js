@@ -70,7 +70,7 @@ async function fetchCompetitionHistoryWindow({
 }
 
 function findPitchLeagueByDynamicCode(code, leagues) {
-  const match = /^pitch\.([a-z0-9-]+)$/i.exec(String(code || ""));
+  const match = /^pitch\.([a-z0-9_-]+)$/i.exec(String(code || ""));
   if (!match || !Array.isArray(leagues)) return null;
   // Dynamic PitchAPI feed codes are built from the provider's league ID.
   // Resolve by exact ID only; never guess from a league name or country.

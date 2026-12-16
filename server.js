@@ -2051,7 +2051,7 @@ function pitchSeasonForCode(code, year, seasons) {
   return wanted;
 }
 async function findPitchLeague(code) {
-  const dynamicCode = /^pitch\.([a-z0-9-]+)$/i.test(String(code || ""));
+  const dynamicCode = /^pitch\.([a-z0-9_-]+)$/i.test(String(code || ""));
   if (dynamicCode) {
     const response = await pitchGet("/v1/leagues");
     return findPitchLeagueByDynamicCode(code, response?.data?.leagues || []);
@@ -6846,7 +6846,7 @@ const server = http.createServer(async (req, res) => {
     if (!isHistoryLeagueSupported(league, SCOREBOARD_LEAGUES, { allowExternal: Boolean(process.env.PITCH_API_KEY) })) return send(res, 400, { error: "Invalid or unsupported competition code", matches: [] });
     if (!Number.isInteger(season) || season < 2000 || season > new Date().getUTCFullYear() + 1) return send(res, 400, { error: "Invalid season", matches: [] });
     const historyKey = "competition-history:" + league + ":" + season;
-    const isDynamicPitchLeague = /^pitch\.[a-z0-9-]+$/i.test(league);
+    const isDynamicPitchLeague = /^pitch\.[a-z0-9_-]+$/i.test(league);
     try {
       const pitchLeague = process.env.PITCH_API_KEY ? await findPitchLeague(league) : null;
       if (pitchLeague && pitchLeague.id) {
