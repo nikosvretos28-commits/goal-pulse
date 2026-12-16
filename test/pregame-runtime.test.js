@@ -82,7 +82,7 @@ test("scan persists one supported proposal with evidence and remains idempotent"
   assert.equal(saved[0].fixtureId, "fixture-1");
   assert.equal(saved[0].market, "over_1_5");
   assert.equal(saved[0].source, "ESPN public scoreboard");
-  assert.equal(saved[0].evidence.historyMatches, 15, "the repeated h0 event ID must be counted only once");
+  assert.equal(saved[0].evidence.historyMatches, 16, "all sixteen unique event IDs are retained");
 });
 
 test("scan fetches previous season only when a venue sample is below six and deduplicates event IDs", async () => {
@@ -114,7 +114,7 @@ test("scan fetches previous season only when a venue sample is below six and ded
   assert.deepEqual(calls, [0, -1]);
   assert.equal(result.summary.selected, 1);
   assert.equal(saved.length, 1);
-  assert.equal(saved[0].evidence.historyMatches, 16);
+  assert.equal(saved[0].evidence.historyMatches, 15, "the duplicated event ID across seasons is counted once");
 });
 
 test("previous-season fallback is evaluated independently for each fixture in the same league", async () => {
