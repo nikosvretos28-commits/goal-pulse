@@ -94,8 +94,8 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    const currentMatches=Array.isArray(current.matches)?current.matches:[];
    const needsPrevious=(leagueFixtures.length?leagueFixtures:[{home:'',away:'',kickoff}]).some(fixture=>{
     const usable=currentMatches.filter(m=>m.state==='post'&&Date.parse(m.date)<Date.parse(fixture.kickoff));
-    const home=usable.filter(m=>fixture.homeId&&m.home?.teamId?String(m.home.teamId)===String(fixture.homeId):same(m.home?.name,fixture.home)).length;
-    const away=usable.filter(m=>fixture.awayId&&m.away?.teamId?String(m.away.teamId)===String(fixture.awayId):same(m.away?.name,fixture.away)).length;
+    const home=usable.filter(m=>(fixture.homeId&&m.home?.teamId&&String(m.home.teamId)===String(fixture.homeId))||same(m.home?.name,fixture.home)).length;
+    const away=usable.filter(m=>(fixture.awayId&&m.away?.teamId&&String(m.away.teamId)===String(fixture.awayId))||same(m.away?.name,fixture.away)).length;
     return home<6||away<6;
    });
    let previous=null,previousError=null;
