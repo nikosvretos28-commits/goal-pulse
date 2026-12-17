@@ -1,6 +1,6 @@
 "use strict";
 
-const { evaluateFixture, filterHistoryAsOf, venueStats, MIN_SAMPLE } = require("./preview/pregame/pregame-domain");
+const { evaluateFixture, filterHistoryAsOf, venueStats, normalizeTeam, MIN_SAMPLE } = require("./preview/pregame/pregame-domain");
 const { canonicalFixtureIdentity } = require("./pregame-store");
 
 const MODEL_VERSION = "pregame-v1";
@@ -203,7 +203,28 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
         trends: decision.trends || null,
         diagnostics: decision.diagnostics || null,
         primary: decision.primary || null,
-        candidates: decision.candidates || []
+        candidates: decision.candidates || [],
+        history_rows: historyMatches.flatMap(match => {
+          const homeKey = normalizeTeam(match.home?.name);
+          const awayKey = normalizeTeam(match.away?.name);
+          const fixtureHomeKey = normalizeTeam(fixture.homeTeam);
+          const fixtureAwayKey = normalizeTeam(fixture.awayTeam);
+          const homeIsTarget = (fixture.homeTeamId && match.home?.teamId && String(fixture.homeTeamId) === String(match.home.teamId)) || homeKey === fixtureHomeKey || homeKey === fixtureAwayKey;
+          const awayIsTarget = (fixture.awayTeamId && match.away?.teamId && String(fixture.awayTeamId) === String(match.away.teamId)) || awayKey === fixture.homeKey || awayKey === fixtureAwayKey;
+          if (!homeIsTarget && !awayIsTarget) return [];
+          return [{
+            id: String(match.id || ""),
+            date: match.date || null,
+            home: String(match.home?.name || ""),
+            away: String(match.away?.name || ""),
+            home_score: match.home?.score ?? null,
+            away_score: match.away?.score ?? null,
+            ht_home: match.halfTime?.home ?? null,
+            ht_away: match.halfTime?.away ?? null,
+            season: match.historySeason || null,
+            source: match.historySource || null
+          }];
+        })
       });
       if (decision.status !== "selected" || !decision.primary) { summary.rejected++; continue; }
       const source = String(current.source || "");
