@@ -115,6 +115,60 @@ function createPregameStore({ pool, clock = () => new Date() } = {}) {
     return schemaPromise;
   }
 
+  async function refreshMissingHalfTimeEvidence(proposalId, evidence = {}) {
+    const usable = stats => {
+      const sample = Number(stats?.firstHalfSample);
+      const rate = stats?.firstHalfOver05;
+      return Number.isInteger(sample) && sample >= 6 && typeof rate === "number" &&
+        Number.isFinite(rate) && rate >= 0 && rate <= 1 ? { sample, rate } : null;
+    };
+    const home = usable(evidence.homeStats);
+    const away = usable(evidence.awayStats);
+    if (!home && !away) return false;
+    const result = await pool.query(
+      `UPDATE pregame_proposals
+          SET evidence = jsonb_set(
+            jsonb_set(
+              COALESCE(evidence, '{}'::jsonb),
+              '{homeStats}',
+              (CASE WHEN jsonb_typeof(evidence->'homeStats') = 'object'
+                    THEN evidence->'homeStats' ELSE '{}'::jsonb END) ||
+              CASE WHEN $2::int >= 6 AND $3::numeric IS NOT NULL AND (
+                    COALESCE(NULLIF(evidence->'homeStats'->>'firstHalfSample', '')::int, 0) < $2::int OR
+                    evidence->'homeStats'->>'firstHalfOver05' IS NULL
+                   )
+                   THEN jsonb_build_object('firstHalfOver05', $3::numeric, 'firstHalfSample', $2::int)
+                   ELSE '{}'::jsonb END,
+              true
+            ),
+            '{awayStats}',
+            (CASE WHEN jsonb_typeof(evidence->'awayStats') = 'object'
+                  THEN evidence->'awayStats' ELSE '{}'::jsonb END) ||
+            CASE WHEN $4::int >= 6 AND $5::numeric IS NOT NULL AND (
+                  COALESCE(NULLIF(evidence->'awayStats'->>'firstHalfSample', '')::int, 0) < $4::int OR
+                  evidence->'awayStats'->>'firstHalfOver05' IS NULL
+                 )
+                 THEN jsonb_build_object('firstHalfOver05', $5::numeric, 'firstHalfSample', $4::int)
+                 ELSE '{}'::jsonb END,
+            true
+          )
+        WHERE id = $1
+          AND (
+            ($2::int >= 6 AND $3::numeric IS NOT NULL AND (
+              COALESCE(NULLIF(evidence->'homeStats'->>'firstHalfSample', '')::int, 0) < $2::int OR
+              evidence->'homeStats'->>'firstHalfOver05' IS NULL
+            )) OR
+            ($4::int >= 6 AND $5::numeric IS NOT NULL AND (
+              COALESCE(NULLIF(evidence->'awayStats'->>'firstHalfSample', '')::int, 0) < $4::int OR
+              evidence->'awayStats'->>'firstHalfOver05' IS NULL
+            ))
+          )
+        RETURNING id`,
+      [Number(proposalId), home?.sample ?? 0, home?.rate ?? null, away?.sample ?? 0, away?.rate ?? null]
+    );
+    return Boolean(result.rows?.[0]);
+  }
+
   async function saveProposal(input) {
     await ensureSchema();
     const fixtureId = requiredString(input?.fixtureId, "fixtureId");
@@ -146,7 +200,10 @@ function createPregameStore({ pool, clock = () => new Date() } = {}) {
         awayTeam: row.away_team, kickoffAt: row.kickoff_at
       }) === canonicalIdentity
     );
-    if (existingCanonical) return { created: false, proposal: existingCanonical };
+    if (existingCanonical) {
+      const halfTimeEvidenceUpdated = await refreshMissingHalfTimeEvidence(existingCanonical.id, input.evidence);
+      return { created: false, proposal: existingCanonical, halfTimeEvidenceUpdated };
+    }
 
     const values = [
       proposalKey, fixtureId, requiredString(input.leagueCode, "leagueCode"),
@@ -168,7 +225,8 @@ function createPregameStore({ pool, clock = () => new Date() } = {}) {
       [proposalKey]
     );
     if (!existing.rows?.[0]) throw new Error("Proposal insert conflicted but existing record was not found");
-    return { created: false, proposal: existing.rows[0] };
+    const halfTimeEvidenceUpdated = await refreshMissingHalfTimeEvidence(existing.rows[0].id, input.evidence);
+    return { created: false, proposal: existing.rows[0], halfTimeEvidenceUpdated };
   }
 
   async function settleProposal({ proposalId, fixtureId, state, finalScore, source, evidence = {} } = {}) {
