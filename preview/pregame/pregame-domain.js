@@ -14,6 +14,7 @@ const TEAM_IDENTITY_ALIASES = new Map([
   ["ajaxamsterdam", "ajax"],
   ["asmonaco", "monaco"],
   ["kaagent", "gent"],
+  ["skbrann", "brann"],
   ["fkkaunozalgiris", "kauno zalgiris"],
   ["fkcrvenazvezda", "red star belgrade"],
   ["crvenazvezda", "red star belgrade"],
