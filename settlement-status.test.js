@@ -12,11 +12,14 @@ test("normalizes accented and unaccented Greek pending statuses", () => {
 test("recognizes terminal English and Greek labels", () => {
   for (const value of ["won", "lost", "push", "void", "Επιβεβαιώθηκε · μπήκε γκολ", "Δεν επιβεβαιώθηκε"]) assert.equal(isTerminalSettlementStatus(value), true, String(value));
 });
-test("an alert is pending if either populated outcome field is pending", () => {
+test("an alert is pending if any persisted outcome field is pending", () => {
   assert.equal(isPendingAlertSettlement({ betOutcome: "won", outcome: "εκκρεμεί" }), true);
   assert.equal(isPendingAlertSettlement({ betOutcome: "εκκρεμει", outcome: "won" }), true);
   assert.equal(isPendingAlertSettlement({ betOutcome: "won" }), false);
   assert.equal(isPendingAlertSettlement({ betOutcome: "won", outcome: "Επιβεβαιώθηκε" }), false);
+  assert.equal(isPendingAlertSettlement({ outcomeStatus: "lost" }), false);
+  assert.equal(isPendingAlertSettlement({ betOutcome: "", settlementStatus: "lost" }), false);
+  assert.equal(isPendingAlertSettlement({ settlementStatus: "pending" }), true);
   assert.equal(isPendingAlertSettlement({}), true);
 });
 test("SQL vocabulary includes accented and unaccented Greek spellings", () => {

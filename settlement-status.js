@@ -14,7 +14,7 @@ function isTerminalSettlementStatus(value) {
     /επιβεβαιωθηκε|δεν επιβεβαιωθηκε|κερδισμενο|χαμενο|επιστροφη|cancelled|canceled/.test(normalized);
 }
 function isPendingAlertSettlement(payload = {}) {
-  const values = [payload.betOutcome, payload.outcome]
+  const values = [payload.betOutcome, payload.outcomeStatus, payload.settlementStatus, payload.outcome, payload.status]
     .filter(value => value != null && String(value).trim() !== "");
   if (!values.length) return true;
   return values.some(value => isPendingSettlementStatus(value) || !isTerminalSettlementStatus(value));
