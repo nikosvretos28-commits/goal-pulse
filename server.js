@@ -7030,7 +7030,7 @@ const server = http.createServer(async (req, res) => {
           season,
           state,
           date: event.date || "",
-          home: { name: home.team && (home.team.displayName || home.team.name) || "Home", score: Number.isFinite(hs) ? hs : null },
+          home: { name: home.team && (home.team.displayName || home.team.name) || "Home", teamId: String(home.team?.id || ""), score: Number.isFinite(hs) ? hs : null },
           away: { name: away.team && (away.team.displayName || away.team.name) || "Away", teamId: String(away.team?.id || ""), score: Number.isFinite(as) ? as : null },
           halfTime: {
             home: (() => { const row = home.linescores?.find(item => Number(item.period) === 1) || home.linescores?.[0]; const raw = row?.value ?? row?.displayValue; const n = raw == null || raw === "" ? null : Number(raw); return Number.isInteger(n) && n >= 0 ? n : null; })(),
