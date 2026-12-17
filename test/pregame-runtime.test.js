@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createPregameRuntime, extractFixtures, eventParts } = require("../pregame-runtime");
+const { createPregameRuntime, extractFixtures, eventParts, extractPitchApiHalfTime } = require("../pregame-runtime");
 
 const now = new Date("2026-12-15T06:00:00.000Z");
 const kickoff = "2026-12-15T08:00:00.000Z";
@@ -38,6 +38,57 @@ function historyRows() {
   }
   return rows;
 }
+
+
+test("PitchAPI event timeline reconstructs verified half-time scores and rejects incomplete goal feeds", () => {
+  const events = [
+    { event_type: "Goal", minute: 34, minute_added: 0, period: "FirstHalf", score_home: 1, score_away: 0 },
+    { event_type: "Goal", minute: 45, minute_added: 3, period: "FirstHalf", score_home: 1, score_away: 1 },
+    { event_type: "Goal", minute: 72, minute_added: 0, period: "SecondHalf", score_home: 2, score_away: 1 }
+  ];
+  assert.deepEqual(extractPitchApiHalfTime(events, 2, 1), { home: 1, away: 1 });
+  assert.deepEqual(extractPitchApiHalfTime([{ event_type: "Card", minute: 20 }], 0, 0), { home: 0, away: 0 });
+  assert.equal(extractPitchApiHalfTime([], 0, 0), null, "an empty event feed is not proof of a 0-0 half");
+  assert.equal(extractPitchApiHalfTime(events.slice(0, 2), 2, 1), null, "the last goal snapshot must reconcile to full time");
+  assert.equal(extractPitchApiHalfTime([{ event_type: "Goal", minute: 50, period: "Unknown", score_home: 1, score_away: 0 }], 1, 0), null);
+});
+
+test("PitchAPI Pregame scan enriches only missing half-time data for the exact venue samples", async () => {
+  const saved = [];
+  const rows = historyRows().map((row, index) => ({
+    ...row, id: "m_" + String(index).padStart(6, "0"),
+    historySource: "PitchAPI"
+  }));
+  const calls = [];
+  const runtime = createPregameRuntime({
+    store: {
+      async saveProposal(input) { saved.push(input); return { created: true }; },
+      async listPendingProposals() { return []; },
+      async settleProposal() { throw new Error("not used"); }
+    },
+    clock: () => now,
+    fetchScoreboard: async () => ({ feeds: [{ code: "eng.1", events: [
+      scoreboardEvent({ id: "pitch-fixture", date: kickoff, state: "pre", home: "Home FC", away: "Away FC" })
+    ] }] }),
+    fetchHistory: async () => ({ source: "PitchAPI", fetchedAt: now.toISOString(), partial: false, matches: rows }),
+    fetchMatchEvents: async id => {
+      calls.push(id);
+      return [
+        { event_type: "Goal", minute: 34, period: "FirstHalf", score_home: 1, score_away: 0 },
+        { event_type: "Goal", minute: 70, period: "SecondHalf", score_home: 1, score_away: 1 }
+      ];
+    }
+  });
+  const result = await runtime.scan({ date: "20261215" });
+  assert.equal(calls.length, 16, "only eight home-venue and eight away-venue matches are requested");
+  assert.equal(new Set(calls).size, 16);
+  assert.equal(result.summary.selected, 1);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].market, "first_half_over_0_5");
+  assert.equal(saved[0].evidence.homeStats.firstHalfSample, 8);
+  assert.equal(saved[0].evidence.awayStats.firstHalfSample, 8);
+  assert.ok(saved[0].evidence.historyMatches > 0);
+});
 
 test("extractFixtures accepts only future, identified pre-match fixtures", () => {
   const payload = { feeds: [{ code: "eng.1", events: [
