@@ -293,11 +293,11 @@ test("scan continues through multiple prior seasons until both venue samples rea
   const calls = [];
   const saved = [];
   const currentRows = historyRows().slice(0, 10); // five home + five away
-  const previousOne = historyRows().slice(0, 2).map((row, index) => ({
+  const previousOne = historyRows().slice(0, 1).map((row, index) => ({
     ...row, id: "p1-" + index,
     date: new Date(Date.parse(row.date) - 365 * 86400000).toISOString()
   })); // one home + one away
-  const previousTwo = historyRows().slice(0, 2).map((row, index) => ({
+  const previousTwo = historyRows().slice(1, 2).map((row, index) => ({
     ...row, id: "p2-" + index,
     date: new Date(Date.parse(row.date) - 730 * 86400000).toISOString()
   })); // one home + one away
