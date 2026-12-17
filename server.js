@@ -2931,6 +2931,11 @@ function publicEvaluations(list) {
     const id = String(item && item.fixture_id || "");
     if (!id) continue;
     out[id] = {
+      fixture_id: id,
+      league_code: String(item.league_code || ""),
+      home_team: String(item.home_team || ""),
+      away_team: String(item.away_team || ""),
+      kickoff_at: item.kickoff_at || null,
       season_usage: publicSeasonUsage({ seasonUsage: item.season_usage }),
       reason: String(item.reason || ""),
       history_matches: Number.isInteger(Number(item.history_matches)) ? Number(item.history_matches) : 0,

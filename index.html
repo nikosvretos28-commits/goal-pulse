@@ -7754,7 +7754,19 @@ body{color:#63f5d0}
    const renderRows=()=>{
     const ordered=[...rows].sort((a,b)=>(Number(a.match.kickoffAt)||Infinity)-(Number(b.match.kickoffAt)||Infinity)||String(a.match.id||'').localeCompare(String(b.match.id||'')));
     list.innerHTML=ordered.length?ordered.slice(0,40).map(({match,decision,historyCount,historyError})=>{
-     const home=decision.homeStats||{},away=decision.awayStats||{},candidate=decision.primary||null;
+     const persistedById=persistedByFixture.get(String(match.id));
+     const exactFixture=(item)=>item&&
+      normalizeFixtureTeam(item.home_team||item.homeTeam||"")===normalizeFixtureTeam(match.home.name)&&
+      normalizeFixtureTeam(item.away_team||item.awayTeam||"")===normalizeFixtureTeam(match.away.name)&&
+      Number.isFinite(Date.parse(item.kickoff_at||item.kickoffAt||""))&&
+      Date.parse(item.kickoff_at||item.kickoffAt)===Number(match.kickoffAt)&&
+      String(item.league_code||item.leagueCode||"")===String(match.leagueCode||"");
+     const persistedProposal=exactFixture(persistedById)?persistedById:null;
+     const serverCheck=serverChecks[String(match.id)];
+     const exactServerCheck=exactFixture(serverCheck)?serverCheck:null;
+     // For a saved proposal, display the exact server evaluation that produced it.
+     // Local current-season-only calculations are descriptive fallbacks, not its evidence.
+     const home=exactServerCheck?.home_stats||decision.homeStats||{},away=exactServerCheck?.away_stats||decision.awayStats||{},candidate=decision.primary||null;
      // Display each venue independently: one side meeting MIN_SAMPLE must not be hidden
      // just because the opposing side has fewer verified matches.
      const homeHasSample=Number(home.sample||0)>0;
@@ -7769,7 +7781,6 @@ body{color:#63f5d0}
       ['Goal-Goal',observed(home.btts,home.sample)+' / '+observed(away.btts,away.sample)]
      ];
      const lines=stats.map(([label,value])=>'<div class="gp-trend-stat">'+escPregame(label)+' <span class="gp-trend-pct">'+escPregame(value)+'</span><small style="display:block;color:#91aaba">Παρατηρημένα ιστορικά δεδομένα · εντός / εκτός έδρας</small></div>').join('');
-     const persistedProposal=persistedByFixture.get(String(match.id));
      const persistedMarkets={over_1_5:'Over 1.5 · τελικό',over_2_5:'Over 2.5 · τελικό',first_half_over_0_5:'Over 0.5 · 1ο ημίχρονο',btts_yes:'Goal-Goal'};
      const pick=persistedProposal
       ? '<div class="gp-trend-stat"><b>ΠΡΑΓΜΑΤΙΚΗ ΠΡΟΤΑΣΗ PREGAME · ΑΠΟΘΗΚΕΥΜΕΝΗ</b><span class="gp-trend-pct">'+escPregame(persistedMarkets[persistedProposal.market]||persistedProposal.market)+'</span><small>Καταχωρημένη στο Pregame ledger · '+escPregame(persistedProposal.source||'επαληθευμένη πηγή')+'</small>'+(persistedProposal.season_usage?'<small style="display:block;color:#91aaba">Επαληθευμένα αποτελέσματα: '+Number(persistedProposal.season_usage.current)+' από την τρέχουσα σεζόν + '+Number(persistedProposal.season_usage.previous)+' από την προηγούμενη</small>':'')+'</div>'
