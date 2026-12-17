@@ -27,7 +27,7 @@ const TEAM_IDENTITY_ALIASES = new Map([
 
 function normalizeTeamIdentity(value) {
   const normalized = String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
+    .toLowerCase().replace(/æ/g, "ae").replace(/ø/g, "o")
     .replace(/\b(?:[a-z]\.){2,}[a-z]?/g, match => match.replace(/\./g, ""))
     .replace(/\b(fc|cf|afc|sc|ac|club|football|soccer|the)\b/g, " ")
     .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
