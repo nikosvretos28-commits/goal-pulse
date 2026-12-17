@@ -36,6 +36,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
  const API=location.hostname==='goalmatrix-pregame-preview.onrender.com'?'https://goalmatrix-live.onrender.com':location.origin;
  const dateInput=document.getElementById('fixtureDate'),button=document.getElementById('loadFixtures'),persistButton=document.getElementById('persistPregame'),status=document.getElementById('feedStatus'),empty=document.getElementById('fixtureEmpty'),cards=document.getElementById('fixtureCards'),ledger=document.getElementById('pregameLedger'),proposalLedger=document.getElementById('pregameProposals');
  let adminPin='';
+ let serverEvaluations={};let serverProposalsByFixture=new Map();let serverFeedAvailable=false;let serverFeedError='';
  const historyCache=new Map();
  const localDate=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
  dateInput.value=localDate();
@@ -150,9 +151,18 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    no_market_passed_policy:'Καμία από τις επιτρεπόμενες αγορές δεν πέρασε το όριο 70%.',
    invalid_fixture_identity_or_kickoff:'Δεν επιβεβαιώθηκε η ταυτότητα ή η ώρα του αγώνα.'
   };
-  const proposal=candidate
-   ? '<div class="notice" style="margin:14px 0;border-color:#24664f"><strong>ΠΡΟΤΑΣΗ PREGAME · '+esc(labels[candidate.marketId]||candidate.marketId)+'</strong>Ελάχιστη παρατηρημένη συχνότητα: <b>'+fmt(candidate.supportRate)+'</b> · Δείγμα: '+hs.sample+' εντός έδρας και '+as.sample+' εκτός έδρας. '+esc(evidence)+'.</div>'
-   : '<div class="notice" style="margin:14px 0"><strong>Χωρίς πρόταση</strong>'+esc(reasons[decision.reason]||'Τα στοιχεία δεν πληρούν τα κριτήρια επιλογής.')+(decision.reason==='insufficient_venue_sample'&&hs&&as?' <br><small>Εντός έδρας '+Number(hs.sample||0)+'/6 · εκτός έδρας '+Number(as.sample||0)+'/6'+venueDiag(decision.diagnostics)+'</small>':'')+'</div>';
+  const serverEvaluation=serverEvaluations[String(match.id)]||null;
+  const persistedProposal=serverProposalsByFixture.get(String(match.id))||null;
+  const serverReason=serverEvaluation?.reason||'';
+  const proposal=persistedProposal
+   ? '<div class="notice" style="margin:14px 0;border-color:#24664f"><strong>ΠΡΟΤΑΣΗ PREGAME · ΚΑΤΑΧΩΡΙΣΜΕΝΗ ΣΤΟ LEDGER</strong>'+esc(({over_1_5:'Over 1.5',over_2_5:'Over 2.5',first_half_over_0_5:'Over 0.5 · 1ο ημίχρονο',btts_yes:'Goal-Goal'})[persistedProposal.market]||persistedProposal.market)+' · '+esc(String(persistedProposal.outcome||'pending').toUpperCase())+'</div>'
+   : !serverFeedAvailable
+    ? '<div class="notice" style="margin:14px 0"><strong>ΧΩΡΙΣ ΕΠΙΒΕΒΑΙΩΣΗ SERVER</strong>'+esc(serverFeedError||'Δεν είναι διαθέσιμη η επιβεβαίωση του Pregame ledger. Δεν εμφανίζεται ενεργή πρόταση.')+'</div>'
+    : !serverEvaluation
+     ? '<div class="notice" style="margin:14px 0"><strong>ΧΩΡΙΣ ΕΠΙΒΕΒΑΙΩΜΕΝΗ ΑΞΙΟΛΟΓΗΣΗ</strong>Ο server δεν επέστρεψε αποτέλεσμα για τον συγκεκριμένο αγώνα. Δεν εμφανίζεται ενεργή πρόταση.</div>'
+     : serverReason==='selected'
+      ? '<div class="notice" style="margin:14px 0;border-color:#8b6a36"><strong>ΕΠΙΛΟΓΗ SERVER · ΧΩΡΙΣ ΕΓΓΡΑΦΗ LEDGER</strong>Ο server επέστρεψε επιτυχή αξιολόγηση, αλλά δεν βρέθηκε αποθηκευμένη πρόταση. Δεν θεωρείται ενεργή.</div>'
+      : '<div class="notice" style="margin:14px 0"><strong>ΧΩΡΙΣ ΠΡΟΤΑΣΗ</strong>'+esc(reasons[serverReason]||reasons[decision.reason]||'Τα στοιχεία δεν πληρούν τα κριτήρια επιλογής.')+(serverReason==='insufficient_venue_sample'&&hs&&as?' <br><small>Εντός έδρας '+Number(hs.sample||0)+'/6 · εκτός έδρας '+Number(as.sample||0)+'/6'+venueDiag(decision.diagnostics)+'</small>':'')+'</div>';
   const lines=[
    market('Over 1.5',fmt(venueSampleReady?hs.over15:null)+' / '+fmt(venueSampleReady?as.over15:null),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
    market('Over 2.5',fmt(venueSampleReady?hs.over25:null)+' / '+fmt(venueSampleReady?as.over25:null),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
@@ -195,9 +205,15 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    const response=await fetch(API+'/api/pregame/public?_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(20000)});
    const body=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error(body.error||('HTTP '+response.status));
+   serverEvaluations=body.evaluations||{};
+   serverProposalsByFixture=new Map((body.proposals||[]).map(row=>[String(row.fixture_id),row]));
+   serverFeedAvailable=true;serverFeedError='';
    renderProposals(body.proposals||[]);
+   return body;
   }catch(error){
+   serverFeedAvailable=false;serverFeedError=String(error.message||error);
    proposalLedger.innerHTML='<b>PREGAME PROPOSALS · PUBLIC PICKS</b><div style="margin-top:7px">Δεν ήταν δυνατή η ανάκτηση των αποθηκευμένων προτάσεων: '+esc(error.message||error)+'</div>';
+   return null;
   }
  }
  async function privatePost(endpoint,payload={}){
@@ -241,6 +257,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
     }));
     for(const [code,h,error] of results){historyMap.set(code,h);if(error)historyErrors.set(code,error)}
    }
+   await loadPublicProposals();
    cards.innerHTML=fixtures.slice(0,40).map(m=>renderFixture(m,historyMap.get(m.code)||{matches:[],meta:{}},historyErrors.get(m.code)||(!historyMap.has(m.code)?'Δεν φορτώθηκε ιστορικό για τη συγκεκριμένη διοργάνωση':null))).join('');
    const pickCount=fixtures.slice(0,40).filter(m=>{const h=historyMap.get(m.code);if(!h)return false;return window.GoalMatrixPregame.evaluateFixture({home:m.home,away:m.away,homeTeamId:m.homeId,awayTeamId:m.awayId,kickoffAt:m.kickoff,history:h.matches,historyMeta:h.meta}).status==='selected'}).length;
    status.textContent=fixtures.length+' επερχόμενοι αγώνες · '+historyMap.size+'/'+selectedLeagues.length+' διοργανώσεις ελέγχθηκαν · '+pickCount+' υποψήφιες προτάσεις Pregame';
@@ -248,6 +265,6 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    empty.hidden=false;empty.innerHTML='<b>Δεν ολοκληρώθηκε η σύνδεση</b><p>'+esc(error.message||error)+' · Δεν δημιουργήθηκαν προτάσεις.</p>';status.textContent='Σφάλμα ανάκτησης δεδομένων';
   }finally{button.disabled=false}
  }
- button.addEventListener('click',load);persistButton.addEventListener('click',runPregame);dateInput.addEventListener('change',load);loadPublicProposals();load();
+ button.addEventListener('click',load);persistButton.addEventListener('click',runPregame);dateInput.addEventListener('change',load);load();
 })();
 </script></body></html>
