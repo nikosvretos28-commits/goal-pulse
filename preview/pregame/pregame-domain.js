@@ -73,8 +73,8 @@ function venueStats(history, teamName, venue) {
     const participant = venue === "home" ? match.home?.name : match.away?.name;
     return normalizeTeam(participant) === key;
   });
-  if (!rows.length) return { sample: 0, over15: null, over25: null, btts: null, scored: null, conceded: null };
-  let over15 = 0, over25 = 0, btts = 0, scored = 0, conceded = 0;
+  if (!rows.length) return { sample: 0, over15: null, over25: null, btts: null, scored: null, conceded: null, firstHalfOver05: null, firstHalfSample: 0 };
+  let over15 = 0, over25 = 0, btts = 0, scored = 0, conceded = 0, firstHalfOver05 = 0, firstHalfSample = 0;
   for (const match of rows) {
     const home = validScore(match.home.score), away = validScore(match.away.score);
     const gf = venue === "home" ? home : away;
@@ -84,6 +84,8 @@ function venueStats(history, teamName, venue) {
     if (home > 0 && away > 0) btts++;
     if (gf > 0) scored++;
     if (ga > 0) conceded++;
+    const htHome = validScore(match.halfTime?.home), htAway = validScore(match.halfTime?.away);
+    if (htHome !== null && htAway !== null) { firstHalfSample++; if (htHome + htAway >= 1) firstHalfOver05++; }
   }
   const rate = count => Number((count / rows.length).toFixed(4));
   return {
@@ -93,6 +95,8 @@ function venueStats(history, teamName, venue) {
     btts: rate(btts),
     scored: rate(scored),
     conceded: rate(conceded),
+    firstHalfOver05: firstHalfSample >= MIN_SAMPLE ? rate(firstHalfOver05) : null,
+    firstHalfSample,
     matchIds: rows.map(match => String(match.id))
   };
 }
@@ -186,6 +190,10 @@ function evaluateFixture({ home, away, kickoffAt, history = [], historyMeta = {}
   add("full_time_over_2_5", [homeStats.over25, awayStats.over25], ["Home team's home Over 2.5 rate", "Away team's away Over 2.5 rate"]);
   add("both_teams_to_score", [homeStats.scored, homeStats.conceded, awayStats.scored, awayStats.conceded],
     ["Home team's home scoring rate", "Home team's home conceding rate", "Away team's away scoring rate", "Away team's away conceding rate"]);
+  if (homeStats.firstHalfSample >= MIN_SAMPLE && awayStats.firstHalfSample >= MIN_SAMPLE) {
+    add("first_half_over_0_5", [homeStats.firstHalfOver05, awayStats.firstHalfOver05],
+      ["Home team's home first-half Over 0.5 rate", "Away team's away first-half Over 0.5 rate"]);
+  }
 
   candidates.sort((a, b) => b.supportRate - a.supportRate);
   const primary = candidates[0] || null;
