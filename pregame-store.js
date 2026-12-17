@@ -1,6 +1,7 @@
 "use strict";
 
 const { createHash } = require("node:crypto");
+const { normalizeTeamIdentity } = require("./preview/pregame/pregame-domain");
 
 const MARKETS = new Set(["over_1_5", "over_2_5", "first_half_over_0_5", "btts_yes"]);
 const FINAL_STATES = new Set(["post", "final", "finished"]);
@@ -23,12 +24,6 @@ function safeScore(value, field) {
   return score;
 }
 
-function normalizeTeamIdentity(value) {
-  return String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/\b(fc|cf|afc|sc|ac|club|football|soccer|the)\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
-}
 
 function canonicalFixtureIdentity({ fixtureId, homeTeam, awayTeam, kickoffAt }) {
   const home = normalizeTeamIdentity(homeTeam);
