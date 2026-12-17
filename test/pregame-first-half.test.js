@@ -7,7 +7,7 @@ const kickoff = "2026-12-17T20:00:00.000Z";
 const now = Date.parse("2026-12-17T10:00:00.000Z");
 function rows(withHalfTime = 6) {
   const out = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 10; i++) {
     out.push({
       id: "home-" + i, date: new Date(now - (i + 1) * 86400000).toISOString(), state: "post",
       home: { name: "Home FC", score: 2 }, away: { name: "Opponent H " + i, score: 0 },
