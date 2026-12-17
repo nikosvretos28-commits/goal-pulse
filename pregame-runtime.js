@@ -235,8 +235,8 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
           ).map(match => ({
             eventId: String(match.id),
             date: match.date,
-            home: { name: String(match.home?.name || ""), score: Number(match.home?.score) },
-            away: { name: String(match.away?.name || ""), score: Number(match.away?.score) },
+            home: { name: String(match.home?.name || ""), score: match.home?.score == null || match.home.score === "" ? null : Number(match.home.score) },
+            away: { name: String(match.away?.name || ""), score: match.away?.score == null || match.away.score === "" ? null : Number(match.away.score) },
             season: match.historySeason ?? null,
             source: String(match.historySource || "")
           })),
