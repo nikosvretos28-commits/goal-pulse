@@ -25,6 +25,20 @@ const meta = { source: "ESPN public scoreboard", fetchedAt: "2026-12-15T05:00:00
 const kickoffAt = "2026-12-15T18:00:00.000Z";
 const now = Date.parse("2026-12-15T06:00:00.000Z");
 
+test("Pregame keeps first-half rates informational below six HT samples while retaining the 6+6 proposal gate", () => {
+  const rows = historyFor({ count: 5 }).map(match => ({
+    ...match,
+    halfTime: { home: 1, away: 0 }
+  }));
+  const result = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt, history: rows, historyMeta: meta, now });
+  assert.equal(result.status, "no_pick");
+  assert.equal(result.reason, "insufficient_venue_sample");
+  assert.equal(result.homeStats.firstHalfSample, 5);
+  assert.equal(result.awayStats.firstHalfSample, 5);
+  assert.equal(result.homeStats.firstHalfOver05, 1);
+  assert.equal(result.awayStats.firstHalfOver05, 1);
+});
+
 test("Pregame policy requires six verified home and away venue matches", () => {
   assert.equal(MIN_SAMPLE, 6);
   const result = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt, history: historyFor({ count: 5 }), historyMeta: meta, now });

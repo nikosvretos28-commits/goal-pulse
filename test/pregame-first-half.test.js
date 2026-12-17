@@ -31,11 +31,13 @@ test("Pregame evaluates First-Half Over 0.5 only from six verified HT results pe
   assert.deepEqual(candidate.independentSamples, { homeVenue: 6, awayVenue: 6 });
 });
 
-test("Pregame does not fabricate First-Half rates when fewer than six HT results exist", () => {
+test("Pregame exposes observed First-Half rates below six HT results without qualifying a proposal", () => {
   const result = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt: kickoff, history: rows(5), historyMeta, now });
   assert.equal(result.candidates.some(item => item.marketId === "first_half_over_0_5"), false);
-  assert.equal(result.homeStats.firstHalfOver05, null);
-  assert.equal(result.awayStats.firstHalfOver05, null);
+  assert.equal(result.homeStats.firstHalfSample, 5);
+  assert.equal(result.awayStats.firstHalfSample, 5);
+  assert.equal(result.homeStats.firstHalfOver05, 1);
+  assert.equal(result.awayStats.firstHalfOver05, 1);
 });
 
 test("Pregame matches verified team IDs when provider display names differ", () => {

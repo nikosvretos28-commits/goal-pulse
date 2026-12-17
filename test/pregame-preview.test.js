@@ -84,6 +84,16 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
     "Pregame preview must map the no-market reason without mentioning a percentage cutoff");
 });
 
+test("Pregame displays observed rates from any verified sample without weakening proposal eligibility", () => {
+  const main = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const preview = fs.readFileSync(path.join(__dirname, "..", "preview", "pregame", "index.html"), "utf8");
+  assert.ok(main.includes("const homeHasSample=Number(home.sample||0)>0"));
+  assert.ok(main.includes("const homeHasHalfSample=Number(home.firstHalfSample||0)>0"));
+  assert.ok(preview.includes("const homeHasSample=Number(hs.sample||0)>0"));
+  assert.ok(preview.includes("const homeHasHalfSample=Number(hs.firstHalfSample||0)>0"));
+  assert.ok(!main.includes("homeSampleReady?home.over15") && !preview.includes("venueSampleReady?hs.over15"));
+});
+
 test("Pregame preview falls back to locally verified venue stats when server stats are empty", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "preview", "pregame", "index.html"), "utf8");
   assert.ok(html.includes("const mergeVerifiedStats=(serverStats,localStats)=>"), "server-empty stats must not override locally computed verified stats");
