@@ -205,9 +205,9 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    const response=await fetch(API+'/api/pregame/public?_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(20000)});
    const body=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error(body.error||('HTTP '+response.status));
-   serverEvaluations=body.evaluations||{};
+   serverEvaluations=body.scanError?{}:(body.evaluations||{});
    serverProposalsByFixture=new Map((body.proposals||[]).map(row=>[String(row.fixture_id),row]));
-   serverFeedAvailable=true;serverFeedError='';
+   serverFeedAvailable=!body.scanError;serverFeedError=String(body.scanError||'');
    renderProposals(body.proposals||[]);
    return body;
   }catch(error){
@@ -230,7 +230,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
   try{
    const date=dateInput.value.replace(/-/g,'');
    const result=await privatePost('/api/pregame/scan',{date});
-   renderProposals(result.proposals||[]);renderLedger(result.history||[]);await loadPublicProposals();
+   renderProposals(result.proposals||[]);renderLedger(result.history||[]);await loadPublicProposals();await load();
    const s=result.summary||{},settlement=result.settlement||{};
    status.textContent='Pregame: '+(s.saved||0)+' νέες αποθηκεύσεις · '+(s.duplicates||0)+' ήδη καταχωρισμένες · Settlement: '+(settlement.settled||0)+' νέα αποτελέσματα · '+(settlement.skipped||0)+' σε αναμονή.';
   }catch(error){status.textContent='Δεν ολοκληρώθηκε η ιδιωτική ενέργεια: '+(error.message||error)}
