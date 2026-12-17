@@ -80,18 +80,18 @@ test("server exposes sanitized evaluations and the card shows the server check",
   const end = server.indexOf("\n}\n", mid) + 3;
   const publicEvaluations = new Function(server.slice(start, end) + "; return publicEvaluations;")();
   assert.deepEqual(publicEvaluations([
-    { fixture_id: 7, season_usage: { current: 10, previous: 2 }, reason: "no_market_passed_policy",
+    { fixture_id: 7, league_code: "eng.1", home_team: "Home FC", away_team: "Away FC", kickoff_at: "2026-12-17T15:00:00Z", season_usage: { current: 10, previous: 2 }, reason: "no_market_passed_policy",
       history_matches: 12, home_stats: { sample: 6 }, away_stats: { sample: 6 },
       trends: { over15: 0.8 }, diagnostics: { history: "verified" },
       primary: null, candidates: [], history_rows: [{ id: "h1", home_score: 2, away_score: 1 }] },
     { fixture_id: "", season_usage: { current: 1, previous: 1 }, reason: "x" },
     { fixture_id: "8", season_usage: { current: "bad", previous: 1 }, reason: "selected" }
   ]), {
-    7: { season_usage: { current: 10, previous: 2 }, reason: "no_market_passed_policy",
+    7: { fixture_id: "7", league_code: "eng.1", home_team: "Home FC", away_team: "Away FC", kickoff_at: "2026-12-17T15:00:00Z", season_usage: { current: 10, previous: 2 }, reason: "no_market_passed_policy",
       history_matches: 12, home_stats: { sample: 6 }, away_stats: { sample: 6 },
       trends: { over15: 0.8 }, diagnostics: { history: "verified" },
       primary: null, candidates: [], history_rows: [{ id: "h1", home_score: 2, away_score: 1 }] },
-    8: { season_usage: null, reason: "selected", history_matches: 0,
+    8: { fixture_id: "8", league_code: "", home_team: "", away_team: "", kickoff_at: null, season_usage: null, reason: "selected", history_matches: 0,
       home_stats: null, away_stats: null, trends: null, diagnostics: null,
       primary: null, candidates: [], history_rows: [] }
   });
