@@ -1,7 +1,6 @@
 "use strict";
 
 const MIN_SAMPLE = 6;
-const MIN_SUPPORT = 0.70;
 const MAX_HISTORY_AGE_MS = 24 * 60 * 60 * 1000;
 const ALLOWED_MARKETS = Object.freeze([
   "full_time_over_1_5",
@@ -198,7 +197,7 @@ function evaluateFixture({ home, away, homeTeamId = "", awayTeamId = "", kickoff
 
   const candidates = [];
   const add = (marketId, rates, labels, samples = null) => {
-    if (rates.every(rate => rate !== null && rate >= MIN_SUPPORT)) {
+    if (rates.every(rate => rate !== null)) {
       candidates.push({
         marketId,
         supportRate: Number(Math.min(...rates).toFixed(4)),
@@ -221,7 +220,7 @@ function evaluateFixture({ home, away, homeTeamId = "", awayTeamId = "", kickoff
   const primary = candidates[0] || null;
   return {
     status: primary ? "selected" : "no_pick",
-    reason: primary ? "passed_conservative_observed_frequency_policy" : "no_market_passed_policy",
+    reason: primary ? "market_has_verified_historical_support" : "no_market_has_verified_historical_support",
     primaryMarketId: primary?.marketId || null,
     primary,
     candidates,
@@ -229,10 +228,10 @@ function evaluateFixture({ home, away, homeTeamId = "", awayTeamId = "", kickoff
     awayStats,
     trends,
     historyMatches: usable.length,
-    policy: { minSamplePerVenue: MIN_SAMPLE, minObservedRate: MIN_SUPPORT, maxHistoryAgeMs: MAX_HISTORY_AGE_MS }
+    policy: { minSamplePerVenue: MIN_SAMPLE, maxHistoryAgeMs: MAX_HISTORY_AGE_MS }
   };
 }
 
-const api = { ALLOWED_MARKETS, MIN_SAMPLE, MIN_SUPPORT, normalizeTeam, normalizeTeamIdentity, teamDiagnostics, filterHistoryAsOf, venueStats, buildTrendContext, evaluateFixture };
+const api = { ALLOWED_MARKETS, MIN_SAMPLE, normalizeTeam, normalizeTeamIdentity, teamDiagnostics, filterHistoryAsOf, venueStats, buildTrendContext, evaluateFixture };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 if (typeof window !== "undefined") window.GoalMatrixPregame = api;
