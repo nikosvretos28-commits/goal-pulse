@@ -2936,6 +2936,43 @@ function publicEvaluations(list) {
 }
 
 let pregameLastEvaluations = {};
+function publicProposalEvidence(evidence) {
+  if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) return null;
+  const stats = value => {
+    if (!value || typeof value !== "object") return null;
+    const out = {};
+    for (const key of ["sample", "over15", "over25", "btts", "scored", "conceded"]) {
+      const n = Number(value[key]);
+      if (Number.isFinite(n) && (key === "sample" ? Number.isInteger(n) && n >= 0 : n >= 0 && n <= 1)) out[key] = n;
+    }
+    return out;
+  };
+  const primary = evidence.primary && typeof evidence.primary === "object" ? {
+    marketId: String(evidence.primary.marketId || ""),
+    supportRate: Number.isFinite(Number(evidence.primary.supportRate)) ? Number(evidence.primary.supportRate) : null,
+    evidence: Array.isArray(evidence.primary.evidence) ? evidence.primary.evidence.slice(0, 8).map(item => ({
+      label: String(item?.label || "").slice(0, 120),
+      rate: Number.isFinite(Number(item?.rate)) ? Number(item.rate) : null
+    })) : []
+  } : null;
+  const seasonUsage = publicSeasonUsage(evidence);
+  const historyMatches = Number(evidence.historyMatches);
+  return {
+    homeStats: stats(evidence.homeStats),
+    awayStats: stats(evidence.awayStats),
+    primary,
+    seasonUsage,
+    historyMatches: Number.isInteger(historyMatches) && historyMatches >= 0 ? historyMatches : null,
+    historySource: String(evidence.historySource || "").slice(0, 80),
+    historyFetchedAt: evidence.historyFetchedAt || null,
+    historyProvenance: Array.isArray(evidence.historyProvenance) ? evidence.historyProvenance.slice(0, 80).map(item => ({
+      eventId: String(item?.eventId || "").slice(0, 100),
+      season: item?.season ?? null,
+      source: String(item?.source || "").slice(0, 80)
+    })) : []
+  };
+}
+
 let pregamePublicScanAt = 0;
 let pregamePublicScanPromise = null;
 const PREGAME_PUBLIC_SCAN_COOLDOWN_MS = 10 * 60 * 1000;
@@ -3018,7 +3055,8 @@ const server = http.createServer(async (req, res) => {
         final_away_score: row.final_away_score ?? null,
         result_source: row.result_source || null, settled_at: row.settled_at || null,
         created_at: row.created_at,
-        season_usage: publicSeasonUsage(row.evidence)
+        season_usage: publicSeasonUsage(row.evidence),
+        evidence: publicProposalEvidence(row.evidence)
       }));
       res.setHeader("Cache-Control", "no-store, max-age=0");
       return send(res, 200, { ok: true, count: proposals.length, proposals, scan: scanResult ? scanResult.summary : null, scanError, evaluations: pregameLastEvaluations });
