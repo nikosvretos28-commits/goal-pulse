@@ -116,6 +116,7 @@ function createMatrixAlertScanner({
       if (settlement && typeof settlement.reconcileScoreboard === "function") {
         try {
           const scoreboards = [];
+          let historicalDateToCommit = null;
           const scoreboardResponse = await fetchImpl(baseUrl.replace(/\/$/, "") + "/api/scoreboard?date=" + date, {
             headers: { Accept: "application/json" },
             signal: AbortSignal.timeout(90_000)
@@ -140,8 +141,7 @@ function createMatrixAlertScanner({
                 });
                 if (historicalResponse.ok) {
                   scoreboards.push(await historicalResponse.json());
-                  historicalDateCursor = historicalDate;
-                  lastHistoricalDateFetchAt = startedAt;
+                  historicalDateToCommit = historicalDate;
                   logger.info?.("[Matrix Alert settlement] historical scoreboard loaded:", historicalDate);
                 } else {
                   logger.warn?.("[Matrix Alert settlement] historical scoreboard unavailable:", historicalDate, historicalResponse.status);
@@ -156,6 +156,10 @@ function createMatrixAlertScanner({
           if (scoreboards.length) {
             const combined = { feeds: scoreboards.flatMap(item => Array.isArray(item?.feeds) ? item.feeds : []) };
             settlementSummary = await settlement.reconcileScoreboard(combined, now);
+            if (historicalDateToCommit && settlementSummary?.ok !== false) {
+              historicalDateCursor = historicalDateToCommit;
+              lastHistoricalDateFetchAt = startedAt;
+            }
           }
         } catch (error) {
           logger.warn?.("[Matrix Alert settlement] reconciliation deferred:", String(error.message || error).slice(0, 180));
