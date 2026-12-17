@@ -196,7 +196,14 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
       evaluations.push({
         fixture_id: String(fixture.id),
         season_usage: { current: seasonUsage.current, previous: seasonUsage.previous },
-        reason: decision.status === "selected" && decision.primary ? "selected" : String(decision.reason || "no_pick")
+        reason: decision.status === "selected" && decision.primary ? "selected" : String(decision.reason || "no_pick"),
+        history_matches: decision.historyMatches || 0,
+        home_stats: decision.homeStats || null,
+        away_stats: decision.awayStats || null,
+        trends: decision.trends || null,
+        diagnostics: decision.diagnostics || null,
+        primary: decision.primary || null,
+        candidates: decision.candidates || []
       });
       if (decision.status !== "selected" || !decision.primary) { summary.rejected++; continue; }
       const source = String(current.source || "");
