@@ -72,7 +72,7 @@ function venueStats(history, teamName, venue, teamId = "") {
   const rows = history.filter((match) => {
     const participant = venue === "home" ? match.home?.name : match.away?.name;
     const participantId = venue === "home" ? match.home?.teamId : match.away?.teamId;
-    return teamId && participantId ? String(participantId) === String(teamId) : normalizeTeam(participant) === key;
+    return (teamId && participantId && String(participantId) === String(teamId)) || normalizeTeam(participant) === key;
   });
   if (!rows.length) return { sample: 0, over15: null, over25: null, btts: null, scored: null, conceded: null, firstHalfOver05: null, firstHalfSample: 0 };
   let over15 = 0, over25 = 0, btts = 0, scored = 0, conceded = 0, firstHalfOver05 = 0, firstHalfSample = 0;
@@ -107,7 +107,7 @@ function buildTrendContext(history, home, away, homeTeamId = "", awayTeamId = ""
     const name = venue === "home" ? match.home?.name : match.away?.name;
     const participantId = venue === "home" ? match.home?.teamId : match.away?.teamId;
     const expectedId = venue === "home" ? homeTeamId : awayTeamId;
-    return expectedId && participantId ? String(participantId) === String(expectedId) : normalizeTeam(name) === normalizeTeam(team);
+    return (expectedId && participantId && String(participantId) === String(expectedId)) || normalizeTeam(name) === normalizeTeam(team);
   }).sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
   const summarize = (team, venue) => {
     const rows = teamRows(team, venue);
