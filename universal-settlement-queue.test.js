@@ -91,3 +91,17 @@ test("uses alternate persisted settlement status fields for alert history", () =
   ] });
   assert.deepEqual(result.records.map(row => row.id), ["pending"]);
 });
+
+
+test("recognizes legacy Greek pending labels and either alert outcome field", () => {
+  const result = buildUniversalSettlementQueue({ alerts: [
+    { alert_id: "accented", level: "AI", payload: { betOutcome: "εκκρεμεί" } },
+    { alert_id: "unaccented", level: "AI", payload: { betOutcome: "εκκρεμει" } },
+    { alert_id: "phrase", level: "AI", payload: { betOutcome: "σε εκκρεμότητα" } },
+    { alert_id: "display-pending", level: "AI", payload: { betOutcome: "won", outcome: "εκκρεμεί" } },
+    { alert_id: "settled", level: "AI", payload: { betOutcome: "won", outcome: "Επιβεβαιώθηκε" } }
+  ]});
+  assert.equal(result.totalPending, 4);
+  assert.deepEqual(new Set(result.records.map(row => row.id)),
+    new Set(["accented", "unaccented", "phrase", "display-pending"]));
+});

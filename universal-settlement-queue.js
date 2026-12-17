@@ -1,4 +1,5 @@
 "use strict";
+const { isPendingSettlementStatus, isPendingAlertSettlement } = require("./settlement-status");
 
 const TERMINAL_ALERT = new Set(["won", "lost", "push", "void"]);
 const TERMINAL_ACTIVITY = new Set(["won", "lost", "push", "void", "confirmed", "not_confirmed"]);
@@ -6,9 +7,8 @@ const TERMINAL_HUNTER = new Set(["confirmed", "not_confirmed", "won", "lost", "p
 
 function isPending(value, terminal) {
   const normalized = String(value ?? "").trim().toLowerCase();
-  if (!normalized || normalized === "pending" || normalized === "εκκρεμεί" || normalized === "εκκρεμει") return true;
+  if (isPendingSettlementStatus(value)) return true;
   if (terminal.has(normalized)) return false;
-  // Older HI/Pressure records use human-readable Greek labels rather than enum values.
   if (/επιβεβαιώθηκε|επιβεβαιωθηκε|δεν επιβεβαιώθηκε|δεν επιβεβαιωθηκε|κερδισμένο|κερδισμενο|χαμένο|χαμενο|επιστροφή|επιστροφη|void|cancelled|canceled/.test(normalized)) return false;
   return true;
 }
@@ -38,7 +38,7 @@ function buildUniversalSettlementQueue(input = {}, limit = 1000) {
       String(row.level || payload.level || "AI").toUpperCase() === "VIP" ? "VIP_ALERT" : "AI_ALERT";
     push(
       category, row.alert_id || payload.alertId, row.event_id || payload.eventId, row.created_at || payload.createdAt,
-      payload, isPending([payload.betOutcome, payload.outcomeStatus, payload.settlementStatus, payload.outcome, payload.status].find(value => value != null && String(value).trim() !== ""), TERMINAL_ALERT)
+      payload, isPendingAlertSettlement(payload)
     );
   }
   for (const row of Array.isArray(input.hiActivity) ? input.hiActivity : []) {
