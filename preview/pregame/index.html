@@ -178,7 +178,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
   return '<article class="fixture"><div class="fixture-top"><div><h3>'+esc(match.home)+' — '+esc(match.away)+'</h3><div class="meta">'+esc(match.league)+' · '+esc(dateLabel(match.kickoff))+' · '+esc(match.code)+'</div></div><span class="tag">'+(persistedProposal?'PREGAME PICK':quality)+'</span></div><div class="meta" style="margin-top:12px">Επαληθευμένα αποτελέσματα πριν από τη σέντρα: <b>'+Number(decision.historyMatches||0)+'</b> · Πηγή: '+esc(meta.source||'μη διαθέσιμη')+'</div>'+proposal+'<div class="evidence">'+lines+'</div>'+trendHtml+'<div class="foot">Η συχνότητα είναι ιστορική παρατήρηση, όχι πιθανότητα νίκης ή εγγύηση. Μοντέλο/αποδόσεις δεν έχουν βαθμονομηθεί ή συνδεθεί. Οι επιλεγμένες προτάσεις αποθηκεύονται αυτόματα από τον server στο Pregame ledger. Το κουμπί «Αποθήκευση προτάσεων & settlement» εκτελεί επιπλέον χειροκίνητη σάρωση και settlement.</div></article>';
  }
  function renderProposals(rows){
-  if(!Array.isArray(rows)||!rows.length){proposalLedger.innerHTML='<b>PREGAME PROPOSALS · PERSISTED RECORDS</b><div style="margin-top:7px">Δεν έχουν αποθηκευτεί ακόμη προτάσεις.</div>';return}
+  if(!Array.isArray(rows)||!rows.length){proposalLedger.innerHTML='<b>υποψήφιες προτάσεις Pregame · PERSISTED RECORDS</b><div style="margin-top:7px">Δεν έχουν αποθηκευτεί ακόμη προτάσεις.</div>';return}
   const marketNames={over_1_5:'Over 1.5',over_2_5:'Over 2.5',first_half_over_0_5:'HT Over 0.5',btts_yes:'Goal-Goal'};
   const uniqueRows=[],seen=new Set();
   for(const row of rows){
@@ -186,7 +186,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    if(seen.has(key))continue;
    seen.add(key);uniqueRows.push(row);
   }
-  proposalLedger.innerHTML='<b>PREGAME PROPOSALS · PERSISTED RECORDS</b>'+uniqueRows.map(row=>{
+  proposalLedger.innerHTML='<b>υποψήφιες προτάσεις Pregame · PERSISTED RECORDS</b>'+uniqueRows.map(row=>{
    const outcome=String(row.outcome||'pending').toLowerCase(),label=outcome==='won'?'WON':outcome==='lost'?'LOST':'PENDING';
    const score=row.final_home_score==null||row.final_away_score==null?'—':row.final_home_score+'-'+row.final_away_score;
    return '<div style="border-top:1px solid #244150;margin-top:10px;padding-top:10px"><strong>'+esc(row.home_team)+' — '+esc(row.away_team)+'</strong><div style="margin-top:4px">'+esc(marketNames[row.market]||row.market)+' · <b>'+label+'</b> · '+esc(score)+'</div><small>'+esc(row.league_code)+' · '+esc(new Date(row.kickoff_at).toLocaleString('el-GR'))+' · '+esc(row.source||'source unavailable')+'</small></div>';
@@ -212,7 +212,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    return body;
   }catch(error){
    serverFeedAvailable=false;serverFeedError=String(error.message||error);
-   proposalLedger.innerHTML='<b>PREGAME PROPOSALS · PUBLIC PICKS</b><div style="margin-top:7px">Δεν ήταν δυνατή η ανάκτηση των αποθηκευμένων προτάσεων: '+esc(error.message||error)+'</div>';
+   proposalLedger.innerHTML='<b>υποψήφιες προτάσεις Pregame · PUBLIC PICKS</b><div style="margin-top:7px">Δεν ήταν δυνατή η ανάκτηση των αποθηκευμένων προτάσεων: '+esc(error.message||error)+'</div>';
    return null;
   }
  }
