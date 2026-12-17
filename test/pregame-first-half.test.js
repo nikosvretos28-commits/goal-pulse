@@ -60,3 +60,27 @@ test("Pregame matches verified team IDs when provider display names differ", () 
   assert.equal(result.awayStats.sample, 6);
   assert.equal(result.status, "selected");
 });
+
+
+test("Pregame falls back to exact normalized team names when provider IDs differ", () => {
+  const history = [];
+  for (let i = 0; i < 6; i++) {
+    history.push({
+      id: "cross-provider-home-" + i, date: new Date(now - (i + 1) * 86400000).toISOString(), state: "post",
+      home: { name: "Home FC", teamId: "espn-home-" + i, score: 2 },
+      away: { name: "Opponent Home " + i, teamId: "opp-home-" + i, score: 0 }
+    });
+    history.push({
+      id: "cross-provider-away-" + i, date: new Date(now - (i + 1) * 86400000).toISOString(), state: "post",
+      home: { name: "Opponent Away " + i, teamId: "opp-away-" + i, score: 0 },
+      away: { name: "Away FC", teamId: "espn-away-" + i, score: 2 }
+    });
+  }
+  const result = evaluateFixture({
+    home: "Home FC", away: "Away FC", homeTeamId: "pitch-home-999", awayTeamId: "pitch-away-888",
+    kickoffAt: kickoff, history, historyMeta, now
+  });
+  assert.equal(result.homeStats.sample, 6);
+  assert.equal(result.awayStats.sample, 6);
+  assert.equal(result.status, "selected");
+});
