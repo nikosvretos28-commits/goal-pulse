@@ -6887,7 +6887,7 @@ const server = http.createServer(async (req, res) => {
           id: String(event.id || ""), leagueCode: league, league: event.league && event.league.name || league,
           state: status.state || "pre", clock: status.shortDetail || status.detail || "",
           date: event.date || "", home: { name: home.team && (home.team.displayName || home.team.name) || "Home", teamId: String(home.team?.id || ""), score: Number.isFinite(hs) ? hs : null },
-          away: { name: away.team && (away.team.displayName || away.team.name) || "Away", score: Number.isFinite(as) ? as : null }
+          away: { name: away.team && (away.team.displayName || away.team.name) || "Away", teamId: String(away.team?.id || ""), score: Number.isFinite(as) ? as : null }
         };
       }).filter(match => match.id && match.home.name !== "Home" && match.away.name !== "Away")
         .sort((a,b)=>String(a.date).localeCompare(String(b.date)));
