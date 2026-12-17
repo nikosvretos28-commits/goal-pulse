@@ -67,11 +67,12 @@ function filterHistoryAsOf(history, kickoffAt) {
   });
 }
 
-function venueStats(history, teamName, venue) {
+function venueStats(history, teamName, venue, teamId = "") {
   const key = normalizeTeam(teamName);
   const rows = history.filter((match) => {
     const participant = venue === "home" ? match.home?.name : match.away?.name;
-    return normalizeTeam(participant) === key;
+    const participantId = venue === "home" ? match.home?.teamId : match.away?.teamId;
+    return teamId && participantId ? String(participantId) === String(teamId) : normalizeTeam(participant) === key;
   });
   if (!rows.length) return { sample: 0, over15: null, over25: null, btts: null, scored: null, conceded: null, firstHalfOver05: null, firstHalfSample: 0 };
   let over15 = 0, over25 = 0, btts = 0, scored = 0, conceded = 0, firstHalfOver05 = 0, firstHalfSample = 0;
@@ -101,10 +102,12 @@ function venueStats(history, teamName, venue) {
   };
 }
 
-function buildTrendContext(history, home, away) {
+function buildTrendContext(history, home, away, homeTeamId = "", awayTeamId = "") {
   const teamRows = (team, venue) => history.filter(match => {
     const name = venue === "home" ? match.home?.name : match.away?.name;
-    return normalizeTeam(name) === normalizeTeam(team);
+    const participantId = venue === "home" ? match.home?.teamId : match.away?.teamId;
+    const expectedId = venue === "home" ? homeTeamId : awayTeamId;
+    return expectedId && participantId ? String(participantId) === String(expectedId) : normalizeTeam(name) === normalizeTeam(team);
   }).sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
   const summarize = (team, venue) => {
     const rows = teamRows(team, venue);
@@ -150,7 +153,7 @@ function buildTrendContext(history, home, away) {
   };
 }
 
-function evaluateFixture({ home, away, kickoffAt, history = [], historyMeta = {}, now = Date.now() } = {}) {
+function evaluateFixture({ home, away, homeTeamId = "", awayTeamId = "", kickoffAt, history = [], historyMeta = {}, now = Date.now() } = {}) {
   const noPick = (reason, extra = {}) => ({ status: "no_pick", reason, primaryMarketId: null, candidates: [], ...extra });
   if (!String(home || "").trim() || !String(away || "").trim() || !Number.isFinite(Date.parse(kickoffAt || ""))) {
     return noPick("invalid_fixture_identity_or_kickoff");
@@ -165,9 +168,9 @@ function evaluateFixture({ home, away, kickoffAt, history = [], historyMeta = {}
     return noPick("history_source_unverified");
   }
   const usable = filterHistoryAsOf(history, kickoffAt);
-  const homeStats = venueStats(usable, home, "home");
-  const awayStats = venueStats(usable, away, "away");
-  const trends = buildTrendContext(usable, home, away);
+  const homeStats = venueStats(usable, home, "home", homeTeamId);
+  const awayStats = venueStats(usable, away, "away", awayTeamId);
+  const trends = buildTrendContext(usable, home, away, homeTeamId, awayTeamId);
   if (homeStats.sample < MIN_SAMPLE || awayStats.sample < MIN_SAMPLE) {
     return noPick("insufficient_venue_sample", {
       homeStats, awayStats, trends, historyMatches: usable.length,
