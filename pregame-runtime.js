@@ -210,7 +210,7 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
           const fixtureHomeKey = normalizeTeam(fixture.homeTeam);
           const fixtureAwayKey = normalizeTeam(fixture.awayTeam);
           const homeIsTarget = (fixture.homeTeamId && match.home?.teamId && String(fixture.homeTeamId) === String(match.home.teamId)) || homeKey === fixtureHomeKey || homeKey === fixtureAwayKey;
-          const awayIsTarget = (fixture.awayTeamId && match.away?.teamId && String(fixture.awayTeamId) === String(match.away.teamId)) || awayKey === fixture.homeKey || awayKey === fixtureAwayKey;
+          const awayIsTarget = (fixture.awayTeamId && match.away?.teamId && String(fixture.awayTeamId) === String(match.away.teamId)) || awayKey === fixtureHomeKey || awayKey === fixtureAwayKey;
           if (!homeIsTarget && !awayIsTarget) return [];
           return [{
             id: String(match.id || ""),
