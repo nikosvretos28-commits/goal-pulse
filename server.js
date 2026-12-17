@@ -2930,7 +2930,17 @@ function publicEvaluations(list) {
   for (const item of Array.isArray(list) ? list : []) {
     const id = String(item && item.fixture_id || "");
     if (!id) continue;
-    out[id] = { season_usage: publicSeasonUsage({ seasonUsage: item.season_usage }), reason: String(item.reason || "") };
+    out[id] = {
+      season_usage: publicSeasonUsage({ seasonUsage: item.season_usage }),
+      reason: String(item.reason || ""),
+      history_matches: Number.isInteger(Number(item.history_matches)) ? Number(item.history_matches) : 0,
+      home_stats: item.home_stats && typeof item.home_stats === "object" ? item.home_stats : null,
+      away_stats: item.away_stats && typeof item.away_stats === "object" ? item.away_stats : null,
+      trends: item.trends && typeof item.trends === "object" ? item.trends : null,
+      diagnostics: item.diagnostics && typeof item.diagnostics === "object" ? item.diagnostics : null,
+      primary: item.primary && typeof item.primary === "object" ? item.primary : null,
+      candidates: Array.isArray(item.candidates) ? item.candidates : []
+    };
   }
   return out;
 }
