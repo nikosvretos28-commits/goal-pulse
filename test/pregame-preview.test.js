@@ -139,3 +139,18 @@ test("Pregame preview keeps each percentage paired with its own server or local 
   assert.ok(previewPage.includes("if(local&&Number(local.sample||0)>0)return local"));
   assert.ok(!previewPage.includes("merged.sample=Math.max(Number(server.sample||0),Number(local.sample||0))"));
 });
+
+
+test("embedded Pregame uses server evidence only when fixture identity matches exactly", () => {
+  const mainPage = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  assert.ok(server.includes('home_team: String(item.home_team || "")'));
+  assert.ok(server.includes('away_team: String(item.away_team || "")'));
+  assert.ok(server.includes('kickoff_at: item.kickoff_at || null'));
+  assert.ok(mainPage.includes("const exactFixture=(item)=>item&&"));
+  assert.ok(mainPage.includes("Date.parse(item.kickoff_at||item.kickoffAt)===Number(match.kickoffAt)"));
+  assert.ok(mainPage.includes("String(item.league_code||item.leagueCode||\"\")===String(match.leagueCode||\"\")"));
+  assert.ok(mainPage.includes("const home=exactServerCheck?.home_stats||decision.homeStats||{}"));
+  assert.ok(mainPage.includes("const away=exactServerCheck?.away_stats||decision.awayStats||{}"));
+  assert.ok(mainPage.includes("const persistedProposal=exactFixture(persistedById)?persistedById:null"));
+});
