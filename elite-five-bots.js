@@ -22,16 +22,22 @@ function dayKey(value, timeZone = "Europe/Athens") {
 function normalizeRecord(row, source = "AI/VIP") {
   const p = row?.payload && typeof row.payload === "object" ? row.payload : {};
   const stats = p.statsAtSignal && typeof p.statsAtSignal === "object" ? p.statsAtSignal : {};
-  const outcome = String(p.betOutcome || p.outcome || "pending").toLowerCase();
-  const scoreScope = p.betScoreScope || p.scoreScope || null;
-  const finalScore = p.betFinalScore || p.finalScore || null;
+  const outcome = String(p.betOutcome || p.outcome || "pending").trim().toLowerCase();
+  const audit = p.betSettlementAudit && typeof p.betSettlementAudit === "object" ? p.betSettlementAudit : {};
+  const scoreScope = p.betScoreScope || p.scoreScope || audit.evaluationPeriod || null;
+  const finalScore = p.betFinalScore || p.finalScore || audit.finalScore || null;
+  const halfTimeScore = p.betHalfTimeScore || p.halfTimeScore || null;
+  const provider = p.betSettlementProvider || p.settlementProvider || audit.provider || null;
+  const fixtureId = p.betSettlementFixtureId || p.settlementFixtureId || audit.fixtureId || null;
+  const validScore = value => /^\\d{1,2}[-:]\\d{1,2}$/.test(String(value || "").trim());
+  // Period score is distinct from the final score: never compare HT and FT
+  // for equality. Both first- and second-half grading require explicit HT data.
+  const scopeHasRequiredEvidence = scoreScope === "full_time" ||
+    (["first_half", "second_half"].includes(String(scoreScope || "")) && validScore(halfTimeScore));
   const verified = ["won", "lost"].includes(outcome) &&
-    Boolean(p.betSettlementProvider || p.settlementProvider) &&
-    Boolean(p.betSettlementFixtureId || p.settlementFixtureId) &&
-    ["first_half", "full_time"].includes(String(scoreScope || "")) &&
-    /^\d+[-:]\d+$/.test(String(finalScore || "")) &&
-    (scoreScope !== "first_half" || (Boolean(p.betHalfTimeScore || p.halfTimeScore) &&
-      String(p.betHalfTimeScore || p.halfTimeScore) === String(finalScore)));
+    Boolean(provider) && Boolean(fixtureId) &&
+    ["first_half", "second_half", "full_time"].includes(String(scoreScope || "")) &&
+    validScore(finalScore) && scopeHasRequiredEvidence;
   const minuteValue = p.minuteNumber ?? p.minute;
   const minuteMatch = String(minuteValue ?? "").match(/[0-9]{1,3}/);
   const minute = minuteMatch ? Number(minuteMatch[0]) : null;
