@@ -10,15 +10,33 @@ const ALLOWED_MARKETS = Object.freeze([
   "both_teams_to_score"
 ]);
 
-function normalizeTeam(value) {
-  return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    // Dotted initials ("A.F.C", "F.C.") are one token. Collapse them first so the
-    // club-suffix removal below treats "Sunderland A.F.C" and "Sunderland" alike.
-    .toLowerCase().replace(/\b(?:[a-z]\.){2,}[a-z]?/g, match => match.replace(/\./g, ""))
-    .replace(/\b(fc|cf|afc|sc|ac|club|the)\b/g, " ")
-    .replace(/[^a-z0-9]+/g, "").trim();
+const TEAM_IDENTITY_ALIASES = new Map([
+  ["ajaxamsterdam", "ajax"],
+  ["asmonaco", "monaco"],
+  ["kaagent", "gent"],
+  ["skbrann", "brann"],
+  ["fkkaunozalgiris", "kauno zalgiris"],
+  ["fkcrvenazvezda", "red star belgrade"],
+  ["crvenazvezda", "red star belgrade"],
+  ["sinttruidense", "st truiden"],
+  ["sttruidense", "st truiden"],
+  ["sttruiden", "st truiden"],
+  ["kups", "kups kuopio"],
+  ["kupskuopio", "kups kuopio"]
+]);
+
+function normalizeTeamIdentity(value) {
+  const normalized = String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/æ/g, "ae").replace(/ø/g, "o")
+    .replace(/\b(?:[a-z]\.){2,}[a-z]?/g, match => match.replace(/\./g, ""))
+    .replace(/\b(fc|cf|afc|sc|ac|club|football|soccer|the)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+  return TEAM_IDENTITY_ALIASES.get(normalized.replace(/\s+/g, "")) || normalized;
 }
 
+function normalizeTeam(value) {
+  return normalizeTeamIdentity(value).replace(/[^a-z0-9]/g, "");
+}
 // Read-only evidence for a team that has too few venue matches: how many rows it appears in at all,
 // and which differently-spelled names in the same history might be the same club. It never changes
 // matching: it only makes a name mismatch visible instead of silently losing history.
@@ -215,6 +233,6 @@ function evaluateFixture({ home, away, homeTeamId = "", awayTeamId = "", kickoff
   };
 }
 
-const api = { ALLOWED_MARKETS, MIN_SAMPLE, MIN_SUPPORT, normalizeTeam, teamDiagnostics, filterHistoryAsOf, venueStats, buildTrendContext, evaluateFixture };
+const api = { ALLOWED_MARKETS, MIN_SAMPLE, MIN_SUPPORT, normalizeTeam, normalizeTeamIdentity, teamDiagnostics, filterHistoryAsOf, venueStats, buildTrendContext, evaluateFixture };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 if (typeof window !== "undefined") window.GoalMatrixPregame = api;
