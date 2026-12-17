@@ -4,6 +4,14 @@ const { evaluateFixture, filterHistoryAsOf, venueStats, normalizeTeam, MIN_SAMPL
 const { canonicalFixtureIdentity } = require("./pregame-store");
 
 const MODEL_VERSION = "pregame-v1";
+const DOMESTIC_LEAGUE_CODE = /^[a-z]{3}\.(?:w\.)?\d+$/i;
+const DOMESTIC_LEAGUE_EXCEPTIONS = new Set(["usa.nwsl"]);
+
+function isDomesticLeagueCode(value) {
+  const code = String(value || "").trim();
+  return DOMESTIC_LEAGUE_EXCEPTIONS.has(code.toLowerCase()) || DOMESTIC_LEAGUE_CODE.test(code);
+}
+
 const MARKET_MAP = Object.freeze({
   full_time_over_1_5: "over_1_5",
   full_time_over_2_5: "over_2_5",
@@ -52,7 +60,7 @@ function eventParts(feed, event) {
   };
 }
 
-function extractFixtures(scoreboard, now = Date.now()) {
+function extractFixtures(scoreboard, now = Date.now(), { domesticOnly = false } = {}) {
   const output = [];
   const seenIds = new Set();
   const seenFixtures = new Set();
@@ -60,6 +68,7 @@ function extractFixtures(scoreboard, now = Date.now()) {
     for (const event of feed.events || []) {
       const fixture = eventParts(feed, event);
       if (fixture.leagueCode === "sportscore" || fixture.leagueCode.startsWith("sportscore-")) continue;
+      if (domesticOnly && !isDomesticLeagueCode(fixture.leagueCode)) continue;
       const kickoff = Date.parse(fixture.kickoffAt);
       if (!fixture.id || !fixture.leagueCode || !fixture.homeTeam || !fixture.awayTeam ||
           !Number.isFinite(kickoff) || fixture.state !== "pre" || kickoff <= now ||
@@ -162,7 +171,11 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
   async function scan({ date } = {}) {
     const dateKey = /^\d{8}$/.test(String(date || "")) ? String(date) : compactDate(clock());
     const scoreboard = await fetchScoreboard(dateKey);
-    const fixtures = extractFixtures(scoreboard, clock().getTime());
+    const allFixtures = extractFixtures(scoreboard, clock().getTime());
+    // Pregame historical evidence must come from the teams' domestic league.
+    // Cup, continental, national-team and unclassified provider-native feeds are
+    // deliberately excluded until each team can be mapped to its own league.
+    const fixtures = extractFixtures(scoreboard, clock().getTime(), { domesticOnly: true });
     const leagueCounts = new Map();
     for (const fixture of fixtures) leagueCounts.set(fixture.leagueCode, (leagueCounts.get(fixture.leagueCode) || 0) + 1);
     const selectedLeagues = [...leagueCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([code]) => code);
@@ -203,7 +216,7 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
         nowMs - fetchedAt <= 24 * 60 * 60 * 1000);
     };
 
-    const summary = { date: dateKey, fixtures: fixtures.length, competitionsAvailable: leagueCounts.size, competitionsChecked: histories.size, selected: 0, saved: 0, duplicates: 0, rejected: 0, skippedUnscannedCompetitions: Math.max(0, leagueCounts.size - histories.size) };
+    const summary = { date: dateKey, fixtures: fixtures.length, ignoredNonDomesticFixtures: Math.max(0, allFixtures.length - fixtures.length), competitionsAvailable: leagueCounts.size, competitionsChecked: histories.size, selected: 0, saved: 0, duplicates: 0, rejected: 0, skippedUnscannedCompetitions: Math.max(0, leagueCounts.size - histories.size) };
     const evaluations = [];
     for (const fixture of fixtures) {
       const current = histories.get(fixture.leagueCode);
@@ -412,4 +425,4 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
   return { scan, settlePending, run };
 }
 
-module.exports = { createPregameRuntime, extractFixtures, eventParts, summarizeEvaluations, MODEL_VERSION, MARKET_MAP };
+module.exports = { createPregameRuntime, extractFixtures, eventParts, summarizeEvaluations, isDomesticLeagueCode, MODEL_VERSION, MARKET_MAP };

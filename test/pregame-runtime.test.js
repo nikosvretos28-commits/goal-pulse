@@ -54,6 +54,35 @@ test("extractFixtures accepts only future, identified pre-match fixtures", () =>
     "same teams and kickoff must collapse across provider-specific event IDs");
 });
 
+
+test("Pregame scan excludes cup, continental and unclassified provider competitions", async () => {
+  const saved = [];
+  const feeds = [
+    { code: "eng.1", events: [scoreboardEvent({ id: "domestic", date: kickoff, state: "pre", home: "Home FC", away: "Away FC" })] },
+    { code: "esp.copa_del_rey", events: [scoreboardEvent({ id: "cup", date: kickoff, state: "pre", home: "Cup Home FC", away: "Cup Away FC" })] },
+    { code: "uefa.europa.conf", events: [scoreboardEvent({ id: "europe", date: kickoff, state: "pre", home: "Europe Home FC", away: "Europe Away FC" })] },
+    { code: "pitch.l-12345", source: "PitchAPI", events: [scoreboardEvent({ id: "dynamic", date: kickoff, state: "pre", home: "Dynamic Home FC", away: "Dynamic Away FC", source: "PitchAPI" })] }
+  ];
+  const runtime = createPregameRuntime({
+    store: {
+      async saveProposal(input) { saved.push(input); return { created: true }; },
+      async listPendingProposals() { return []; },
+      async settleProposal() { throw new Error("not used"); }
+    },
+    clock: () => now,
+    fetchScoreboard: async () => ({ feeds }),
+    fetchHistory: async () => ({
+      source: "ESPN public scoreboard", fetchedAt: now.toISOString(), partial: false,
+      matches: historyRows()
+    })
+  });
+  const result = await runtime.scan({ date: "20261215" });
+  assert.equal(result.summary.fixtures, 1);
+  assert.equal(result.summary.ignoredNonDomesticFixtures, 3);
+  assert.equal(result.summary.selected, 1);
+  assert.deepEqual(saved.map(item => item.fixtureId), ["domestic"]);
+});
+
 test("scan persists one supported proposal with evidence and remains idempotent", async () => {
   const saved = [];
   const store = {
@@ -217,7 +246,7 @@ test("settlement skips final fixtures without a recognized result source", async
 test("scan checks every available competition instead of stopping at eight", async () => {
   const checked = [];
   const feeds = Array.from({ length: 11 }, (_, index) => ({
-    code: "league." + (index + 1),
+    code: "eng." + (index + 1),
     events: [scoreboardEvent({
       id: "fixture-" + index, date: kickoff, state: "pre",
       home: "Home " + index, away: "Away " + index
