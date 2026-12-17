@@ -121,3 +121,19 @@ test("shared Pregame team identity safely normalizes known ESPN and PitchAPI ali
   assert.equal(same("KuPS Kuopio", "KuPS"), true);
   assert.notEqual(normalizeTeamIdentity("Riga FC"), normalizeTeamIdentity("Rigas Futbola Skola"));
 });
+
+test("Pregame displays each observed rate with its matching verified venue sample", () => {
+  const mainPage = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const previewPage = fs.readFileSync(path.join(__dirname, "..", "preview", "pregame", "index.html"), "utf8");
+  assert.ok(mainPage.includes("const observed=(rate,sample)=>rate==null?'Μη διαθέσιμο':pct(rate)+' ('+Number(sample||0)+' αγώνες)'"));
+  assert.ok(previewPage.includes("const observed=(rate,sample)=>rate==null?'Μη διαθέσιμο':fmt(rate)+' ('+Number(sample||0)+' αγώνες)'"));
+  assert.ok(mainPage.includes("observed(home.firstHalfOver05,home.firstHalfSample)"));
+  assert.ok(previewPage.includes("observed(hs.firstHalfOver05,hs.firstHalfSample)"));
+});
+
+test("Pregame preview never mixes server rates with a different local sample denominator", () => {
+  const previewPage = fs.readFileSync(path.join(__dirname, "..", "preview", "pregame", "index.html"), "utf8");
+  assert.ok(previewPage.includes("if(server&&Number(server.sample||0)>0)return server"));
+  assert.ok(previewPage.includes("if(local&&Number(local.sample||0)>0)return local"));
+  assert.ok(!previewPage.includes("merged.sample=Math.max(Number(server.sample||0),Number(local.sample||0))"));
+});
