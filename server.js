@@ -7031,7 +7031,11 @@ const server = http.createServer(async (req, res) => {
           state,
           date: event.date || "",
           home: { name: home.team && (home.team.displayName || home.team.name) || "Home", score: Number.isFinite(hs) ? hs : null },
-          away: { name: away.team && (away.team.displayName || away.team.name) || "Away", score: Number.isFinite(as) ? as : null }
+          away: { name: away.team && (away.team.displayName || away.team.name) || "Away", score: Number.isFinite(as) ? as : null },
+          halfTime: {
+            home: Number.isFinite(Number(home.linescores?.find(row => Number(row.period) === 1)?.value ?? home.linescores?.[0]?.value)) ? Number(home.linescores?.find(row => Number(row.period) === 1)?.value ?? home.linescores?.[0]?.value) : null,
+            away: Number.isFinite(Number(away.linescores?.find(row => Number(row.period) === 1)?.value ?? away.linescores?.[0]?.value)) ? Number(away.linescores?.find(row => Number(row.period) === 1)?.value ?? away.linescores?.[0]?.value) : null
+          }
         };
       }).filter(match => match.state === "post" && match.home.score !== null && match.away.score !== null && match.home.name !== "Home" && match.away.name !== "Away");
       const result = { league, season, seasonStart: start.toISOString().slice(0,10), seasonEnd: end.toISOString().slice(0,10), matches, fetchedAt: new Date().toISOString(), source: "ESPN public scoreboard", partial: successfulWindows.length < windows.length, successfulWindows: successfulWindows.length, totalWindows: windows.length };
