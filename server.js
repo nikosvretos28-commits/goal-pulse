@@ -2969,6 +2969,20 @@ function publicProposalEvidence(evidence) {
       eventId: String(item?.eventId || "").slice(0, 100),
       season: item?.season ?? null,
       source: String(item?.source || "").slice(0, 80)
+    })) : [],
+    historySnapshot: Array.isArray(evidence.historySnapshot) ? evidence.historySnapshot.slice(0, 120).map(item => ({
+      eventId: String(item?.eventId || "").slice(0, 100),
+      date: item?.date || null,
+      home: {
+        name: String(item?.home?.name || "").slice(0, 100),
+        score: Number.isInteger(Number(item?.home?.score)) && Number(item.home.score) >= 0 ? Number(item.home.score) : null
+      },
+      away: {
+        name: String(item?.away?.name || "").slice(0, 100),
+        score: Number.isInteger(Number(item?.away?.score)) && Number(item.away.score) >= 0 ? Number(item.away.score) : null
+      },
+      season: item?.season ?? null,
+      source: String(item?.source || "").slice(0, 80)
     })) : []
   };
 }
