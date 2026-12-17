@@ -7715,10 +7715,11 @@ body{color:#63f5d0}
   status.textContent='ΑΝΑΚΤΗΣΗ ΕΠΑΛΗΘΕΥΜΕΝΩΝ ΠΡΟΑΓΩΝΙΣΤΙΚΩΝ ΔΕΔΟΜΕΝΩΝ…';
   try{
    if(!window.GoalMatrixPregame||typeof window.GoalMatrixPregame.evaluateFixture!=='function')throw new Error('Δεν φορτώθηκε η κοινή μηχανή αξιολόγησης Pregame.');
+   const isDomesticPregameLeagueCode=value=>{const code=String(value||'').trim();return code.toLowerCase()==='usa.nwsl'||/^[a-z]{3}\.(?:w\.)?\d+$/i.test(code);};
    const normalizeFixtureTeam=value=>window.GoalMatrixPregame.normalizeTeamIdentity(value);
    const matches=[],seenFixtures=new Set();
    for(const match of (Array.isArray(allMatches)?allMatches:[])){
-    if(!match||match.state!=='pre'||!match.home?.name||!match.away?.name||!match.leagueCode)continue;
+    if(!match||match.state!=='pre'||!match.home?.name||!match.away?.name||!match.leagueCode||!isDomesticPregameLeagueCode(match.leagueCode))continue;
     const kickoff=Number(match.kickoffAt);
     if(!Number.isFinite(kickoff)||kickoff<=Date.now())continue;
     const identity=normalizeFixtureTeam(match.home.name)+'||'+normalizeFixtureTeam(match.away.name)+'||'+new Date(kickoff).toISOString();
