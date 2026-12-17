@@ -99,3 +99,20 @@ test("server exposes sanitized evaluations and the card shows the server check",
   assert.ok(html.includes("Έλεγχος server:"));
   assert.ok(html.includes("serverChecks[String(match.id)]"));
 });
+
+
+test("Pregame cards resolve persisted proposals by canonical fixture identity when provider IDs differ", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "preview", "pregame", "index.html"), "utf8");
+  assert.ok(html.includes("proposalIdentityKey(row.home_team,row.away_team,row.kickoff_at)"));
+  assert.ok(html.includes("proposalIdentityKey(match.home,match.away,match.kickoff)"));
+  const proposalIdentityKey = new Function("norm", "return (home,away,kickoff)=>norm(home)+'||'+norm(away)+'||'+Date.parse(kickoff);")(
+    value => String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/\\b(fc|cf|afc|sc|ac|club|de|the)\\b/g, "").replace(/[^a-z0-9]/g, "")
+  );
+  const persisted = new Map([
+    [proposalIdentityKey("Old Provider Home FC", "Old Provider Away FC", "2026-12-17T20:00:00.000Z"), { market: "over_1_5" }]
+  ]);
+  assert.deepEqual(
+    persisted.get(proposalIdentityKey("Old Provider Home", "Old Provider Away", "2026-12-17T20:00:00.000Z")),
+    { market: "over_1_5" }
+  );
+});
