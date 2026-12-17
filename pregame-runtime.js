@@ -177,7 +177,7 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
         }));
         historyMatches = [...historyMatches, ...uniquePrevious];
         seasonUsage.previous += uniquePrevious.length;
-        previousSeasonFetchedAt = previous.fetchedAt || previousSeasonFetchedAt;
+        previousSeasonFetchedAt = [previousSeasonFetchedAt, previous.fetchedAt].filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0] || null;
         previousSeasonSource = previous.source || previousSeasonSource;
         homeSample = venueStats(historyMatches, fixture.homeTeam, "home", fixture.homeTeamId).sample;
         awaySample = venueStats(historyMatches, fixture.awayTeam, "away", fixture.awayTeamId).sample;
