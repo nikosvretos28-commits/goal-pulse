@@ -2915,6 +2915,15 @@ function isAllowedRequestOrigin(req) {
     return false;
   }
 }
+// Read-only display of how many verified results came from each season (stored in proposal evidence).
+function publicSeasonUsage(evidence) {
+  const usage = evidence && evidence.seasonUsage;
+  if (!usage) return null;
+  const current = Number(usage.current), previous = Number(usage.previous);
+  if (!Number.isInteger(current) || !Number.isInteger(previous) || current < 0 || previous < 0) return null;
+  return { current, previous };
+}
+
 let pregamePublicScanAt = 0;
 let pregamePublicScanPromise = null;
 const PREGAME_PUBLIC_SCAN_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2995,7 +3004,8 @@ const server = http.createServer(async (req, res) => {
         final_home_score: row.final_home_score ?? null,
         final_away_score: row.final_away_score ?? null,
         result_source: row.result_source || null, settled_at: row.settled_at || null,
-        created_at: row.created_at
+        created_at: row.created_at,
+        season_usage: publicSeasonUsage(row.evidence)
       }));
       res.setHeader("Cache-Control", "no-store, max-age=0");
       return send(res, 200, { ok: true, count: proposals.length, proposals, scan: scanResult ? scanResult.summary : null, scanError });
