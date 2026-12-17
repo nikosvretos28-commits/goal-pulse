@@ -110,13 +110,14 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
     }
 
     const previousHistoryPromises = new Map();
-    const getPreviousHistory = (leagueCode, kickoffAt) => {
-      if (!previousHistoryPromises.has(leagueCode)) {
-        previousHistoryPromises.set(leagueCode,
-          fetchHistory(leagueCode, compactDate(kickoffAt), { seasonOffset: -1 })
+    const getPreviousHistory = (leagueCode, kickoffAt, seasonOffset) => {
+      const key = leagueCode + ":" + seasonOffset;
+      if (!previousHistoryPromises.has(key)) {
+        previousHistoryPromises.set(key,
+          fetchHistory(leagueCode, compactDate(kickoffAt), { seasonOffset })
             .catch(error => ({ error: String(error.message || error) })));
       }
-      return previousHistoryPromises.get(leagueCode);
+      return previousHistoryPromises.get(key);
     };
     const isFreshCompleteSnapshot = (snapshot, nowMs) => {
       const fetchedAt = Date.parse(snapshot?.fetchedAt || "");
@@ -138,8 +139,6 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
       }
       const nowMs = clock().getTime();
       const currentMatches = filterHistoryAsOf(current.matches, fixture.kickoffAt);
-      const currentHomeSample = venueStats(currentMatches, fixture.homeTeam, "home", fixture.homeTeamId).sample;
-      const currentAwaySample = venueStats(currentMatches, fixture.awayTeam, "away", fixture.awayTeamId).sample;
       let historyMatches = currentMatches.map(match => ({
         ...match, historySeason: Number.isInteger(Number(current.season)) ? Number(current.season) : "current", historySource: current.source || null
       }));
@@ -152,38 +151,46 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
       let seasonUsage = { current: currentMatches.length, previous: 0 };
       let previousSeasonFetchedAt = null;
       let previousSeasonSource = null;
+      let combinedSnapshotsTrusted = isFreshCompleteSnapshot(current, nowMs);
+      let homeSample = venueStats(historyMatches, fixture.homeTeam, "home", fixture.homeTeamId).sample;
+      let awaySample = venueStats(historyMatches, fixture.awayTeam, "away", fixture.awayTeamId).sample;
 
-      if (currentHomeSample < MIN_SAMPLE || currentAwaySample < MIN_SAMPLE) {
-        const previous = await getPreviousHistory(fixture.leagueCode, fixture.kickoffAt);
-        // Both snapshots must be independently complete, trusted and fresh.
-        // If the previous-season snapshot cannot be verified, fail closed.
-        if (!isFreshCompleteSnapshot(current, nowMs) ||
-            !isFreshCompleteSnapshot(previous, nowMs)) {
-          historyMeta = { ...historyMeta, stale: true };
-        } else {
-          const previousMatches = filterHistoryAsOf(previous.matches, fixture.kickoffAt);
-          const seenEventIds = new Set(currentMatches.map(match => String(match.id)));
-          const uniquePrevious = previousMatches.filter(match => {
-            const eventId = String(match.id || "").trim();
-            if (!eventId || seenEventIds.has(eventId)) return false;
-            seenEventIds.add(eventId);
-            return true;
-          }).map(match => ({
-            ...match, historySeason: Number.isInteger(Number(previous.season)) ? Number(previous.season) : "previous", historySource: previous.source
-          }));
-          historyMatches = [...historyMatches, ...uniquePrevious];
-          seasonUsage = { current: currentMatches.length, previous: uniquePrevious.length };
-          previousSeasonFetchedAt = previous.fetchedAt || null;
-          previousSeasonSource = previous.source || null;
-          const currentFetchedAt = Date.parse(current.fetchedAt);
-          const previousFetchedAt = Date.parse(previous.fetchedAt);
-          historyMeta = {
-            source: current.source,
-            fetchedAt: new Date(Math.min(currentFetchedAt, previousFetchedAt)).toISOString(),
-            partial: false,
-            stale: false
-          };
+      // Build the minimum venue sample from successive verified seasons. Stop as soon
+      // as both sides reach six; never weaken the sample or market thresholds.
+      for (let seasonOffset = -1; (homeSample < MIN_SAMPLE || awaySample < MIN_SAMPLE) && seasonOffset >= -5; seasonOffset--) {
+        const previous = await getPreviousHistory(fixture.leagueCode, fixture.kickoffAt, seasonOffset);
+        if (!isFreshCompleteSnapshot(previous, nowMs)) {
+          combinedSnapshotsTrusted = false;
+          break;
         }
+        const previousMatches = filterHistoryAsOf(previous.matches, fixture.kickoffAt);
+        const seenEventIds = new Set(historyMatches.map(match => String(match.id)));
+        const uniquePrevious = previousMatches.filter(match => {
+          const eventId = String(match.id || "").trim();
+          if (!eventId || seenEventIds.has(eventId)) return false;
+          seenEventIds.add(eventId);
+          return true;
+        }).map(match => ({
+          ...match,
+          historySeason: Number.isInteger(Number(previous.season)) ? Number(previous.season) : (seasonOffset === -1 ? "previous" : seasonOffset),
+          historySource: previous.source || null
+        }));
+        historyMatches = [...historyMatches, ...uniquePrevious];
+        seasonUsage.previous += uniquePrevious.length;
+        previousSeasonFetchedAt = [previousSeasonFetchedAt, previous.fetchedAt].filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0] || null;
+        previousSeasonSource = previous.source || previousSeasonSource;
+        homeSample = venueStats(historyMatches, fixture.homeTeam, "home", fixture.homeTeamId).sample;
+        awaySample = venueStats(historyMatches, fixture.awayTeam, "away", fixture.awayTeamId).sample;
+      }
+
+      if (seasonUsage.previous > 0) {
+        const fetchedDates = [current.fetchedAt, previousSeasonFetchedAt].map(Date.parse).filter(Number.isFinite);
+        historyMeta = {
+          source: current.source,
+          fetchedAt: fetchedDates.length ? new Date(Math.min(...fetchedDates)).toISOString() : current.fetchedAt || null,
+          partial: !combinedSnapshotsTrusted,
+          stale: !combinedSnapshotsTrusted
+        };
       }
 
       const decision = evaluateFixture({
