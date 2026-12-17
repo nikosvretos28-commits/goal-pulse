@@ -59,9 +59,9 @@ test("Pregame scan excludes cup, continental and unclassified provider competiti
   const saved = [];
   const feeds = [
     { code: "eng.1", events: [scoreboardEvent({ id: "domestic", date: kickoff, state: "pre", home: "Home FC", away: "Away FC" })] },
-    { code: "esp.copa_del_rey", events: [scoreboardEvent({ id: "cup", date: kickoff, state: "pre", home: "Home FC", away: "Away FC" })] },
-    { code: "uefa.europa.conf", events: [scoreboardEvent({ id: "europe", date: kickoff, state: "pre", home: "Home FC", away: "Away FC" })] },
-    { code: "pitch.l-12345", source: "PitchAPI", events: [scoreboardEvent({ id: "dynamic", date: kickoff, state: "pre", home: "Home FC", away: "Away FC", source: "PitchAPI" })] }
+    { code: "esp.copa_del_rey", events: [scoreboardEvent({ id: "cup", date: kickoff, state: "pre", home: "Cup Home FC", away: "Cup Away FC" })] },
+    { code: "uefa.europa.conf", events: [scoreboardEvent({ id: "europe", date: kickoff, state: "pre", home: "Europe Home FC", away: "Europe Away FC" })] },
+    { code: "pitch.l-12345", source: "PitchAPI", events: [scoreboardEvent({ id: "dynamic", date: kickoff, state: "pre", home: "Dynamic Home FC", away: "Dynamic Away FC", source: "PitchAPI" })] }
   ];
   const runtime = createPregameRuntime({
     store: {
