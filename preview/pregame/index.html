@@ -133,7 +133,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
   const hs=decision.homeStats||{},as=decision.awayStats||{};
   const venueSampleReady=Number(hs.sample||0)>=6&&Number(as.sample||0)>=6;
   const candidate=decision.primary||null;
-  const labels={full_time_over_1_5:'Over 1.5 · τελικό',full_time_over_2_5:'Over 2.5 · τελικό',both_teams_to_score:'Goal-Goal'};
+  const labels={full_time_over_1_5:'Over 1.5 · τελικό',full_time_over_2_5:'Over 2.5 · τελικό',first_half_over_0_5:'Over 0.5 · 1ο ημίχρονο',both_teams_to_score:'Goal-Goal'};
   const evidence=(candidate?.evidence||[]).map(item=>item.label+': '+fmt(item.rate)).join(' · ');
   const venueDiag=d=>{
    if(!d)return '';
