@@ -127,7 +127,7 @@ function createCloudAlertScanner({
           if (typeof settlement.pendingFixtureDates === "function" &&
               startedAt - lastHistoricalDateFetchAt >= 15 * 60 * 1000) {
             try {
-              const pendingDates = await settlement.pendingFixtureDates(1, historicalDateCursor || null);
+              const pendingDates = await settlement.pendingFixtureDates(1, historicalDateCursor || null, date);
               const historicalDate = (Array.isArray(pendingDates) ? pendingDates : [])
                 .map(value => String(value || "").trim())
                 .find(value => /^[0-9]{8}$/.test(value) && value < date);

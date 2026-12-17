@@ -232,11 +232,12 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
     }
   }
 
-  async function pendingFixtureDates(limit = 30, beforeDate = null) {
+  async function pendingFixtureDates(limit = 30, beforeDate = null, beforeToday = null) {
     const pool = getPool();
     if (!pool || !(await ensureSchema())) return [];
     const safeLimit = Math.max(1, Math.min(90, Math.trunc(Number(limit) || 30)));
     const cursor = /^\d{8}$/.test(String(beforeDate || "")) ? String(beforeDate) : null;
+    const upperBound = /^\d{8}$/.test(String(beforeToday || "")) ? String(beforeToday) : null;
     const result = await pool.query(`
       SELECT DISTINCT to_char((s.created_at + day_offsets.day_offset * INTERVAL '1 day') AT TIME ZONE 'UTC', 'YYYYMMDD') AS date
       FROM cloud_alert_v02_signals s
@@ -244,6 +245,7 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
       WHERE s.rule_version='cloud-alert-v0.2' AND s.status IN ('shadow_qualified','qualified','recorded_no_push','awaiting_push_delivery','push_accepted')
         AND s.created_at < date_trunc('day', NOW())
         AND ($2::text IS NULL OR to_char((s.created_at + day_offsets.day_offset * INTERVAL '1 day') AT TIME ZONE 'UTC', 'YYYYMMDD') < $2)
+        AND ($3::text IS NULL OR to_char((s.created_at + day_offsets.day_offset * INTERVAL '1 day') AT TIME ZONE 'UTC', 'YYYYMMDD') < $3)
         AND (
           (s.period='1H' AND (
             NOT EXISTS (SELECT 1 FROM cloud_alert_v02_settlement_events h
@@ -257,7 +259,7 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
           ))
         )
       ORDER BY date DESC LIMIT $1
-    `, [safeLimit, cursor]);
+    `, [safeLimit, cursor, upperBound]);
     return (result.rows || []).map(row => String(row.date || "")).filter(value => /^\d{8}$/.test(value));
   }
 
