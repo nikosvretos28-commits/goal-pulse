@@ -150,7 +150,7 @@ test("embedded Pregame uses server evidence only when fixture identity matches e
   assert.ok(mainPage.includes("const exactFixture=(item)=>item&&"));
   assert.ok(mainPage.includes("Date.parse(item.kickoff_at||item.kickoffAt)===Number(match.kickoffAt)"));
   assert.ok(mainPage.includes("String(item.league_code||item.leagueCode||\"\")===String(match.leagueCode||\"\")"));
-  assert.ok(mainPage.includes("const home=exactServerCheck?.home_stats||decision.homeStats||{}"));
-  assert.ok(mainPage.includes("const away=exactServerCheck?.away_stats||decision.awayStats||{}"));
+  assert.ok(mainPage.includes("exactServerCheck?.home_stats||decision.homeStats||{}"));
+  assert.ok(mainPage.includes("exactServerCheck?.away_stats||decision.awayStats||{}"));
   assert.ok(mainPage.includes("const persistedProposal=exactFixture(persistedById)?persistedById:null"));
 });
