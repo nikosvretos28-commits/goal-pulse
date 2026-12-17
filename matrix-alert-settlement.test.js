@@ -59,12 +59,17 @@ test("does not invent a missing signal-time score", () => {
   assert.equal(result.reason, "signal_time_score_missing");
 });
 
-function settlementPool(signal) {
+function settlementPool(signal, previousEvents = {}) {
   const inserted = [];
   const pool = {
     async query(sql) {
       if (sql.includes("FROM matrix_alert_signals s") || sql.includes("SELECT signal_id,match_id,period,payload FROM matrix_alert_signals")) {
         return { rows: [signal] };
+      }
+      if (sql.includes("SELECT state,score_home,score_away FROM matrix_alert_settlement_events")) {
+        const period = sql.includes("target_period='HT'") ? "HT" : "FT";
+        const previous = previousEvents[period];
+        return { rows: previous ? [{ state: previous.state, score_home: previous.score_home, score_away: previous.score_away }] : [] };
       }
       if (sql.includes("SELECT state FROM matrix_alert_settlement_events")) return { rows: [] };
       return { rows: [], rowCount: 0 };
@@ -75,7 +80,10 @@ function settlementPool(signal) {
           if (sql.includes("SELECT period,payload FROM matrix_alert_signals")) {
             return { rows: [{ period: signal.period, payload: signal.payload }] };
           }
-          if (sql.includes("SELECT event_id,state FROM matrix_alert_settlement_events")) return { rows: [] };
+          if (sql.includes("SELECT event_id,state,provider,fixture_id,source,score_home,score_away,reason")) {
+            const previous = previousEvents[params[1]];
+            return { rows: previous ? [previous] : [] };
+          }
           if (sql.includes("INSERT INTO matrix_alert_settlement_events")) {
             inserted.push({ signalId: params[1], targetPeriod: params[2], state: params[3],
               scoreHome: params[8], scoreAway: params[9], reason: params[14] });
@@ -201,4 +209,28 @@ test("conflicting same-state score correction cannot be silently treated as a du
   const corrected = await service.appendEvent({ ...base, state: "settled_verified", scoreHome: 1, scoreAway: 0 });
   assert.equal(corrected.ok, true);
   assert.equal(corrected.previousEventId, disputed.eventId);
+});
+
+test("recovers first-half settlement from full-time scoreboard linescores after an unverifiable result", async () => {
+  const signal = { signal_id: "sig-linescore", match_id: "fixture-linescore", period: "1H",
+    payload: { period: "1H", scoreHome: 0, scoreAway: 0 } };
+  const previousEvents = { HT: {
+    event_id: "old-unverifiable-ht", state: "unverifiable", provider: "ESPN",
+    fixture_id: "fixture-linescore", source: "GoalMatrix /api/scoreboard exact fixture ID",
+    score_home: null, score_away: null, reason: "missed_half_time_capture_no_verified_ht_score_available"
+  }};
+  const { pool, inserted } = settlementPool(signal, previousEvents);
+  const { createMatrixAlertSettlement } = require("./matrix-alert-settlement");
+  const service = createMatrixAlertSettlement({ getPool: () => pool });
+  const result = await service.reconcileScoreboard({ feeds: [{ code: "esp.1", events: [{
+    id: "fixture-linescore", _goalMatrixSource: "ESPN",
+    status: { type: { state: "post", completed: true, name: "Full Time" }, displayClock: "FT" },
+    competitions: [{ competitors: [
+      { homeAway: "home", score: "2", linescores: [{ value: 1 }, { value: 1 }] },
+      { homeAway: "away", score: "1", linescores: [{ value: 0 }, { value: 1 }] }
+    ] }]
+  }] }] }, () => Date.parse("2026-11-20T08:00:00Z"));
+  assert.equal(result.verified, 2);
+  assert.deepEqual(inserted.map(row => [row.targetPeriod, row.state, row.scoreHome, row.scoreAway]),
+    [["HT", "settled_verified", 1, 0], ["FT", "settled_verified", 2, 1]]);
 });

@@ -251,3 +251,36 @@ test("PitchAPI live-metrics carries normalized half status into Cloud Alert peri
   assert.match(mapping, /statusText: event\.status\?\.type\?\.name/);
   assert.equal(matchPeriod({ status: "in", statusText: "Second Half" }, 68), "2H");
 });
+
+test("Cloud scanner loads a pending historical scoreboard for settlement", async () => {
+  const clock = Date.parse("2026-11-20T07:30:00Z");
+  let reconciled = null;
+  const requested = [];
+  const scanner = createCloudAlertScanner({
+    baseUrl: "http://127.0.0.1:3000",
+    runtime: { async recordSnapshot() { return { valid: true, value: 1 }; }, async recordShadowCandidate() { return { saved: true }; } },
+    settlement: {
+      async pendingFixtureDates() { return ["20261119"]; },
+      async reconcileScoreboard(body) { reconciled = body; return { ok: true, processed: 1 }; }
+    },
+    fetchImpl: async url => {
+      requested.push(String(url));
+      if (String(url).includes("/api/live-metrics")) {
+        return { ok: true, async json() { return { updatedAt: new Date(clock).toISOString(), matches: [] }; } };
+      }
+      if (String(url).endsWith("date=20261120")) {
+        return { ok: true, async json() { return { feeds: [{ code: "today", events: [{ id: "today-fixture" }] }] }; } };
+      }
+      if (String(url).endsWith("date=20261119")) {
+        return { ok: true, async json() { return { feeds: [{ code: "yesterday", events: [{ id: "old-fixture" }] }] }; } };
+      }
+      throw new Error("unexpected URL: " + url);
+    },
+    now: () => clock,
+    logger: { info() {}, warn() {} }
+  });
+  await scanner.runOnce();
+  assert.ok(requested.some(url => url.endsWith("date=20261119")));
+  assert.deepEqual(reconciled.feeds.flatMap(feed => feed.events.map(event => event.id)),
+    ["today-fixture", "old-fixture"]);
+});

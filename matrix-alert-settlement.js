@@ -197,7 +197,7 @@ function createMatrixAlertSettlement({ getPool, ensureSignalSchema = async () =>
       const allowedTransitions = {
         pending: new Set(["settled_verified", "unverifiable", "disputed"]),
         settled_verified: new Set(["disputed"]),
-        unverifiable: new Set(["disputed"]),
+        unverifiable: new Set(["settled_verified", "disputed"]),
         disputed: new Set(["settled_verified", "unverifiable"])
       };
       if (previous && !allowedTransitions[previous.state]?.has(value.state)) {
@@ -240,6 +240,33 @@ function createMatrixAlertSettlement({ getPool, ensureSignalSchema = async () =>
     }
   }
 
+  async function pendingFixtureDates(limit = 30) {
+    const pool = getPool();
+    if (!pool || !(await ensureSchema())) return [];
+    const safeLimit = Math.max(1, Math.min(90, Math.trunc(Number(limit) || 30)));
+    const result = await pool.query(`
+      SELECT DISTINCT to_char((s.created_at + day_offsets.day_offset * INTERVAL '1 day') AT TIME ZONE 'UTC', 'YYYYMMDD') AS date
+      FROM matrix_alert_signals s
+      CROSS JOIN (VALUES (-1), (0), (1)) AS day_offsets(day_offset)
+      WHERE s.status IN ('shadow_qualified','qualified','recorded_no_push','awaiting_push_delivery','push_accepted')
+        AND s.created_at < date_trunc('day', NOW())
+        AND (
+          (s.period='1H' AND (
+            NOT EXISTS (SELECT 1 FROM matrix_alert_settlement_events h
+              WHERE h.signal_id=s.signal_id AND h.target_period='HT' AND h.state IN ('settled_verified','disputed'))
+            OR NOT EXISTS (SELECT 1 FROM matrix_alert_settlement_events f
+              WHERE f.signal_id=s.signal_id AND f.target_period='FT' AND f.state IN ('settled_verified','disputed'))
+          ))
+          OR (s.period='2H' AND NOT EXISTS (
+            SELECT 1 FROM matrix_alert_settlement_events f
+            WHERE f.signal_id=s.signal_id AND f.target_period='FT' AND f.state IN ('settled_verified','disputed')
+          ))
+        )
+      ORDER BY date DESC LIMIT $1
+    `, [safeLimit]);
+    return (result.rows || []).map(row => String(row.date || "")).filter(value => /^[0-9]{8}$/.test(value));
+  }
+
   async function reconcileScoreboard(scoreboardBody, now = () => Date.now()) {
     const pool = getPool();
     if (!pool || !(await ensureSchema())) return { ok: false, reason: "persistent_database_unavailable", processed: 0 };
@@ -269,9 +296,12 @@ function createMatrixAlertSettlement({ getPool, ensureSignalSchema = async () =>
           ? null : Number(value);
         const scoreHome = parseScore(home?.score);
         const scoreAway = parseScore(away?.score);
+        const halfTimeScoreHome = parseScore(home?.linescores?.[0]?.value ?? home?.linescores?.[0]?.displayValue);
+        const halfTimeScoreAway = parseScore(away?.linescores?.[0]?.value ?? away?.linescores?.[0]?.displayValue);
         fixtures.set(fixtureId, {
           fixtureId, provider: String(event._goalMatrixSource || feed.code || "").trim(),
-          statusText, finished, halfTime, secondHalf, scoreHome, scoreAway
+          statusText, finished, halfTime, secondHalf, scoreHome, scoreAway,
+          halfTimeScoreHome, halfTimeScoreAway
         });
       }
     }
@@ -286,12 +316,12 @@ function createMatrixAlertSettlement({ getPool, ensureSignalSchema = async () =>
                NOT EXISTS (
                  SELECT 1 FROM matrix_alert_settlement_events h
                  WHERE h.signal_id=s.signal_id AND h.target_period='HT'
-                   AND h.state IN ('settled_verified','unverifiable','disputed')
+                   AND h.state IN ('settled_verified','disputed')
                )
                OR NOT EXISTS (
                  SELECT 1 FROM matrix_alert_settlement_events f
                  WHERE f.signal_id=s.signal_id AND f.target_period='FT'
-                   AND f.state IN ('settled_verified','unverifiable','disputed')
+                   AND f.state IN ('settled_verified','disputed')
                )
              )
            )
@@ -299,7 +329,7 @@ function createMatrixAlertSettlement({ getPool, ensureSignalSchema = async () =>
              s.period='2H' AND NOT EXISTS (
                SELECT 1 FROM matrix_alert_settlement_events f
                WHERE f.signal_id=s.signal_id AND f.target_period='FT'
-                 AND f.state IN ('settled_verified','unverifiable','disputed')
+                 AND f.state IN ('settled_verified','disputed')
              )
            )
          )
@@ -323,18 +353,22 @@ function createMatrixAlertSettlement({ getPool, ensureSignalSchema = async () =>
            WHERE signal_id=$1 AND target_period='HT'
            ORDER BY event_seq DESC LIMIT 1`, [signal.signal_id]
         );
-        if (!previous.rows.length || previous.rows[0].state === "pending") {
-          if (fixture.halfTime && scoreValid && signalScoreValid) {
+        if (!previous.rows.length || ["pending", "unverifiable"].includes(previous.rows[0].state)) {
+          const htHome = fixture.halfTime ? fixture.scoreHome : fixture.halfTimeScoreHome;
+          const htAway = fixture.halfTime ? fixture.scoreAway : fixture.halfTimeScoreAway;
+          const htScoreValid = Number.isInteger(htHome) && Number.isInteger(htAway);
+          if (htScoreValid && signalScoreValid) {
             const result = await appendEvent({ ...common, targetPeriod: "HT", state: "settled_verified",
-              scoreHome: fixture.scoreHome, scoreAway: fixture.scoreAway });
+              scoreHome: htHome, scoreAway: htAway });
             if (result.ok && !result.duplicate) verified++;
-          } else {
+            processed++;
+          } else if (!previous.rows.length || previous.rows[0].state === "pending") {
             const reason = !signalScoreValid ? "signal_time_score_missing_cannot_grade_over_line" :
               "missed_half_time_capture_no_verified_ht_score_available";
             const result = await appendEvent({ ...common, targetPeriod: "HT", state: "unverifiable", reason });
             if (result.ok && !result.duplicate) unverifiable++;
+            processed++;
           }
-          processed++;
         } else if (previous.rows[0].state === "settled_verified" && fixture.halfTime && scoreValid &&
             (Number(previous.rows[0].score_home) !== fixture.scoreHome ||
              Number(previous.rows[0].score_away) !== fixture.scoreAway)) {
@@ -349,18 +383,19 @@ function createMatrixAlertSettlement({ getPool, ensureSignalSchema = async () =>
            WHERE signal_id=$1 AND target_period='FT'
            ORDER BY event_seq DESC LIMIT 1`, [signal.signal_id]
         );
-        if (!previous.rows.length || previous.rows[0].state === "pending") {
+        if (!previous.rows.length || ["pending", "unverifiable"].includes(previous.rows[0].state)) {
           if (scoreValid && signalScoreValid) {
             const result = await appendEvent({ ...common, targetPeriod: "FT", state: "settled_verified",
               scoreHome: fixture.scoreHome, scoreAway: fixture.scoreAway });
             if (result.ok && !result.duplicate) verified++;
-          } else {
+            processed++;
+          } else if (!previous.rows.length || previous.rows[0].state === "pending") {
             const reason = !signalScoreValid ? "signal_time_score_missing_cannot_grade_over_line" :
               "finished_fixture_missing_verified_final_score";
             const result = await appendEvent({ ...common, targetPeriod: "FT", state: "unverifiable", reason });
             if (result.ok && !result.duplicate) unverifiable++;
+            processed++;
           }
-          processed++;
         } else if (previous.rows[0].state === "settled_verified" && scoreValid &&
             (Number(previous.rows[0].score_home) !== fixture.scoreHome ||
              Number(previous.rows[0].score_away) !== fixture.scoreAway)) {
@@ -449,6 +484,7 @@ function createMatrixAlertSettlement({ getPool, ensureSignalSchema = async () =>
            p.event_id IS NULL OR p.signal_id<>e.signal_id OR p.target_period<>e.target_period OR
            p.event_seq>=e.event_seq OR NOT (
              (p.state='pending' AND e.state IN ('settled_verified','unverifiable','disputed')) OR
+             (p.state='unverifiable' AND e.state='settled_verified') OR
              (p.state IN ('settled_verified','unverifiable') AND e.state='disputed') OR
              (p.state='disputed' AND e.state IN ('settled_verified','unverifiable'))
            )
@@ -480,7 +516,7 @@ function createMatrixAlertSettlement({ getPool, ensureSignalSchema = async () =>
     return { persistent: true, csv: rows.join("\r\n") + "\r\n" };
   }
 
-  return { ensureSchema, appendEvent, reconcileScoreboard, list, listCurrent, integrity, exportCsv };
+  return { ensureSchema, appendEvent, pendingFixtureDates, reconcileScoreboard, list, listCurrent, integrity, exportCsv };
 }
 
 module.exports = { TARGET_PERIODS, STATES, validateSettlementInput, gradeSignalSettlement, createMatrixAlertSettlement };

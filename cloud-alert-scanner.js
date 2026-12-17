@@ -80,6 +80,8 @@ function createCloudAlertScanner({
   let interval = null;
   let startupTimeout = null;
   let inFlight = null;
+  let historicalDateCursor = 0;
+  let lastHistoricalDateFetchAt = 0;
 
   function confirmSnapshot(matchId, period, homeSot, awaySot, at) {
     const key = String(matchId) + "|" + period;
@@ -113,14 +115,43 @@ function createCloudAlertScanner({
       let settlementSummary = null;
       if (settlement && typeof settlement.reconcileScoreboard === "function") {
         try {
+          const scoreboards = [];
           const scoreboardResponse = await fetchImpl(baseUrl.replace(/\/$/, "") + "/api/scoreboard?date=" + date, {
             headers: { Accept: "application/json" },
             signal: AbortSignal.timeout(25_000)
           });
-          if (scoreboardResponse.ok) {
-            settlementSummary = await settlement.reconcileScoreboard(await scoreboardResponse.json(), now);
-          } else {
-            logger.warn?.("[Cloud Alert settlement] scoreboard unavailable:", scoreboardResponse.status);
+          if (scoreboardResponse.ok) scoreboards.push(await scoreboardResponse.json());
+          else logger.warn?.("[Cloud Alert settlement] scoreboard unavailable:", scoreboardResponse.status);
+
+          if (typeof settlement.pendingFixtureDates === "function" &&
+              startedAt - lastHistoricalDateFetchAt >= 15 * 60 * 1000) {
+            const pendingDates = await settlement.pendingFixtureDates(30);
+            const historicalDates = (Array.isArray(pendingDates) ? pendingDates : [])
+              .map(value => String(value || "").trim())
+              .filter(value => /^[0-9]{8}$/.test(value) && value < date);
+            if (historicalDates.length) {
+              const historicalDate = historicalDates[historicalDateCursor % historicalDates.length];
+              historicalDateCursor++;
+              lastHistoricalDateFetchAt = startedAt;
+              try {
+                const historicalResponse = await fetchImpl(baseUrl.replace(/\/$/, "") + "/api/scoreboard?date=" + historicalDate, {
+                  headers: { Accept: "application/json" },
+                  signal: AbortSignal.timeout(25_000)
+                });
+                if (historicalResponse.ok) {
+                  scoreboards.push(await historicalResponse.json());
+                  logger.info?.("[Cloud Alert settlement] historical scoreboard loaded:", historicalDate);
+                } else {
+                  logger.warn?.("[Cloud Alert settlement] historical scoreboard unavailable:", historicalDate, historicalResponse.status);
+                }
+              } catch (error) {
+                logger.warn?.("[Cloud Alert settlement] historical scoreboard deferred:", historicalDate, String(error.message || error).slice(0, 180));
+              }
+            }
+          }
+          if (scoreboards.length) {
+            const combined = { feeds: scoreboards.flatMap(item => Array.isArray(item?.feeds) ? item.feeds : []) };
+            settlementSummary = await settlement.reconcileScoreboard(combined, now);
           }
         } catch (error) {
           logger.warn?.("[Cloud Alert settlement] reconciliation deferred:", String(error.message || error).slice(0, 180));
