@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createPregameStore, evaluateMarket, makeProposalKey } = require("../pregame-store");
+const { createPregameStore, evaluateMarket, makeProposalKey, canonicalFixtureIdentity } = require("../pregame-store");
 
 function fakePool() {
   const calls = [];
@@ -148,4 +148,18 @@ test("proposal and settlement history queries bind the limit parameter", async (
   assert.match(historyQuery.sql, /p\.market = \$2/);
   assert.match(historyQuery.sql, /LIMIT \$3/);
   assert.deepEqual(historyQuery.values, ["eng.1", "over_1_5", 30]);
+});
+
+
+test("canonical fixture identity merges verified provider name aliases without merging different clubs", () => {
+  const kickoffAt = "2026-12-17T15:00:00.000Z";
+  const identity = (homeTeam, awayTeam) => canonicalFixtureIdentity({ fixtureId: "provider-id", homeTeam, awayTeam, kickoffAt });
+  assert.equal(identity("Ajax Amsterdam", "Getafe"), identity("Ajax", "Getafe"));
+  assert.equal(identity("AS Monaco", "Lincoln Red Imps"), identity("Monaco", "Lincoln Red Imps FC"));
+  assert.equal(identity("KAA Gent", "SK Brann"), identity("Gent", "Brann"));
+  assert.equal(identity("FK Kauno Žalgiris", "Freiburg"), identity("Kauno Zalgiris", "SC Freiburg"));
+  assert.equal(identity("FK Crvena Zvezda", "Trabzonspor"), identity("Red Star Belgrade", "Trabzonspor"));
+  assert.equal(identity("FC Lugano", "Sint-Truidense"), identity("Lugano", "St.Truiden"));
+  assert.equal(identity("Nordsjælland", "KuPS Kuopio"), identity("FC Nordsjaelland", "KuPS"));
+  assert.notEqual(identity("Riga FC", "Borac Banja Luka"), identity("Rigas Futbola Skola", "Borac Banja Luka"));
 });
