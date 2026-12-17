@@ -3024,6 +3024,8 @@ const server = http.createServer(async (req, res) => {
         id: row.id, fixture_id: row.fixture_id, league_code: row.league_code,
         kickoff_at: row.kickoff_at, home_team: row.home_team, away_team: row.away_team,
         market: row.market, model_version: row.model_version, source: row.source,
+        verification_rate: row.evidence?.primary?.supportRate == null || !Number.isFinite(Number(row.evidence.primary.supportRate))
+          ? null : Number(row.evidence.primary.supportRate),
         outcome: row.outcome || "pending",
         final_home_score: row.final_home_score ?? null,
         final_away_score: row.final_away_score ?? null,
