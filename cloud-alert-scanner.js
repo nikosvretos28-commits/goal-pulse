@@ -80,7 +80,7 @@ function createCloudAlertScanner({
   let interval = null;
   let startupTimeout = null;
   let inFlight = null;
-  let historicalDateCursor = 0;
+  let historicalDateCursor = null;
   let lastHistoricalDateFetchAt = 0;
 
   function confirmSnapshot(matchId, period, homeSot, awaySot, at) {
@@ -125,28 +125,32 @@ function createCloudAlertScanner({
 
           if (typeof settlement.pendingFixtureDates === "function" &&
               startedAt - lastHistoricalDateFetchAt >= 15 * 60 * 1000) {
-            const pendingDates = await settlement.pendingFixtureDates(30);
-            const historicalDates = (Array.isArray(pendingDates) ? pendingDates : [])
-              .map(value => String(value || "").trim())
-              .filter(value => /^[0-9]{8}$/.test(value) && value < date);
-            if (historicalDates.length) {
-              const historicalDate = historicalDates[historicalDateCursor % historicalDates.length];
-              historicalDateCursor++;
-              lastHistoricalDateFetchAt = startedAt;
-              try {
-                const historicalResponse = await fetchImpl(baseUrl.replace(/\/$/, "") + "/api/scoreboard?date=" + historicalDate, {
+            try {
+              const pendingDates = await settlement.pendingFixtureDates(1, historicalDateCursor || null);
+              const historicalDate = (Array.isArray(pendingDates) ? pendingDates : [])
+                .map(value => String(value || "").trim())
+                .find(value => /^[0-9]{8}$/.test(value) && value < date);
+              if (!historicalDate && historicalDateCursor) {
+                // Rewind only after keyset pagination confirms the cycle is exhausted.
+                historicalDateCursor = null;
+              } else if (historicalDate) {
+                const historicalResponse = await fetchImpl(baseUrl.replace(/\\/$/, "") + "/api/scoreboard?date=" + historicalDate, {
                   headers: { Accept: "application/json" },
                   signal: AbortSignal.timeout(25_000)
                 });
                 if (historicalResponse.ok) {
                   scoreboards.push(await historicalResponse.json());
+                  historicalDateCursor = historicalDate;
+                  lastHistoricalDateFetchAt = startedAt;
                   logger.info?.("[Cloud Alert settlement] historical scoreboard loaded:", historicalDate);
                 } else {
                   logger.warn?.("[Cloud Alert settlement] historical scoreboard unavailable:", historicalDate, historicalResponse.status);
                 }
-              } catch (error) {
-                logger.warn?.("[Cloud Alert settlement] historical scoreboard deferred:", historicalDate, String(error.message || error).slice(0, 180));
+              } else {
+                lastHistoricalDateFetchAt = startedAt;
               }
+            } catch (error) {
+              logger.warn?.("[Cloud Alert settlement] historical scoreboard deferred:", String(error.message || error).slice(0, 180));
             }
           }
           if (scoreboards.length) {

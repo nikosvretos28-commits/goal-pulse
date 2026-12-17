@@ -38,3 +38,47 @@ test("Matrix scanner loads a pending historical scoreboard for settlement", asyn
   assert.deepEqual(reconciled.feeds.flatMap(feed => feed.events.map(event => event.id)),
     ["today-fixture", "old-fixture"]);
 });
+
+
+test("Matrix scanner paginates every pending historical date beyond 30 without skips", async () => {
+  let clock = Date.parse("2026-11-20T07:30:00Z");
+  const dates = Array.from({ length: 37 }, (_, index) => {
+    const d = new Date(Date.UTC(2026, 10, 19 - index));
+    return d.toISOString().slice(0, 10).replace(/-/g, "");
+  });
+  const visited = [];
+  let reconciliations = 0;
+  const scanner = createMatrixAlertScanner({
+    baseUrl: "http://127.0.0.1:3000",
+    runtime: { async recordSnapshot() { return { valid: true, value: 1 }; }, async recordShadowCandidate() { return { saved: true }; } },
+    settlement: {
+      async pendingFixtureDates(limit, beforeDate) {
+        const remaining = dates.filter(value => !beforeDate || value < beforeDate);
+        return remaining.slice(0, limit);
+      },
+      async reconcileScoreboard() { reconciliations++; return { ok: true, processed: 1 }; }
+    },
+    fetchImpl: async url => {
+      const value = String(url);
+      if (value.includes("/api/live-metrics")) {
+        return { ok: true, async json() { return { updatedAt: new Date(clock).toISOString(), matches: [] }; } };
+      }
+      const match = value.match(/\\/api\\/scoreboard\\?date=(\\d{8})$/);
+      if (match) {
+        visited.push(match[1]);
+        return { ok: true, async json() { return { feeds: [{ code: "history", events: [{ id: match[1] }] }] }; } };
+      }
+      throw new Error("unexpected URL: " + value);
+    },
+    now: () => clock,
+    logger: { info() {}, warn() {} }
+  });
+  for (let index = 0; index < dates.length; index++) {
+    await scanner.runOnce();
+    clock += 15 * 60 * 1000;
+  }
+  assert.equal(visited.length, 37);
+  assert.deepEqual(visited, dates);
+  assert.equal(new Set(visited).size, 37, "no historical date may be processed twice in one cycle");
+  assert.equal(reconciliations, 37);
+});
