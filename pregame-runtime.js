@@ -1,6 +1,6 @@
 "use strict";
 
-const { evaluateFixture, filterHistoryAsOf, venueStats, MIN_SAMPLE } = require("./preview/pregame/pregame-domain");
+const { evaluateFixture, filterHistoryAsOf, venueStats, normalizeTeam, MIN_SAMPLE } = require("./preview/pregame/pregame-domain");
 const { canonicalFixtureIdentity } = require("./pregame-store");
 
 const MODEL_VERSION = "pregame-v1";
@@ -227,6 +227,20 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
             season: match.historySeason,
             source: match.historySource
           })),
+          // Preserve the actual verified venue results used by this decision so
+          // yesterday's proposal remains auditable after the live feed changes.
+          historySnapshot: historyMatches.filter(match =>
+            normalizeTeam(match.home?.name) === normalizeTeam(fixture.homeTeam) ||
+            normalizeTeam(match.away?.name) === normalizeTeam(fixture.awayTeam)
+          ).map(match => ({
+            eventId: String(match.id),
+            date: match.date,
+            home: { name: String(match.home?.name || ""), score: match.home?.score == null || match.home.score === "" ? null : Number(match.home.score) },
+            away: { name: String(match.away?.name || ""), score: match.away?.score == null || match.away.score === "" ? null : Number(match.away.score) },
+            season: match.historySeason ?? null,
+            source: String(match.historySource || "")
+          })),
+          trends: decision.trends || null,
           fixtureSource: fixture.source,
           fixtureId: fixture.id
         }
