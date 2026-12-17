@@ -39,7 +39,9 @@ function eventParts(feed, event) {
     leagueCode: String(feed.code || event.leagueCode || ""),
     kickoffAt: event.date || "",
     homeTeam: home?.team?.displayName || home?.team?.name || "",
+    homeTeamId: String(home?.team?.id || ""),
     awayTeam: away?.team?.displayName || away?.team?.name || "",
+    awayTeamId: String(away?.team?.id || ""),
     state: String(status.state || "").toLowerCase(),
     source,
     finalScore: {
@@ -185,7 +187,7 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
       }
 
       const decision = evaluateFixture({
-        home: fixture.homeTeam, away: fixture.awayTeam, kickoffAt: fixture.kickoffAt,
+        home: fixture.homeTeam, away: fixture.awayTeam, homeTeamId: fixture.homeTeamId, awayTeamId: fixture.awayTeamId, kickoffAt: fixture.kickoffAt,
         history: historyMatches,
         historyMeta,
         now: nowMs
