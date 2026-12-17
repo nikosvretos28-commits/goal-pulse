@@ -1,26 +1,307 @@
 <!doctype html>
-<html lang="el"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GoalMatrix · Pregame Preview</title>
+<html lang="el"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#050e13"><title>GoalMatrix · Pregame</title>
 <style>
 :root{color-scheme:dark;--bg:#050e13;--panel:#0a1a20;--panel2:#0e252b;--line:#1d3c42;--muted:#9db2b8;--green:#35c98f;--cyan:#49b5c5;--red:#ff6b7a;--text:#edf5f5}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 55% -20%,#19435e 0,transparent 45%),var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,Arial,sans-serif}
-main{max-width:1080px;margin:0 auto;padding:42px 28px 76px}.top{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;border-bottom:1px solid #214257;padding-bottom:26px}
-.brand{font-size:13px;letter-spacing:.18em;color:var(--green);font-weight:900}.preview{font-size:11px;letter-spacing:.12em;border:1px solid #24664f;color:var(--green);border-radius:99px;padding:6px 11px}
-h1{font-size:clamp(28px,5vw,42px);letter-spacing:-.04em;margin:38px 0 10px}p{color:var(--muted);margin:0}
-.tabs{display:flex;gap:12px;margin:32px 0 28px;flex-wrap:wrap}.tab{border:1px solid var(--line);border-radius:12px;padding:13px 19px;color:#aab5bf;background:#102638}.tab.active{border-color:var(--green);color:#06251f;background:var(--green);box-shadow:0 0 22px #35c98f22}
-.panel{background:linear-gradient(150deg,#102638,#0b1c2b);border:1px solid var(--line);border-radius:20px;padding:30px;margin-top:22px;box-shadow:0 18px 50px #0005}
-.head{display:flex;justify-content:space-between;gap:15px;align-items:flex-start;flex-wrap:wrap}.eyebrow{font-size:11px;letter-spacing:.16em;color:var(--cyan);font-weight:850}h2{font-size:23px;margin:5px 0}.status{font-size:11px;border:1px solid #24664f;color:var(--green);padding:8px 12px;border-radius:99px}
-.actions{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:28px 0}.btn{background:linear-gradient(100deg,var(--green),#78e9b5);color:#06251f;border:0;border-radius:28px;padding:14px 22px;font-weight:800}.hint{font-size:12px;color:var(--muted)}
-.notice{border:1px solid #24516a;background:linear-gradient(110deg,#0d2838,#102b3b);border-radius:14px;padding:20px;color:#cfdee7;margin:26px 0}.notice strong{display:block;color:var(--cyan);margin-bottom:7px}
-.empty{border:1px dashed #34414d;border-radius:13px;padding:42px 24px;text-align:center}.empty b{display:block;font-size:17px;margin-bottom:7px}.markets{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:26px}.market{border:1px solid var(--line);background:#0b1d2c;border-radius:14px;padding:19px}.market b{display:block;color:var(--green)}.market small{color:var(--muted)}
-footer{margin-top:34px;color:#91a8b7;font-size:12px;text-align:center}
+main{max-width:1120px;margin:0 auto;padding:38px 26px 70px}.top{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;border-bottom:1px solid #214257;padding-bottom:24px}
+.brand{font-size:13px;letter-spacing:.18em;color:var(--green);font-weight:900}.preview{font-size:11px;letter-spacing:.1em;border:1px solid #24664f;color:var(--green);border-radius:99px;padding:7px 12px}
+h1{font-size:clamp(28px,5vw,42px);letter-spacing:-.04em;margin:34px 0 8px}p{color:var(--muted);margin:0}
+.tabs{display:flex;gap:12px;margin:28px 0;flex-wrap:wrap}.tab{border:1px solid var(--line);border-radius:12px;padding:12px 18px;color:#aab5bf;background:#102638}.tab.active{border-color:var(--green);color:#06251f;background:var(--green)}
+.panel{background:linear-gradient(150deg,#102638,#0b1c2b);border:1px solid var(--line);border-radius:20px;padding:28px;margin-top:20px;box-shadow:0 18px 50px #0005}
+.head{display:flex;justify-content:space-between;gap:15px;align-items:flex-start;flex-wrap:wrap}.eyebrow{font-size:11px;letter-spacing:.16em;color:var(--cyan);font-weight:850}h2{font-size:22px;margin:5px 0}.status{font-size:11px;border:1px solid #24664f;color:var(--green);padding:7px 12px;border-radius:99px}
+.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:24px 0}.btn{background:linear-gradient(100deg,var(--green),#78e9b5);color:#06251f;border:0;border-radius:28px;padding:13px 20px;font-weight:850;cursor:pointer}.btn:disabled{opacity:.55;cursor:wait}.date{background:#0b1d2c;border:1px solid #31566a;color:var(--text);border-radius:12px;padding:12px 14px;font:inherit}.hint{font-size:12px;color:var(--muted)}
+.notice{border:1px solid #24516a;background:linear-gradient(110deg,#0d2838,#102b3b);border-radius:14px;padding:18px;color:#cfdee7;margin:22px 0}.notice strong{display:block;color:var(--cyan);margin-bottom:6px}
+.empty{border:1px dashed #344d59;border-radius:13px;padding:38px 22px;text-align:center}.empty b{display:block;font-size:17px;margin-bottom:7px}
+.cards{display:grid;gap:16px;margin-top:20px}.fixture{border:1px solid var(--line);background:#091d2a;border-radius:16px;padding:20px}.fixture-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}.fixture h3{margin:0 0 4px;font-size:17px}.meta{font-size:11px;color:var(--muted)}.tag{font-size:10px;color:var(--cyan);border:1px solid #24516a;padding:5px 9px;border-radius:99px;white-space:nowrap}
+.evidence{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}.market{border:1px solid #1d3c42;background:#0d2432;border-radius:12px;padding:13px}.market b{display:block;color:var(--green);font-size:13px}.market span{display:block;font-size:12px;color:#d4e4ec;margin-top:5px}.market small{display:block;color:var(--muted);font-size:10px;margin-top:5px}
+.foot{border-top:1px solid #1b3a48;margin-top:16px;padding-top:12px;color:var(--muted);font-size:11px}
+.trend-context{margin-top:12px;border:1px solid #1d3c42;background:#0b202b;border-radius:12px;padding:13px;font-size:11px;color:var(--muted)}.trend-context b{color:var(--cyan)}
+footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
+@media(max-width:600px){main{padding:24px 15px 48px}.panel{padding:19px}.evidence{grid-template-columns:1fr}.fixture{padding:15px}.actions{gap:9px}}
 </style></head><body><main>
-<header class="top"><div class="brand">GOALMATRIX · MATCH INTELLIGENCE</div><div class="preview">ΑΠΟΜΟΝΩΜΕΝΟ PREVIEW · ΧΩΡΙΣ LIVE ΣΥΝΔΕΣΗ</div></header>
-<h1>Pregame · Προτάσεις</h1><p>Ανεξάρτητη προαγωνιστική ενότητα. Η ανάλυση Top Trends παραμένει ξεχωριστή και αμετάβλητη.</p>
+<header class="top"><div class="brand">GOALMATRIX · MATCH INTELLIGENCE</div><div class="preview">LIVE FIXTURE FEED · PREGAME ENGINE</div></header>
+<h1>Pregame · Προτάσεις</h1><p>Ανεξάρτητη προαγωνιστική ενότητα. Το Top Trends και όλα τα Live Alerts παραμένουν ξεχωριστά και αμετάβλητα.</p>
 <nav class="tabs"><span class="tab">Live</span><span class="tab">Top Trends</span><span class="tab active">🎯 Pregame · Προτάσεις</span></nav>
-<section class="panel"><div class="head"><div><div class="eyebrow">PRE-MATCH ONLY</div><h2>Υποψήφιοι αγώνες</h2><p>Αξιολόγηση πριν από τη σέντρα · έως μία τελική επιλογή ανά αγώνα.</p></div><span class="status">ΠΙΛΟΤΙΚΗ ΠΡΟΕΠΙΣΚΟΠΗΣΗ</span></div>
-<div class="actions"><button class="btn" type="button" disabled>Έλεγχος υποψήφιων αγώνων</button><span class="hint">Η σύνδεση με πραγματικό πρόγραμμα αγώνων δεν έχει ενεργοποιηθεί σε αυτό το ασφαλές preview.</span></div>
-<div class="notice"><strong>Οι ενεργές προτάσεις παραμένουν κλειδωμένες.</strong>Δεν έχουν εγκριθεί ακόμη τα αριθμητικά κριτήρια επιλογής και βαθμονόμησης. Δεν εμφανίζονται κατασκευασμένοι αγώνες ή ποσοστά.</div>
-<div class="empty"><b>Δεν υπάρχουν φορτωμένοι αγώνες</b><p>Αυτό το preview παρουσιάζει τη διάταξη και τους κανόνες της ενότητας, όχι πραγματικά δεδομένα ή στοιχηματικές προτάσεις.</p></div>
-<div class="markets"><div class="market"><b>Over 1.5</b><small>Σύνολο αγώνα · επιτρεπόμενη αγορά</small></div><div class="market"><b>Over 2.5</b><small>Σύνολο αγώνα · επιτρεπόμενη αγορά</small></div><div class="market"><b>Over 0.5 · 1ο ημίχρονο</b><small>Μόνο με επαληθευμένα δεδομένα ημιχρόνου</small></div><div class="market"><b>Goal-Goal</b><small>Ανεξάρτητη τεκμηρίωση και για τις δύο ομάδες</small></div></div>
-</section><footer>Preview μόνο για έλεγχο εμφάνισης · Δεν συνδέεται με production database, providers ή live alerts.</footer>
-</main></body></html>
+<section class="panel"><div class="head"><div><div class="eyebrow">PRE-MATCH ONLY</div><h2>Επερχόμενοι αγώνες</h2><p>Πραγματικό πρόγραμμα από την υπάρχουσα GoalMatrix API · ανάλυση πριν από τη σέντρα.</p></div><span class="status">PREGAME ENGINE ACTIVE</span></div>
+<div class="actions"><input class="date" id="fixtureDate" type="date" aria-label="Ημερομηνία αγώνων"><button class="btn" id="loadFixtures" type="button">↻ Φόρτωση αγώνων</button><button class="btn" id="persistPregame" type="button">Αποθήκευση προτάσεων & settlement</button><span class="hint" id="feedStatus" role="status" aria-live="polite">Σύνδεση με το πρόγραμμα αγώνων…</span></div>
+<div class="notice"><strong>Pregame · Συντηρητική πιλοτική επιλογή.</strong>Μία πρόταση το πολύ ανά αγώνα, μόνο όταν υπάρχουν τουλάχιστον 6 επαληθευμένοι εντός έδρας και 6 εκτός έδρας αγώνες ανά ομάδα και οι ανεξάρτητες ενδείξεις της αγοράς φτάνουν το 70%. Ελλιπές, μερικό ή παλιό ιστορικό δεν παράγει πρόταση. Δεν εμφανίζονται αποδόσεις ή μη βαθμονομημένες πιθανότητες.</div>
+<div class="empty" id="fixtureEmpty"><b>Ανάκτηση επερχόμενων αγώνων…</b><p>Η σελίδα συνδέεται με το υπάρχον GoalMatrix scoreboard.</p></div>
+<div class="cards" id="fixtureCards" aria-live="polite"></div><section class="trend-context" id="pregameProposals" aria-live="polite"><b>υποψήφιες προτάσεις Pregame · PUBLIC PICKS</b><div style="margin-top:7px">Οι αποθηκευμένες προτάσεις εμφανίζονται δημόσια σε όλους. PIN απαιτείται μόνο για ιδιωτική σάρωση και settlement.</div></section><section class="trend-context" id="pregameLedger" aria-live="polite"><b>PREGAME HISTORY · SETTLEMENT LEDGER</b><div style="margin-top:7px">Το ιστορικό προτάσεων και τα settlements φορτώνονται από το Pregame ledger μετά από έλεγχο PIN.</div></section>
+<div class="foot">Αγορές που εξετάζονται: Over 1.5 · Over 2.5 · Over 0.5 1ου ημιχρόνου · Goal-Goal. Το 1ο ημίχρονο απαιτεί ειδικά επαληθευμένα δεδομένα HT. Οι πιθανότητες του υπάρχοντος μοντέλου, όπου εμφανίζονται, χαρακτηρίζονται ρητά μη βαθμονομημένες και δεν αποτελούν πρόταση. Δεν υπάρχει σύνδεση bookmaker/odds.</div>
+</section><footer>GOALMATRIX · PREGAME PREVIEW · Τα δεδομένα προέρχονται από τις ήδη συνδεδεμένες πηγές του GoalMatrix. Δεν αλλάζει κανένα Live Alert, threshold ή provider limit.</footer>
+</main>
+<script src="./pregame-domain.js"></script>
+<script>
+(()=> {
+ const API=location.hostname==='goalmatrix-pregame-preview.onrender.com'?'https://goalmatrix-live.onrender.com':location.origin;
+ const dateInput=document.getElementById('fixtureDate'),button=document.getElementById('loadFixtures'),persistButton=document.getElementById('persistPregame'),status=document.getElementById('feedStatus'),empty=document.getElementById('fixtureEmpty'),cards=document.getElementById('fixtureCards'),ledger=document.getElementById('pregameLedger'),proposalLedger=document.getElementById('pregameProposals');
+ let adminPin='';
+ let serverEvaluations={};let serverProposalsByFixture=new Map();let serverFeedAvailable=false;let serverFeedError='';
+ const historyCache=new Map();
+ const localDate=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
+ dateInput.value=localDate();
+ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\b(fc|cf|afc|sc|ac|club|de|the)\b/g,'').replace(/[^a-z0-9]/g,'');
+ const same=(a,b)=>!!norm(a)&&norm(a)===norm(b);
+  const proposalNorm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\b(fc|cf|afc|sc|ac|club|football|soccer|the)\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+ const proposalIdentityKey=(home,away,kickoff)=>{const h=proposalNorm(home),a=proposalNorm(away),time=Date.parse(kickoff);return h&&a&&Number.isFinite(time)?['teams',h,a,new Date(time).toISOString()].join('|'):''};
+ const seasonFor=(code,date)=>{const d=new Date(date),y=d.getUTCFullYear(),m=d.getUTCMonth()+1;return ['bra.1','arg.1','usa.1','bra.copa_do_brazil','arg.copa','conmebol.libertadores','conmebol.sudamericana'].includes(code)?y:m>=7?y:y-1};
+ const dateLabel=v=>new Date(v).toLocaleString('el-GR',{weekday:'short',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+ function fixturesFrom(payload){
+  const seen=new Set(),out=[];
+  for(const feed of payload.feeds||[])for(const event of feed.events||[]){
+   const comp=(event.competitions||[])[0]||{},teams=comp.competitors||[],home=teams.find(t=>t.homeAway==='home')||teams[0],away=teams.find(t=>t.homeAway==='away')||teams[1];
+   const types=[event.status?.type,comp.status?.type].filter(Boolean),state=types.map(t=>String(t.state||'').toLowerCase()).find(Boolean)||'pre';
+   const kickoff=Date.parse(event.date||'');
+   if(!event.id||!home?.team||!away?.team||!Number.isFinite(kickoff)||kickoff<=Date.now()||state!=='pre')continue;
+   const code=String(feed.code||'');
+   if(!code||code==='sportscore'||code.startsWith('sportscore.'))continue;
+   const id=String(event.id),homeName=home.team.displayName||home.team.name||'Home',awayName=away.team.displayName||away.team.name||'Away',kickoffAt=new Date(kickoff).toISOString();
+   const identity=norm(homeName)+'||'+norm(awayName)+'||'+kickoffAt;
+   if(seen.has(identity)||seen.has('id:'+id))continue;
+   seen.add(identity);seen.add('id:'+id);
+   out.push({id,code,league:event.leagueName||code,home:homeName,homeId:String(home.team.id||''),away:awayName,awayId:String(away.team.id||''),kickoff:kickoffAt});
+  }
+  return out.sort((a,b)=>a.kickoff.localeCompare(b.kickoff));
+ }
+ function poisson(lambda,k){if(!Number.isFinite(lambda)||lambda<0)return 0;let p=Math.exp(-lambda);for(let i=1;i<=k;i++)p*=lambda/i;return p}
+ function probabilities(home,away,history){
+  if(history.length<4)return null;
+  const hg=history.filter(m=>same(m.home.name,home)||same(m.away.name,home)),ag=history.filter(m=>same(m.home.name,away)||same(m.away.name,away));
+  if(hg.length<2||ag.length<2)return null;
+  const rates=(team,games)=>{let gf=0,ga=0;for(const m of games){const ih=same(m.home.name,team);gf+=Number((ih?m.home:m.away).score);ga+=Number((ih?m.away:m.home).score)}return {gf:gf/games.length,ga:ga/games.length}};
+  const h=rates(home,hg),a=rates(away,ag),hv=history.filter(m=>same(m.home.name,home)),av=history.filter(m=>same(m.away.name,away)),hh=hv.length>=2?rates(home,hv):h,aa=av.length>=2?rates(away,av):a;
+  const lh=Math.min(4.5,Math.max(.15,(hh.gf+aa.ga)/2)),la=Math.min(4.5,Math.max(.15,(aa.gf+hh.ga)/2));
+  let mass=0,o15=0,o25=0,btts=0;
+  for(let x=0;x<=8;x++)for(let y=0;y<=8;y++){const p=poisson(lh,x)*poisson(la,y);mass+=p;if(x+y>=2)o15+=p;if(x+y>=3)o25+=p;if(x>0&&y>0)btts+=p}
+  return mass>0?{over15:o15/mass,over25:o25/mass,btts:btts/mass}:null;
+ }
+ function sideEvidence(team,history){
+  const games=history.filter(m=>same(m.home.name,team)||same(m.away.name,team)).slice(-6);
+  if(!games.length)return {n:0,scored:0,conceded:0};
+  let scored=0,conceded=0;
+  for(const m of games){const ih=same(m.home.name,team);if(Number((ih?m.home:m.away).score)>0)scored++;if(Number((ih?m.away:m.home).score)>0)conceded++}
+  return {n:games.length,scored,conceded};
+ }
+ async function loadHistory(code,kickoff,leagueFixtures=[]){
+  const season=seasonFor(code,kickoff),key=code+':'+season;
+  if(historyCache.has(key))return historyCache.get(key);
+  const promise=(async()=>{
+   const fetchSeason=async value=>{
+    const r=await fetch(API+'/api/competition-history?league='+encodeURIComponent(code)+'&season='+value,{cache:'no-store',signal:AbortSignal.timeout(120000)});
+    if(!r.ok)throw new Error('history HTTP '+r.status+' · season '+value);
+    return r.json();
+   };
+   const current=await fetchSeason(season);
+   const usableBeforeKickoff=(snapshot,fixture)=>window.GoalMatrixPregame.filterHistoryAsOf(
+    Array.isArray(snapshot?.matches)?snapshot.matches:[],fixture.kickoff
+   );
+   const venueCounts=(matches,fixture)=>({
+    home:window.GoalMatrixPregame.venueStats(matches,fixture.home,'home',fixture.homeId).sample,
+    away:window.GoalMatrixPregame.venueStats(matches,fixture.away,'away',fixture.awayId).sample
+   });
+   const fixtures=leagueFixtures.length?leagueFixtures:[{home:'',away:'',homeId:'',awayId:'',kickoff}];
+   let matches=[...(Array.isArray(current.matches)?current.matches:[])];
+   const usedSnapshots=[current];
+   let previousSeasonError=null;
+   const missingSamples=()=>fixtures.some(fixture=>{
+    const counts=venueCounts(usableBeforeKickoff({matches},fixture),fixture);
+    return counts.home<6||counts.away<6;
+   });
+   for(let offset=1;missingSamples()&&offset<=5;offset++){
+    try{
+     const previous=await fetchSeason(season-offset);
+     if(!Array.isArray(previous.matches)||previous.partial===true||previous.stale===true||
+        !['PitchAPI','ESPN public scoreboard'].includes(String(previous.source||''))||
+        !Number.isFinite(Date.parse(previous.fetchedAt||''))||
+        Date.parse(previous.fetchedAt)>Date.now()||
+        Date.now()-Date.parse(previous.fetchedAt)>24*60*60*1000){
+      previousSeasonError='Previous season '+(season-offset)+' was partial, stale, or unverified';
+      break;
+     }
+     const seen=new Set(matches.map(match=>String(match.id||'')).filter(Boolean));
+     for(const match of previous.matches){
+      const id=String(match.id||'');
+      if(id&&!seen.has(id)){seen.add(id);matches.push(match)}
+     }
+     usedSnapshots.push(previous);
+    }catch(error){
+     previousSeasonError=String(error.message||error);
+     break;
+    }
+   }
+   const fetched=usedSnapshots.map(snapshot=>Date.parse(snapshot.fetchedAt||'')).filter(Number.isFinite);
+   const anySnapshotPartial=usedSnapshots.some(snapshot=>snapshot.partial===true||snapshot.stale===true);
+   const samplesStillMissing=missingSamples();
+   return {
+    matches,
+    meta:{
+     source:current.source||'ESPN public scoreboard',
+     fetchedAt:fetched.length?new Date(Math.min(...fetched)).toISOString():current.fetchedAt||null,
+     partial:current.partial===true||anySnapshotPartial||Boolean(previousSeasonError&&samplesStillMissing),
+     stale:current.stale===true||usedSnapshots.some(snapshot=>snapshot.stale===true),
+     successfulWindows:current.successfulWindows??null,
+     totalWindows:current.totalWindows??null,
+     previousSeasons:usedSnapshots.slice(1).map((snapshot,index)=>Number(snapshot.season)||season-index-1),
+     previousSeasonError,
+     previousSeasonMatches:matches.length-(Array.isArray(current.matches)?current.matches.length:0)
+    }
+   };
+  })();
+  historyCache.set(key,promise);try{return await promise}catch(e){historyCache.delete(key);throw e}
+ }
+ function market(label,value,detail){return '<div class="market"><b>'+esc(label)+'</b><span>'+esc(value)+'</span><small>'+esc(detail)+'</small></div>'}
+ function renderFixture(match,historyResult,historyError){
+  const history=historyResult?.matches||[],meta=historyResult?.meta||{};
+  const decision=historyError
+   ? {status:'no_pick',reason:'history_request_failed',candidates:[],historyMatches:0}
+   : window.GoalMatrixPregame.evaluateFixture({home:match.home,away:match.away,homeTeamId:match.homeId,awayTeamId:match.awayId,kickoffAt:match.kickoff,history,historyMeta:meta});
+  const fmt=v=>v==null?'Μη διαθέσιμο':Math.round(v*100)+'%';
+  const serverEvaluation=serverEvaluations[String(match.id)]||null;
+  // Server scan is authoritative for displayed samples/rates; local evaluation is fallback only.
+  const hs=serverEvaluation?.home_stats||decision.homeStats||{};
+  const as=serverEvaluation?.away_stats||decision.awayStats||{};
+  const displayHistoryMatches=serverEvaluation?Number(serverEvaluation.history_matches||0):Number(decision.historyMatches||0);
+  const venueSampleReady=Number(hs.sample||0)>=6&&Number(as.sample||0)>=6;
+  const candidate=serverEvaluation?.primary||decision.primary||null;
+  const labels={full_time_over_1_5:'Over 1.5 · τελικό',full_time_over_2_5:'Over 2.5 · τελικό',first_half_over_0_5:'Over 0.5 · 1ο ημίχρονο',both_teams_to_score:'Goal-Goal'};
+  const evidence=(candidate?.evidence||[]).map(item=>item.label+': '+fmt(item.rate)).join(' · ');
+  const venueDiag=d=>{
+   if(!d)return '';
+   const part=(side,label)=>side?' · '+label+': '+Number(side.anyVenue||0)+' αγώνες συνολικά'+((side.possibleOtherSpellings||[]).length?' (πιθανή άλλη γραφή: '+side.possibleOtherSpellings.map(x=>x.name+' ×'+x.matches).join(', ')+')':''):'';
+   return part(d.home,'γηπεδούχος')+part(d.away,'φιλοξενούμενη');
+  };
+  const reasons={
+   history_request_failed:'Δεν φορτώθηκε το ιστορικό.',
+   history_is_stale:'Το ιστορικό είναι παλιό.',
+   history_is_partial:'Το ιστορικό της διοργάνωσης είναι μερικό.',
+   history_freshness_unverified_or_expired:'Δεν επιβεβαιώθηκε η φρεσκάδα του ιστορικού.',
+   history_source_unverified:'Η πηγή ιστορικού δεν επιβεβαιώθηκε.',
+   insufficient_venue_sample:'Απαιτούνται τουλάχιστον 6 επαληθευμένοι εντός έδρας και 6 εκτός έδρας αγώνες.',
+   no_market_passed_policy:'Καμία από τις επιτρεπόμενες αγορές δεν πέρασε το όριο 70%.',
+   invalid_fixture_identity_or_kickoff:'Δεν επιβεβαιώθηκε η ταυτότητα ή η ώρα του αγώνα.'
+  };
+  const persistedProposal=serverProposalsByFixture.get(String(match.id))||serverProposalsByFixture.get(proposalIdentityKey(match.home,match.away,match.kickoff))||null;
+  const serverReason=serverEvaluation?.reason||'';
+  const proposal=persistedProposal
+   ? '<div class="notice" style="margin:14px 0;border-color:#24664f"><strong>ΠΡΟΤΑΣΗ PREGAME · ΚΑΤΑΧΩΡΙΣΜΕΝΗ ΣΤΟ LEDGER</strong>'+esc(({over_1_5:'Over 1.5',over_2_5:'Over 2.5',first_half_over_0_5:'Over 0.5 · 1ο ημίχρονο',btts_yes:'Goal-Goal'})[persistedProposal.market]||persistedProposal.market)+' · '+esc(String(persistedProposal.outcome||'pending').toUpperCase())+'</div>'
+   : !serverFeedAvailable
+    ? '<div class="notice" style="margin:14px 0"><strong>ΧΩΡΙΣ ΕΠΙΒΕΒΑΙΩΣΗ SERVER</strong>'+esc(serverFeedError||'Δεν είναι διαθέσιμη η επιβεβαίωση του Pregame ledger. Δεν εμφανίζεται ενεργή πρόταση.')+'</div>'
+    : !serverEvaluation
+     ? '<div class="notice" style="margin:14px 0"><strong>ΧΩΡΙΣ ΕΠΙΒΕΒΑΙΩΜΕΝΗ ΑΞΙΟΛΟΓΗΣΗ</strong>Ο server δεν επέστρεψε αποτέλεσμα για τον συγκεκριμένο αγώνα. Δεν εμφανίζεται ενεργή πρόταση.</div>'
+     : serverReason==='selected'
+      ? '<div class="notice" style="margin:14px 0;border-color:#8b6a36"><strong>ΕΠΙΛΟΓΗ SERVER · ΧΩΡΙΣ ΕΓΓΡΑΦΗ LEDGER</strong>Ο server επέστρεψε επιτυχή αξιολόγηση, αλλά δεν βρέθηκε αποθηκευμένη πρόταση. Δεν θεωρείται ενεργή.</div>'
+      : '<div class="notice" style="margin:14px 0"><strong>ΧΩΡΙΣ ΠΡΟΤΑΣΗ</strong>'+esc(reasons[serverReason]||reasons[decision.reason]||'Τα στοιχεία δεν πληρούν τα κριτήρια επιλογής.')+(serverReason==='insufficient_venue_sample'&&hs&&as?' <br><small>Εντός έδρας '+Number(hs.sample||0)+'/6 · εκτός έδρας '+Number(as.sample||0)+'/6'+venueDiag(decision.diagnostics)+'</small>':'')+'</div>';
+  const lines=[
+   market('Over 1.5',fmt(venueSampleReady?hs.over15:null)+' / '+fmt(venueSampleReady?as.over15:null),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
+   market('Over 2.5',fmt(venueSampleReady?hs.over25:null)+' / '+fmt(venueSampleReady?as.over25:null),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
+   market('Over 0.5 · 1ο ημίχρονο',fmt(venueSampleReady&&Number(hs.firstHalfSample||0)>=6&&Number(as.firstHalfSample||0)>=6?hs.firstHalfOver05:null)+' / '+fmt(venueSampleReady&&Number(hs.firstHalfSample||0)>=6&&Number(as.firstHalfSample||0)>=6?as.firstHalfOver05:null),'Επαληθευμένη συχνότητα ημιχρόνου · εντός / εκτός έδρας'),
+   market('Goal-Goal',fmt(venueSampleReady?hs.btts:null)+' / '+fmt(venueSampleReady?as.btts:null),'Ιστορική συχνότητα BTTS · εντός / εκτός έδρας')
+  ].join('');
+  const trends=serverEvaluation?.trends||decision.trends||null;
+  const trendLine=(label,row)=>label+': W/D/L '+row.wins+'/'+row.draws+'/'+row.losses+' · unbeaten '+(row.wins+row.draws)+'/'+row.sample+' · CS '+row.cleanSheets+'/'+row.sample+' · FTS '+row.failedToScore+'/'+row.sample+' · 2+ scored/conceded '+row.scoredTwoPlus+'/'+row.concededTwoPlus+' · O1.5/O2.5 '+row.over15+'/'+row.over25+' · BTTS '+row.btts+'/'+row.sample;
+  const trendHtml=trends
+   ? '<div class="trend-context"><b>TOP TRENDS CONTEXT · ΕΝΔΕΙΞΕΙΣ ΑΠΟ ΤΟ ΙΔΙΟ ΙΣΤΟΡΙΚΟ</b><div style="margin-top:7px">'+esc(trendLine('Home last 6 at home',trends.home.lastSix))+'</div><div style="margin-top:5px">'+esc(trendLine('Away last 6 away',trends.away.lastSix))+'</div><div style="margin-top:5px">H2H τελευταίοι '+trends.headToHead.sample+': O1.5 '+trends.headToHead.over15+'/'+trends.headToHead.sample+' · O2.5 '+trends.headToHead.over25+'/'+trends.headToHead.sample+' · BTTS '+trends.headToHead.btts+'/'+trends.headToHead.sample+'</div><div style="margin-top:5px">Τα trends είναι περιγραφικό πλαίσιο από τα ίδια αποτελέσματα, όχι πρόσθετα ανεξάρτητα δείγματα. Οι αγορές ημιχρόνου αξιολογούνται ξεχωριστά μόνο με επαληθευμένα σκορ HT.</div></div>'
+   : '';
+  const historyRows=Array.isArray(serverEvaluation?.history_rows)?serverEvaluation.history_rows:[];
+  const historyHtml=historyRows.length
+   ? '<details class="trend-context" style="margin-top:12px"><summary><b>ΠΛΗΡΕΣ ΕΠΑΛΗΘΕΥΜΕΝΟ ΙΣΤΟΡΙΚΟ ΟΜΑΔΩΝ · '+historyRows.length+' ΑΓΩΝΕΣ</b></summary><div style="margin-top:9px">'+historyRows.map(row=>{
+      const ht=row.ht_home==null||row.ht_away==null?'HT —':('HT '+row.ht_home+'-'+row.ht_away);
+      const season=row.season?' · '+esc(String(row.season)):'';
+      return '<div style="border-top:1px solid #244150;padding:7px 0"><b>'+esc(row.home)+' '+esc(row.home_score)+'-'+esc(row.away_score)+' '+esc(row.away)+'</b><div class="meta">'+esc(row.date?dateLabel(row.date):'Ημερομηνία μη διαθέσιμη')+' · '+ht+season+' · '+esc(row.source||'πηγή μη διαθέσιμη')+'</div></div>';
+    }).join('')+'</div></details>'
+   : '<div class="trend-context" style="margin-top:12px"><b>ΙΣΤΟΡΙΚΑ ΑΠΟΤΕΛΕΣΜΑΤΑ</b><div style="margin-top:6px">Ο server δεν επέστρεψε αναλυτικές εγγραφές ιστορικού για αυτόν τον αγώνα.</div></div>';
+  const quality=meta.partial?'ΜΕΡΙΚΟ':meta.stale?'ΠΑΛΑΙΟ':'ΕΛΕΓΧΟΣ ΠΟΙΟΤΗΤΑΣ';
+  return '<article class="fixture"><div class="fixture-top"><div><h3>'+esc(match.home)+' — '+esc(match.away)+'</h3><div class="meta">'+esc(match.league)+' · '+esc(dateLabel(match.kickoff))+' · '+esc(match.code)+'</div></div><span class="tag">'+(persistedProposal?'PREGAME PICK':quality)+'</span></div><div class="meta" style="margin-top:12px">Επαληθευμένα αποτελέσματα πριν από τη σέντρα: <b>'+displayHistoryMatches+'</b> · Πηγή: '+esc(meta.source||'μη διαθέσιμη')+'</div>'+proposal+'<div class="evidence">'+lines+'</div>'+historyHtml+trendHtml+'<div class="foot">Η συχνότητα είναι ιστορική παρατήρηση, όχι πιθανότητα νίκης ή εγγύηση. Μοντέλο/αποδόσεις δεν έχουν βαθμονομηθεί ή συνδεθεί. Οι επιλεγμένες προτάσεις αποθηκεύονται αυτόματα από τον server στο Pregame ledger. Το κουμπί «Αποθήκευση προτάσεων & settlement» εκτελεί επιπλέον χειροκίνητη σάρωση και settlement.</div></article>';
+ }
+ function renderProposals(rows){
+  if(!Array.isArray(rows)||!rows.length){proposalLedger.innerHTML='<b>υποψήφιες προτάσεις Pregame · PERSISTED RECORDS</b><div style="margin-top:7px">Δεν έχουν αποθηκευτεί ακόμη προτάσεις.</div>';return}
+  const marketNames={over_1_5:'Over 1.5',over_2_5:'Over 2.5',first_half_over_0_5:'HT Over 0.5',btts_yes:'Goal-Goal'};
+  const uniqueRows=[],seen=new Set();
+  for(const row of rows){
+   const key=norm(row.home_team)+'||'+norm(row.away_team)+'||'+Date.parse(row.kickoff_at)+'||'+row.market;
+   if(seen.has(key))continue;
+   seen.add(key);uniqueRows.push(row);
+  }
+  proposalLedger.innerHTML='<b>υποψήφιες προτάσεις Pregame · PERSISTED RECORDS</b>'+uniqueRows.map(row=>{
+   const outcome=String(row.outcome||'pending').toLowerCase(),label=outcome==='won'?'WON':outcome==='lost'?'LOST':'PENDING';
+   const score=row.final_home_score==null||row.final_away_score==null?'—':row.final_home_score+'-'+row.final_away_score;
+   return '<div style="border-top:1px solid #244150;margin-top:10px;padding-top:10px"><strong>'+esc(row.home_team)+' — '+esc(row.away_team)+'</strong><div style="margin-top:4px">'+esc(marketNames[row.market]||row.market)+' · <b>'+label+'</b> · '+esc(score)+'</div><small>'+esc(row.league_code)+' · '+esc(new Date(row.kickoff_at).toLocaleString('el-GR'))+' · '+esc(row.source||'source unavailable')+'</small></div>';
+  }).join('');
+ }
+ function renderLedger(rows){
+  if(!Array.isArray(rows)||!rows.length){ledger.innerHTML='<b>PREGAME HISTORY · SETTLEMENT LEDGER</b><div style="margin-top:7px">Δεν υπάρχουν ακόμη επαληθευμένα settlements. Οι μη ολοκληρωμένες προτάσεις δεν εμφανίζονται ως κερδισμένες ή χαμένες.</div>';return}
+  const marketNames={over_1_5:'Over 1.5',over_2_5:'Over 2.5',first_half_over_0_5:'HT Over 0.5',btts_yes:'Goal-Goal'};
+  ledger.innerHTML='<b>PREGAME HISTORY · SETTLEMENT LEDGER</b>'+rows.map(row=>{
+   const outcome=String(row.outcome||'').toLowerCase(),color=outcome==='won'?'#63e6ad':'#ff9b9b';
+   return '<div style="border-top:1px solid #244150;margin-top:10px;padding-top:10px"><strong>'+esc(row.home_team)+' — '+esc(row.away_team)+'</strong><div style="margin-top:4px">'+esc(marketNames[row.market]||row.market)+' · '+esc(row.final_home_score)+'-'+esc(row.final_away_score)+' · <b style="color:'+color+'">'+esc(outcome.toUpperCase())+'</b></div><small>'+esc(row.league_code)+' · '+esc(new Date(row.kickoff_at).toLocaleDateString('el-GR'))+' · source: '+esc(row.result_source)+'</small></div>';
+  }).join('');
+ }
+ async function loadPublicProposals(){
+  try{
+   const response=await fetch(API+'/api/pregame/public?_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(20000)});
+   const body=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error(body.error||('HTTP '+response.status));
+   serverEvaluations=body.scanError?{}:(body.evaluations||{});
+   serverProposalsByFixture=new Map((body.proposals||[]).flatMap(row=>[[String(row.fixture_id),row],[proposalIdentityKey(row.home_team,row.away_team,row.kickoff_at),row]]));
+   serverFeedAvailable=!body.scanError;serverFeedError=String(body.scanError||'');
+   renderProposals(body.proposals||[]);
+   return body;
+  }catch(error){
+   serverFeedAvailable=false;serverFeedError=String(error.message||error);
+   proposalLedger.innerHTML='<b>υποψήφιες προτάσεις Pregame · PUBLIC PICKS</b><div style="margin-top:7px">Δεν ήταν δυνατή η ανάκτηση των αποθηκευμένων προτάσεων: '+esc(error.message||error)+'</div>';
+   return null;
+  }
+ }
+ async function privatePost(endpoint,payload={}){
+  if(!adminPin){adminPin=window.prompt('Ιδιωτικό Pregame PIN:')||''}
+  if(!adminPin)throw new Error('Δεν δόθηκε PIN.');
+  const response=await fetch(API+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,pin:adminPin}),cache:'no-store',signal:AbortSignal.timeout(120000)});
+  const body=await response.json().catch(()=>({}));
+  if(response.status===401||response.status===429)adminPin='';
+  if(!response.ok)throw new Error(body.error||('HTTP '+response.status));
+  return body;
+ }
+ async function runPregame(){
+  persistButton.disabled=true;status.textContent='Αποθήκευση προτάσεων και έλεγχος τελικών αποτελεσμάτων…';
+  try{
+   const date=dateInput.value.replace(/-/g,'');
+   const result=await privatePost('/api/pregame/scan',{date});
+   renderProposals(result.proposals||[]);renderLedger(result.history||[]);await loadPublicProposals();await load();
+   const s=result.summary||{},settlement=result.settlement||{};
+   status.textContent='Pregame: '+(s.saved||0)+' νέες αποθηκεύσεις · '+(s.duplicates||0)+' ήδη καταχωρισμένες · Settlement: '+(settlement.settled||0)+' νέα αποτελέσματα · '+(settlement.skipped||0)+' σε αναμονή.';
+  }catch(error){status.textContent='Δεν ολοκληρώθηκε η ιδιωτική ενέργεια: '+(error.message||error)}
+  finally{persistButton.disabled=false}
+ }
+ async function load(){
+  const selected=dateInput.value;if(!selected){status.textContent='Επίλεξε ημερομηνία.';return}
+  button.disabled=true;cards.innerHTML='';empty.hidden=false;empty.innerHTML='<b>Ανάκτηση πραγματικών αγώνων…</b><p>Έλεγχος scoreboard και ιστορικών δεδομένων.</p>';status.textContent='Φόρτωση προγράμματος…';
+  try{
+   const ymd=selected.replace(/-/g,''),r=await fetch(API+'/api/scoreboard?date='+ymd+'&_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(60000)});
+   if(!r.ok)throw new Error('Scoreboard API HTTP '+r.status);
+   const payload=await r.json(),fixtures=fixturesFrom(payload);
+   if(!fixtures.length){empty.innerHTML='<b>Δεν βρέθηκαν επερχόμενοι αγώνες</b><p>Δεν υπάρχουν διαθέσιμα pre-match fixtures για την επιλεγμένη ημερομηνία.</p>';status.textContent='0 επερχόμενοι αγώνες';return}
+   empty.hidden=true;status.textContent=fixtures.length+' επερχόμενοι αγώνες · ανάκτηση ιστορικού…';
+   const leagueCounts=new Map();for(const m of fixtures)if(!m.code.startsWith('sportscore.'))leagueCounts.set(m.code,(leagueCounts.get(m.code)||0)+1);
+   const selectedLeagues=[...leagueCounts.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(x=>x[0]);
+   const historyMap=new Map(),historyErrors=new Map();
+   for(let i=0;i<selectedLeagues.length;i+=4){
+    const batch=selectedLeagues.slice(i,i+4);
+    const results=await Promise.all(batch.map(async code=>{
+     const fixture=fixtures.find(m=>m.code===code);
+     try{return [code,await loadHistory(code,fixture.kickoff,fixtures.filter(item=>item.code===code)),null]}
+     catch(e){return [code,[],String(e.message||e)]}
+    }));
+    for(const [code,h,error] of results){historyMap.set(code,h);if(error)historyErrors.set(code,error)}
+   }
+   await loadPublicProposals();
+   cards.innerHTML=fixtures.slice(0,40).map(m=>renderFixture(m,historyMap.get(m.code)||{matches:[],meta:{}},historyErrors.get(m.code)||(!historyMap.has(m.code)?'Δεν φορτώθηκε ιστορικό για τη συγκεκριμένη διοργάνωση':null))).join('');
+   const pickCount=fixtures.slice(0,40).filter(m=>serverProposalsByFixture.has(String(m.id))||serverProposalsByFixture.has(proposalIdentityKey(m.home,m.away,m.kickoff))).length;
+   status.textContent=fixtures.length+' επερχόμενοι αγώνες · '+historyMap.size+'/'+selectedLeagues.length+' διοργανώσεις ελέγχθηκαν · '+pickCount+' καταχωρισμένες προτάσεις στο Pregame ledger';
+  }catch(error){
+   empty.hidden=false;empty.innerHTML='<b>Δεν ολοκληρώθηκε η σύνδεση</b><p>'+esc(error.message||error)+' · Δεν δημιουργήθηκαν προτάσεις.</p>';status.textContent='Σφάλμα ανάκτησης δεδομένων';
+  }finally{button.disabled=false}
+ }
+ button.addEventListener('click',load);persistButton.addEventListener('click',runPregame);dateInput.addEventListener('change',load);load();
+})();
+</script></body></html>
