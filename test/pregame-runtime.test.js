@@ -358,12 +358,19 @@ test("scan fails closed when an additional season snapshot is partial", async ()
 test("evaluation diagnostics summarize rejection reasons and multi-season venue coverage", () => {
   const { summarizeEvaluations } = require("../pregame-runtime");
   const summary = summarizeEvaluations([
-    { reason: "insufficient_venue_sample", home_stats: { sample: 5 }, away_stats: { sample: 6 }, season_usage: { current: 8, previous: 3 } },
+    { reason: "insufficient_venue_sample", fixture_id: "fx-1", league_code: "ind.1", home_team: "Mumbai City FC", away_team: "Mohun Bagan SG", home_stats: { sample: 5 }, away_stats: { sample: 6 }, diagnostics: { home: { anyVenue: 8, possibleOtherSpellings: [{ name: "Mumbai City", matches: 2 }] }, away: { anyVenue: 9, possibleOtherSpellings: [] } }, history_matches: 17, season_usage: { current: 8, previous: 3 } },
     { reason: "no_market_passed_policy", home_stats: { sample: 6 }, away_stats: { sample: 6 }, season_usage: { current: 12, previous: 0 } },
     { reason: "history_request_failed", season_usage: null }
   ]);
   assert.deepEqual(summary, {
     evaluated: 3,
+    insufficientFixtures: [{
+      league: "ind.1", fixtureId: "fx-1", home: "Mumbai City FC", away: "Mohun Bagan SG",
+      homeSample: 5, awaySample: 6, homeAnyVenue: 8, awayAnyVenue: 9,
+      homeAliases: [{ name: "Mumbai City", matches: 2 }], awayAliases: [],
+      historyMatches: 17, previousMatches: 3
+    }],
+    staleFixtures: [],
     reasons: { insufficient_venue_sample: 1, no_market_passed_policy: 1, history_request_failed: 1 },
     venueSampleReady: 1,
     insufficientVenueSample: 1,
