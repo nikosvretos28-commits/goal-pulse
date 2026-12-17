@@ -41,9 +41,9 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
  const localDate=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
  dateInput.value=localDate();
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\b(fc|cf|afc|sc|ac|club|de|the)\b/g,'').replace(/[^a-z0-9]/g,'');
+ const norm=v=>window.GoalMatrixPregame.normalizeTeam(v);
  const same=(a,b)=>!!norm(a)&&norm(a)===norm(b);
-  const proposalNorm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\b(fc|cf|afc|sc|ac|club|football|soccer|the)\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+  const proposalNorm=v=>window.GoalMatrixPregame.normalizeTeam(v);
  const proposalIdentityKey=(home,away,kickoff)=>{const h=proposalNorm(home),a=proposalNorm(away),time=Date.parse(kickoff);return h&&a&&Number.isFinite(time)?['teams',h,a,new Date(time).toISOString()].join('|'):''};
  const seasonFor=(code,date)=>{const d=new Date(date),y=d.getUTCFullYear(),m=d.getUTCMonth()+1;return ['bra.1','arg.1','usa.1','bra.copa_do_brazil','arg.copa','conmebol.libertadores','conmebol.sudamericana'].includes(code)?y:m>=7?y:y-1};
  const dateLabel=v=>new Date(v).toLocaleString('el-GR',{weekday:'short',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
