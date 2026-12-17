@@ -7761,11 +7761,12 @@ body{color:#63f5d0}
      const awayHasSample=Number(away.sample||0)>0;
      const homeHasHalfSample=Number(home.firstHalfSample||0)>0;
      const awayHasHalfSample=Number(away.firstHalfSample||0)>0;
+     const observed=(rate,sample)=>rate==null?'Μη διαθέσιμο':pct(rate)+' ('+Number(sample||0)+' αγώνες)';
      const stats=[
-      ['Over 1.5',pct(homeHasSample?home.over15:null)+' / '+pct(awayHasSample?away.over15:null)],
-      ['Over 2.5',pct(homeHasSample?home.over25:null)+' / '+pct(awayHasSample?away.over25:null)],
-      ['Over 0.5 · 1ο ημίχρονο',pct(homeHasHalfSample?home.firstHalfOver05:null)+' / '+pct(awayHasHalfSample?away.firstHalfOver05:null)],
-      ['Goal-Goal',pct(homeHasSample?home.btts:null)+' / '+pct(awayHasSample?away.btts:null)]
+      ['Over 1.5',observed(home.over15,home.sample)+' / '+observed(away.over15,away.sample)],
+      ['Over 2.5',observed(home.over25,home.sample)+' / '+observed(away.over25,away.sample)],
+      ['Over 0.5 · 1ο ημίχρονο',observed(home.firstHalfOver05,home.firstHalfSample)+' / '+observed(away.firstHalfOver05,away.firstHalfSample)],
+      ['Goal-Goal',observed(home.btts,home.sample)+' / '+observed(away.btts,away.sample)]
      ];
      const lines=stats.map(([label,value])=>'<div class="gp-trend-stat">'+escPregame(label)+' <span class="gp-trend-pct">'+escPregame(value)+'</span><small style="display:block;color:#91aaba">Παρατηρημένα ιστορικά δεδομένα · εντός / εκτός έδρας</small></div>').join('');
      const persistedProposal=persistedByFixture.get(String(match.id));
