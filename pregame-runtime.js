@@ -1,6 +1,6 @@
 "use strict";
 
-const { evaluateFixture, filterHistoryAsOf, venueStats, MIN_SAMPLE } = require("./preview/pregame/pregame-domain");
+const { evaluateFixture, filterHistoryAsOf, venueStats, normalizeTeam, MIN_SAMPLE } = require("./preview/pregame/pregame-domain");
 const { canonicalFixtureIdentity } = require("./pregame-store");
 
 const MODEL_VERSION = "pregame-v1";
@@ -39,7 +39,9 @@ function eventParts(feed, event) {
     leagueCode: String(feed.code || event.leagueCode || ""),
     kickoffAt: event.date || "",
     homeTeam: home?.team?.displayName || home?.team?.name || "",
+    homeTeamId: String(home?.team?.id || ""),
     awayTeam: away?.team?.displayName || away?.team?.name || "",
+    awayTeamId: String(away?.team?.id || ""),
     state: String(status.state || "").toLowerCase(),
     source,
     finalScore: {
@@ -136,8 +138,8 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
       }
       const nowMs = clock().getTime();
       const currentMatches = filterHistoryAsOf(current.matches, fixture.kickoffAt);
-      const currentHomeSample = venueStats(currentMatches, fixture.homeTeam, "home").sample;
-      const currentAwaySample = venueStats(currentMatches, fixture.awayTeam, "away").sample;
+      const currentHomeSample = venueStats(currentMatches, fixture.homeTeam, "home", fixture.homeTeamId).sample;
+      const currentAwaySample = venueStats(currentMatches, fixture.awayTeam, "away", fixture.awayTeamId).sample;
       let historyMatches = currentMatches.map(match => ({
         ...match, historySeason: Number.isInteger(Number(current.season)) ? Number(current.season) : "current", historySource: current.source || null
       }));
@@ -185,7 +187,7 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
       }
 
       const decision = evaluateFixture({
-        home: fixture.homeTeam, away: fixture.awayTeam, kickoffAt: fixture.kickoffAt,
+        home: fixture.homeTeam, away: fixture.awayTeam, homeTeamId: fixture.homeTeamId, awayTeamId: fixture.awayTeamId, kickoffAt: fixture.kickoffAt,
         history: historyMatches,
         historyMeta,
         now: nowMs
@@ -194,7 +196,39 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
       evaluations.push({
         fixture_id: String(fixture.id),
         season_usage: { current: seasonUsage.current, previous: seasonUsage.previous },
-        reason: decision.status === "selected" && decision.primary ? "selected" : String(decision.reason || "no_pick")
+        reason: decision.status === "selected" && decision.primary ? "selected" : String(decision.reason || "no_pick"),
+        history_matches: decision.historyMatches || 0,
+        history_source: historyMeta.source || null,
+        history_fetched_at: historyMeta.fetchedAt || null,
+        history_partial: historyMeta.partial === true,
+        history_stale: historyMeta.stale === true,
+        home_stats: decision.homeStats || null,
+        away_stats: decision.awayStats || null,
+        trends: decision.trends || null,
+        diagnostics: decision.diagnostics || null,
+        primary: decision.primary || null,
+        candidates: decision.candidates || [],
+        history_rows: historyMatches.flatMap(match => {
+          const homeKey = normalizeTeam(match.home?.name);
+          const awayKey = normalizeTeam(match.away?.name);
+          const fixtureHomeKey = normalizeTeam(fixture.homeTeam);
+          const fixtureAwayKey = normalizeTeam(fixture.awayTeam);
+          const homeIsTarget = (fixture.homeTeamId && match.home?.teamId && String(fixture.homeTeamId) === String(match.home.teamId)) || homeKey === fixtureHomeKey || homeKey === fixtureAwayKey;
+          const awayIsTarget = (fixture.awayTeamId && match.away?.teamId && String(fixture.awayTeamId) === String(match.away.teamId)) || awayKey === fixtureHomeKey || awayKey === fixtureAwayKey;
+          if (!homeIsTarget && !awayIsTarget) return [];
+          return [{
+            id: String(match.id || ""),
+            date: match.date || null,
+            home: String(match.home?.name || ""),
+            away: String(match.away?.name || ""),
+            home_score: match.home?.score ?? null,
+            away_score: match.away?.score ?? null,
+            ht_home: match.halfTime?.home ?? null,
+            ht_away: match.halfTime?.away ?? null,
+            season: match.historySeason || null,
+            source: match.historySource || null
+          }];
+        })
       });
       if (decision.status !== "selected" || !decision.primary) { summary.rejected++; continue; }
       const source = String(current.source || "");
