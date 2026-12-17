@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { evaluateFixture, filterHistoryAsOf, MIN_SAMPLE, MIN_SUPPORT } = require("../preview/pregame/pregame-domain");
+const { evaluateFixture, filterHistoryAsOf, MIN_SAMPLE } = require("../preview/pregame/pregame-domain");
 
 function historyFor({ homeRate = 0.8, awayRate = 0.8, homeGoals = 2, awayGoals = 2, count = 10 } = {}) {
   const rows = [];
@@ -36,17 +36,20 @@ test("Pregame policy requires six verified home and away venue matches", () => {
   assert.equal(boundary.status, "selected");
 });
 
-test("Pregame Over 1.5 requires at least 70% in both independent venue samples", () => {
-  assert.equal(MIN_SUPPORT, 0.70);
+test("Pregame Over 1.5 exposes observed rates without a minimum percentage cutoff", () => {
   const result = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt, history: historyFor({ homeRate: 0.8, awayRate: 0.8 }), historyMeta: meta, now });
   assert.equal(result.primaryMarketId, "full_time_over_1_5");
   assert.equal(result.homeStats.sample, 10);
   assert.equal(result.awayStats.sample, 10);
 });
 
-test("Pregame rejects a market if either venue sample is below 70%", () => {
+test("Pregame selects a supported market below 70% and exposes its observed rate", () => {
   const result = evaluateFixture({ home: "Home FC", away: "Away FC", kickoffAt, history: historyFor({ homeRate: 0.9, awayRate: 0.6 }), historyMeta: meta, now });
-  assert.equal(result.status, "no_pick");
+  assert.equal(result.status, "selected");
+  assert.equal(result.primaryMarketId, "full_time_over_1_5");
+  assert.equal(result.primary.supportRate, 0.6);
+  assert.equal(result.homeStats.sample, 10);
+  assert.equal(result.awayStats.sample, 10);
 });
 
 test("Pregame BTTS requires both teams to score and concede in their own venue samples", () => {
