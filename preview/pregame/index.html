@@ -172,7 +172,8 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
   const hs=mergeVerifiedStats(serverEvaluation?.home_stats,decision.homeStats);
   const as=mergeVerifiedStats(serverEvaluation?.away_stats,decision.awayStats);
   const displayHistoryMatches=Math.max(Number(serverEvaluation?.history_matches||0),Number(decision.historyMatches||0));
-  const venueSampleReady=Number(hs.sample||0)>=6&&Number(as.sample||0)>=6;
+  const homeHasSample=Number(hs.sample||0)>0,awayHasSample=Number(as.sample||0)>0;
+  const homeHasHalfSample=Number(hs.firstHalfSample||0)>0,awayHasHalfSample=Number(as.firstHalfSample||0)>0;
   const candidate=serverEvaluation?.primary||decision.primary||null;
   const labels={full_time_over_1_5:'Over 1.5 · τελικό',full_time_over_2_5:'Over 2.5 · τελικό',first_half_over_0_5:'Over 0.5 · 1ο ημίχρονο',both_teams_to_score:'Goal-Goal'};
   const evidence=(candidate?.evidence||[]).map(item=>item.label+': '+fmt(item.rate)).join(' · ');
@@ -203,10 +204,10 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
       ? '<div class="notice" style="margin:14px 0;border-color:#8b6a36"><strong>ΕΠΙΛΟΓΗ SERVER · ΧΩΡΙΣ ΕΓΓΡΑΦΗ LEDGER</strong>Ο server επέστρεψε επιτυχή αξιολόγηση, αλλά δεν βρέθηκε αποθηκευμένη πρόταση. Δεν θεωρείται ενεργή.</div>'
       : '<div class="notice" style="margin:14px 0"><strong>ΧΩΡΙΣ ΠΡΟΤΑΣΗ</strong>'+esc(reasons[serverReason]||reasons[decision.reason]||'Τα στοιχεία δεν πληρούν τα κριτήρια επιλογής.')+(serverReason==='insufficient_venue_sample'&&hs&&as?' <br><small>Εντός έδρας '+Number(hs.sample||0)+'/6 · εκτός έδρας '+Number(as.sample||0)+'/6'+venueDiag(decision.diagnostics)+'</small>':'')+'</div>';
   const lines=[
-   market('Over 1.5',fmt(venueSampleReady?hs.over15:null)+' / '+fmt(venueSampleReady?as.over15:null),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
-   market('Over 2.5',fmt(venueSampleReady?hs.over25:null)+' / '+fmt(venueSampleReady?as.over25:null),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
-   market('Over 0.5 · 1ο ημίχρονο',fmt(venueSampleReady&&Number(hs.firstHalfSample||0)>=6&&Number(as.firstHalfSample||0)>=6?hs.firstHalfOver05:null)+' / '+fmt(venueSampleReady&&Number(hs.firstHalfSample||0)>=6&&Number(as.firstHalfSample||0)>=6?as.firstHalfOver05:null),'Επαληθευμένη συχνότητα ημιχρόνου · εντός / εκτός έδρας'),
-   market('Goal-Goal',fmt(venueSampleReady?hs.btts:null)+' / '+fmt(venueSampleReady?as.btts:null),'Ιστορική συχνότητα BTTS · εντός / εκτός έδρας')
+   market('Over 1.5',fmt(homeHasSample?hs.over15:null)+' / '+fmt(awayHasSample?as.over15:null),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
+   market('Over 2.5',fmt(homeHasSample?hs.over25:null)+' / '+fmt(awayHasSample?as.over25:null),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
+   market('Over 0.5 · 1ο ημίχρονο',fmt(homeHasHalfSample?hs.firstHalfOver05:null)+' / '+fmt(awayHasHalfSample?as.firstHalfOver05:null),'Επαληθευμένη συχνότητα ημιχρόνου · εντός / εκτός έδρας'),
+   market('Goal-Goal',fmt(homeHasSample?hs.btts:null)+' / '+fmt(awayHasSample?as.btts:null),'Ιστορική συχνότητα BTTS · εντός / εκτός έδρας')
   ].join('');
   const trends=serverEvaluation?.trends||decision.trends||null;
   const trendLine=(label,row)=>label+': W/D/L '+row.wins+'/'+row.draws+'/'+row.losses+' · unbeaten '+(row.wins+row.draws)+'/'+row.sample+' · CS '+row.cleanSheets+'/'+row.sample+' · FTS '+row.failedToScore+'/'+row.sample+' · 2+ scored/conceded '+row.scoredTwoPlus+'/'+row.concededTwoPlus+' · O1.5/O2.5 '+row.over15+'/'+row.over25+' · BTTS '+row.btts+'/'+row.sample;
