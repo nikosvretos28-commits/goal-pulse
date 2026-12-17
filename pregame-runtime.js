@@ -162,12 +162,14 @@ function summarizeEvaluations(evaluations) {
 
 function extractPitchApiHalfTime(events, finalHome, finalAway) {
   if (!Array.isArray(events) || events.length === 0) return null;
+  if (finalHome == null || finalAway == null) return null;
   const finalScore = [Number(finalHome), Number(finalAway)];
   if (!finalScore.every(value => Number.isInteger(value) && value >= 0)) return null;
   const goals = events.filter(event => String(event?.event_type || "").trim().toLowerCase() === "goal");
   if (!goals.length) return finalScore[0] === 0 && finalScore[1] === 0 ? { home: 0, away: 0 } : null;
   const readScore = event => {
-    const home = Number(event?.score_home), away = Number(event?.score_away);
+    if (event?.score_home == null || event?.score_away == null) return null;
+    const home = Number(event.score_home), away = Number(event.score_away);
     return Number.isInteger(home) && home >= 0 && Number.isInteger(away) && away >= 0 ? { home, away } : null;
   };
   const lastGoalScore = readScore(goals[goals.length - 1]);
