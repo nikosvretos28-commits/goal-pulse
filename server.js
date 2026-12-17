@@ -7033,8 +7033,8 @@ const server = http.createServer(async (req, res) => {
           home: { name: home.team && (home.team.displayName || home.team.name) || "Home", score: Number.isFinite(hs) ? hs : null },
           away: { name: away.team && (away.team.displayName || away.team.name) || "Away", teamId: String(away.team?.id || ""), score: Number.isFinite(as) ? as : null },
           halfTime: {
-            home: Number.isFinite(Number(home.linescores?.find(row => Number(row.period) === 1)?.value ?? home.linescores?.[0]?.value)) ? Number(home.linescores?.find(row => Number(row.period) === 1)?.value ?? home.linescores?.[0]?.value) : null,
-            away: Number.isFinite(Number(away.linescores?.find(row => Number(row.period) === 1)?.value ?? away.linescores?.[0]?.value)) ? Number(away.linescores?.find(row => Number(row.period) === 1)?.value ?? away.linescores?.[0]?.value) : null
+            home: (() => { const row = home.linescores?.find(item => Number(item.period) === 1) || home.linescores?.[0]; const raw = row?.value ?? row?.displayValue; const n = raw == null || raw === "" ? null : Number(raw); return Number.isInteger(n) && n >= 0 ? n : null; })(),
+            away: (() => { const row = away.linescores?.find(item => Number(item.period) === 1) || away.linescores?.[0]; const raw = row?.value ?? row?.displayValue; const n = raw == null || raw === "" ? null : Number(raw); return Number.isInteger(n) && n >= 0 ? n : null; })()
           }
         };
       }).filter(match => match.state === "post" && match.home.score !== null && match.away.score !== null && match.home.name !== "Home" && match.away.name !== "Away");
