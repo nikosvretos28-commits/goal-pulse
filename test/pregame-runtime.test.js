@@ -57,6 +57,7 @@ test("PitchAPI Pregame scan enriches only missing half-time data for the exact v
   const saved = [];
   const rows = historyRows().map((row, index) => ({
     ...row, id: "m_" + String(index).padStart(6, "0"),
+    home: { ...row.home, score: 1 }, away: { ...row.away, score: 0 },
     historySource: "PitchAPI"
   }));
   const calls = [];
@@ -75,7 +76,7 @@ test("PitchAPI Pregame scan enriches only missing half-time data for the exact v
       calls.push(id);
       return [
         { event_type: "Goal", minute: 34, period: "FirstHalf", score_home: 1, score_away: 0 },
-        { event_type: "Goal", minute: 70, period: "SecondHalf", score_home: 1, score_away: 1 }
+        { event_type: "Card", minute: 70, period: "SecondHalf", score_home: 1, score_away: 0 }
       ];
     }
   });
