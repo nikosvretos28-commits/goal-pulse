@@ -95,7 +95,7 @@ function venueStats(history, teamName, venue) {
     btts: rate(btts),
     scored: rate(scored),
     conceded: rate(conceded),
-    firstHalfOver05: firstHalfSample >= MIN_SAMPLE ? rate(firstHalfOver05) : null,
+    firstHalfOver05: firstHalfSample >= MIN_SAMPLE ? Number((firstHalfOver05 / firstHalfSample).toFixed(4)) : null,
     firstHalfSample,
     matchIds: rows.map(match => String(match.id))
   };
