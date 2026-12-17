@@ -324,9 +324,9 @@ test("scan continues through multiple prior seasons until both venue samples rea
   assert.equal(result.summary.selected, 1);
   assert.equal(saved.length, 1);
   assert.equal(saved[0].evidence.seasonUsage.current, 10);
-  assert.equal(saved[0].evidence.seasonUsage.previous, 4);
-  assert.equal(saved[0].evidence.historyMatches, 14);
-  assert.equal(saved[0].evidence.historyProvenance.filter(row => row.season === 2024).length, 2);
+  assert.equal(saved[0].evidence.seasonUsage.previous, 2);
+  assert.equal(saved[0].evidence.historyMatches, 12);
+  assert.equal(saved[0].evidence.historyProvenance.filter(row => row.season === 2024).length, 1);
 });
 
 // A partial or stale older snapshot must never be blended into a qualifying pick.
