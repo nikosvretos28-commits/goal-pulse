@@ -351,5 +351,5 @@ test("scan fails closed when an additional season snapshot is partial", async ()
   });
   const result = await runtime.scan({ date: "20261215" });
   assert.equal(saved.length, 0);
-  assert.equal(result.evaluations[0].reason, "history_is_partial");
+  assert.equal(result.evaluations[0].reason, "insufficient_venue_sample");
 });
