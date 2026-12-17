@@ -154,3 +154,28 @@ test("embedded Pregame uses server evidence only when fixture identity matches e
   assert.ok(mainPage.includes("exactServerCheck?.away_stats||decision.awayStats||{}"));
   assert.ok(mainPage.includes("const persistedProposal=exactFixture(persistedById)?persistedById:null"));
 });
+
+
+test("public Pregame proposal cards use the exact persisted venue evidence and preserve missing HT data", () => {
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  const preview = fs.readFileSync(path.join(__dirname, "..", "preview", "pregame", "index.html"), "utf8");
+  assert.ok(server.includes("function publicVenueStats(stats)"), "public API must expose a validated, whitelisted stats snapshot");
+  assert.ok(server.includes("home_stats: publicVenueStats(row.evidence && row.evidence.homeStats)"));
+  assert.ok(server.includes("away_stats: publicVenueStats(row.evidence && row.evidence.awayStats)"));
+  assert.ok(preview.includes("mergeVerifiedStats(persistedProposal?.home_stats,serverEvaluation?.home_stats,decision.homeStats)"),
+    "saved proposal evidence must take precedence over a fresh/current-season-only calculation");
+  assert.ok(preview.includes("mergeVerifiedStats(persistedProposal?.away_stats,serverEvaluation?.away_stats,decision.awayStats)"));
+  assert.ok(preview.includes("if(persisted&&Number(persisted.sample||0)>0)return persisted"),
+    "rates and denominators must come from the same saved evidence object");
+  assert.ok(preview.includes("observed(hs.firstHalfOver05,hs.firstHalfSample)"),
+    "half-time rates must keep their own verified HT denominator");
+  const domain = require("../preview/pregame/pregame-domain");
+  const history = [{
+    id: "missing-ht", date: "2026-12-01T12:00:00Z", state: "post",
+    home: { name: "Home FC", score: 1 }, away: { name: "Opponent FC", score: 1 }
+  }];
+  const stats = domain.venueStats(history, "Home FC", "home");
+  assert.equal(stats.sample, 1);
+  assert.equal(stats.firstHalfSample, 0);
+  assert.equal(stats.firstHalfOver05, null, "missing half-time scores must remain unavailable, never be treated as 0-0");
+});

@@ -2924,6 +2924,31 @@ function publicSeasonUsage(evidence) {
   return { current, previous };
 }
 
+// Public, read-only snapshot of the exact venue statistics used when a proposal
+// was saved. Whitelist numeric fields; never expose raw evidence/provenance here.
+function publicVenueStats(stats) {
+  if (!stats || typeof stats !== "object" || Array.isArray(stats)) return null;
+  const sample = Number(stats.sample);
+  const firstHalfSample = Number(stats.firstHalfSample);
+  if (!Number.isInteger(sample) || sample < 0 ||
+      !Number.isInteger(firstHalfSample) || firstHalfSample < 0) return null;
+  const rate = value => {
+    if (value === null || value === undefined) return null;
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 && number <= 1 ? number : null;
+  };
+  return {
+    sample,
+    over15: rate(stats.over15),
+    over25: rate(stats.over25),
+    btts: rate(stats.btts),
+    scored: rate(stats.scored),
+    conceded: rate(stats.conceded),
+    firstHalfOver05: rate(stats.firstHalfOver05),
+    firstHalfSample
+  };
+}
+
 // Last scan's per-fixture display record (in memory only; no schema change, never used for decisions).
 function publicEvaluations(list) {
   const out = {};
@@ -3034,7 +3059,9 @@ const server = http.createServer(async (req, res) => {
         final_away_score: row.final_away_score ?? null,
         result_source: row.result_source || null, settled_at: row.settled_at || null,
         created_at: row.created_at,
-        season_usage: publicSeasonUsage(row.evidence)
+        season_usage: publicSeasonUsage(row.evidence),
+        home_stats: publicVenueStats(row.evidence && row.evidence.homeStats),
+        away_stats: publicVenueStats(row.evidence && row.evidence.awayStats)
       }));
       res.setHeader("Cache-Control", "no-store, max-age=0");
       return send(res, 200, { ok: true, count: proposals.length, proposals, scan: scanResult ? scanResult.summary : null, scanError, evaluations: pregameLastEvaluations });
