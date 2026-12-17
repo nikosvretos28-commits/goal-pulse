@@ -10,8 +10,29 @@ function fakePool() {
   let settlement = null;
   return {
     calls,
+    get proposal() { return proposal; },
     async query(sql, values = []) {
       calls.push({ sql, values });
+      if (sql.includes("UPDATE pregame_proposals") && sql.includes("jsonb_set")) {
+        if (!proposal || Number(values[0]) !== proposal.id) return { rows: [] };
+        let changed = false;
+        const apply = (key, sampleIndex, rateIndex) => {
+          const sample = Number(values[sampleIndex]);
+          const rate = values[rateIndex];
+          if (sample >= 6 && rate != null) {
+            const stats = proposal.evidence?.[key] && typeof proposal.evidence[key] === "object"
+              ? proposal.evidence[key] : {};
+            const oldSample = Number(stats.firstHalfSample || 0);
+            if (oldSample < sample || stats.firstHalfOver05 == null) {
+              proposal.evidence[key] = { ...stats, firstHalfOver05: Number(rate), firstHalfSample: sample };
+              changed = true;
+            }
+          }
+        };
+        apply("homeStats", 1, 2);
+        apply("awayStats", 3, 4);
+        return { rows: changed ? [{ id: proposal.id }] : [] };
+      }
       if (sql.includes("FROM pregame_proposals") && sql.includes("WHERE kickoff_at = $1 AND market = $2")) {
         if (!proposal || values[1] !== proposal.market || values[2] !== proposal.model_version) return { rows: [] };
         return { rows: [proposal] };
@@ -21,7 +42,7 @@ function fakePool() {
         proposal = {
           id: 7, proposal_key: values[0], fixture_id: values[1],
           kickoff_at: values[3], home_team: values[4], away_team: values[5],
-          market: values[6], model_version: values[7]
+          market: values[6], model_version: values[7], evidence: JSON.parse(values[10])
         };
         return { rows: [proposal] };
       }
@@ -79,6 +100,50 @@ test("proposal persistence is idempotent and keeps an evidence snapshot", async 
   assert.equal(second.created, false);
   assert.equal(first.proposal.id, second.proposal.id);
   assert.ok(pool.calls.some(call => call.sql.includes("evidence JSONB NOT NULL")));
+});
+
+
+test("duplicate Pregame scans refresh only missing verified half-time evidence", async () => {
+  const pool = fakePool();
+  const store = createPregameStore({ pool });
+  const first = await store.saveProposal({
+    ...proposalInput,
+    evidence: {
+      homeStats: { over15: 0.75, firstHalfOver05: null, firstHalfSample: 0 },
+      awayStats: { over15: 0.5, firstHalfOver05: null, firstHalfSample: 0 },
+      historyMatches: 160
+    }
+  });
+  const refreshed = await store.saveProposal({
+    ...proposalInput,
+    fixtureId: "provider-alias-200",
+    evidence: {
+      homeStats: { over15: 0.8, firstHalfOver05: 0.625, firstHalfSample: 8 },
+      awayStats: { over15: 0.6, firstHalfOver05: 0.5, firstHalfSample: 8 },
+      historyMatches: 161
+    }
+  });
+  assert.equal(first.created, true);
+  assert.equal(refreshed.created, false);
+  assert.equal(refreshed.halfTimeEvidenceUpdated, true);
+  assert.equal(pool.proposal.evidence.homeStats.firstHalfOver05, 0.625);
+  assert.equal(pool.proposal.evidence.homeStats.firstHalfSample, 8);
+  assert.equal(pool.proposal.evidence.awayStats.firstHalfOver05, 0.5);
+  assert.equal(pool.proposal.evidence.awayStats.firstHalfSample, 8);
+  assert.equal(pool.proposal.evidence.homeStats.over15, 0.75, "existing full-time evidence is preserved");
+  assert.equal(pool.proposal.evidence.historyMatches, 160, "the saved history snapshot is not replaced");
+
+  const lower = await store.saveProposal({
+    ...proposalInput,
+    fixtureId: "provider-alias-201",
+    evidence: {
+      homeStats: { firstHalfOver05: 0.2, firstHalfSample: 6 },
+      awayStats: { firstHalfOver05: 0.3, firstHalfSample: 7 }
+    }
+  });
+  assert.equal(lower.halfTimeEvidenceUpdated, false, "a smaller denominator cannot overwrite stronger saved evidence");
+  assert.equal(pool.proposal.evidence.homeStats.firstHalfOver05, 0.625);
+  assert.equal(pool.proposal.evidence.awayStats.firstHalfOver05, 0.5);
 });
 
 test("settlement rejects non-final, unverified, mismatched and invalid score inputs", async () => {
