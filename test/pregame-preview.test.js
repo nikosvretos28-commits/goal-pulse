@@ -72,6 +72,10 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
   assert.ok(mainPage.indexOf('id="pregamePanel"') > mainPage.indexOf('id="topTrends"'), "Pregame panel must be a separate section after Top Trends, not nested inside it");
   assert.ok(html.includes("API+'/api/pregame/public"),
     "public proposal feed must load without invoking the private PIN flow");
+  assert.ok(mainPage.includes("isDomesticPregameLeagueCode(match.leagueCode)"),
+    "embedded Pregame must exclude cup, continental and unclassified fixtures from its public candidate list");
+  assert.ok(html.includes("fixturesFrom(payload).filter(m=>isDomesticPregameLeagueCode(m.code))"),
+    "standalone Pregame preview must use the same domestic-only fixture scope");
   assert.ok(!html.includes("φτάνουν το 70%") && !html.includes("όριο 70%"),
     "Pregame preview must not describe a 70% selection threshold");
   assert.ok(html.includes("Το ποσοστό επαλήθευσης εμφανίζεται ενημερωτικά και δεν αποτελεί όριο επιλογής."),
