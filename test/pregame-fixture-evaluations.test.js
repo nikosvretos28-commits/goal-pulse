@@ -101,18 +101,25 @@ test("server exposes sanitized evaluations and the card shows the server check",
 });
 
 
-test("Pregame cards resolve persisted proposals by canonical fixture identity when provider IDs differ", () => {
+test("Pregame card identity matches the server ledger canonical team and kickoff normalization", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "preview", "pregame", "index.html"), "utf8");
+  const store = fs.readFileSync(path.join(__dirname, "..", "pregame-store.js"), "utf8");
   assert.ok(html.includes("proposalIdentityKey(row.home_team,row.away_team,row.kickoff_at)"));
   assert.ok(html.includes("proposalIdentityKey(match.home,match.away,match.kickoff)"));
-  const proposalIdentityKey = new Function("norm", "return (home,away,kickoff)=>norm(home)+'||'+norm(away)+'||'+Date.parse(kickoff);")(
-    value => String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/\\b(fc|cf|afc|sc|ac|club|de|the)\\b/g, "").replace(/[^a-z0-9]/g, "")
-  );
+  assert.ok(html.includes("football|soccer|the"));
+  assert.ok(store.includes("football|soccer|the"));
+  const proposalNorm = value => String(value ?? "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase().replace(/\\b(fc|cf|afc|sc|ac|club|football|soccer|the)\\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").trim().replace(/\\s+/g, " ");
+  const proposalIdentityKey = (home, away, kickoff) => {
+    const h = proposalNorm(home), a = proposalNorm(away), time = Date.parse(kickoff);
+    return h && a && Number.isFinite(time) ? ["teams", h, a, new Date(time).toISOString()].join("|") : "";
+  };
   const persisted = new Map([
-    [proposalIdentityKey("Old Provider Home FC", "Old Provider Away FC", "2026-12-17T20:00:00.000Z"), { market: "over_1_5" }]
+    [proposalIdentityKey("Club Deportivo de La Coruña FC", "Sporting Football Club", "2026-12-17T20:00:00.000Z"), { market: "over_1_5" }]
   ]);
   assert.deepEqual(
-    persisted.get(proposalIdentityKey("Old Provider Home", "Old Provider Away", "2026-12-17T20:00:00.000Z")),
+    persisted.get(proposalIdentityKey("Deportivo de La Coruña", "Sporting", "2026-12-17T20:00:00.000Z")),
     { market: "over_1_5" }
   );
 });
