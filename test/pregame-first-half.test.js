@@ -37,3 +37,26 @@ test("Pregame does not fabricate First-Half rates when fewer than six HT results
   assert.equal(result.homeStats.firstHalfOver05, null);
   assert.equal(result.awayStats.firstHalfOver05, null);
 });
+
+test("Pregame matches verified team IDs when provider display names differ", () => {
+  const history = [];
+  for (let i = 0; i < 6; i++) {
+    history.push({
+      id: "identity-home-" + i, date: new Date(now - (i + 1) * 86400000).toISOString(), state: "post",
+      home: { name: "Different Provider Home Name " + i, teamId: "espn-home-77", score: 2 },
+      away: { name: "Opponent Home " + i, teamId: "opponent-home-" + i, score: 0 }
+    });
+    history.push({
+      id: "identity-away-" + i, date: new Date(now - (i + 1) * 86400000).toISOString(), state: "post",
+      home: { name: "Opponent Away " + i, teamId: "opponent-away-" + i, score: 0 },
+      away: { name: "Different Provider Away Name " + i, teamId: "espn-away-88", score: 2 }
+    });
+  }
+  const result = evaluateFixture({
+    home: "Home FC", away: "Away FC", homeTeamId: "espn-home-77", awayTeamId: "espn-away-88",
+    kickoffAt: kickoff, history, historyMeta, now
+  });
+  assert.equal(result.homeStats.sample, 6);
+  assert.equal(result.awayStats.sample, 6);
+  assert.equal(result.status, "selected");
+});
