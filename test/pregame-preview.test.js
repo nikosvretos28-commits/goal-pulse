@@ -24,6 +24,8 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
     "selectedLeagues=[...leagueCounts.entries()]",
     "const uniqueRows=[],seen=new Set()",
     "const identity=norm(homeName)+'||'+norm(awayName)+'||'+kickoffAt",
+    "const norm=v=>window.GoalMatrixPregame.normalizeTeam(v)",
+    "const proposalNorm=v=>window.GoalMatrixPregame.normalizeTeam(v)",
     "./pregame-domain.js"
   ]) assert.ok(html.includes(value), "missing preview contract: " + value);
 
@@ -73,4 +75,18 @@ test("Embedded Pregame cards explain an insufficient venue sample with counts an
   assert.ok(html.includes("const pregameVenueDiagnostics="), "embedded Pregame must define the venue diagnostics helper");
   assert.ok(html.includes("decision.reason==='insufficient_venue_sample'?'<br><small>'"), "diagnostics must be shown only for insufficient venue samples");
   assert.ok(html.includes("πιθανή άλλη γραφή"), "possible other spellings must be visible");
+});
+
+
+test("shared Pregame team identity safely normalizes known ESPN and PitchAPI aliases", () => {
+  const { normalizeTeam, normalizeTeamIdentity } = require("../preview/pregame/pregame-domain");
+  const same = (a, b) => normalizeTeam(a) === normalizeTeam(b);
+  assert.equal(same("Ajax Amsterdam", "Ajax"), true);
+  assert.equal(same("AS Monaco", "Monaco"), true);
+  assert.equal(same("KAA Gent", "Gent"), true);
+  assert.equal(same("FK Kauno Žalgiris", "Kauno Zalgiris"), true);
+  assert.equal(same("FK Crvena Zvezda", "Red Star Belgrade"), true);
+  assert.equal(same("Sint-Truidense", "St.Truiden"), true);
+  assert.equal(same("KuPS Kuopio", "KuPS"), true);
+  assert.notEqual(normalizeTeamIdentity("Riga FC"), normalizeTeamIdentity("Rigas Futbola Skola"));
 });
