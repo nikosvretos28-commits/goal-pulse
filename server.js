@@ -28,7 +28,7 @@ const { createLimiter, isHistoryLeagueSupported, fetchCompetitionHistoryWindow, 
 const { createCompetitionHistoryStore } = require("./competition-history-store");
 const { buildPreMatchMatchupContext, seasonBoundsForLeague, seasonEventFilterForLeague, scorePreMatchMatchupContext } = require("./pre-match-intelligence");
 const { createPregameStore } = require("./pregame-store");
-const { createPregameRuntime } = require("./pregame-runtime");
+const { createPregameRuntime, summarizeEvaluations } = require("./pregame-runtime");
 const { calculatePowerRankingScore, calculateAutonomousPowerRankingScore, confirmAutonomousPowerRankingObservation, isPowerRankingMinuteEligible, shouldEmitAutonomousPowerRankingAlert } = require("./power-ranking-trigger");
 const { evaluatePressureHunter } = require("./pressure-hunter");
 const { evaluateGptGoalIntelligence } = require("./gpt-goal-intelligence");
@@ -9800,6 +9800,7 @@ server.listen(PORT, "0.0.0.0", () => {
         saved: result.summary?.saved || 0,
         duplicates: result.summary?.duplicates || 0,
         rejected: result.summary?.rejected || 0,
+        diagnostics: summarizeEvaluations(result.evaluations),
         settlement: result.settlement || null
       }));
     } catch (error) {

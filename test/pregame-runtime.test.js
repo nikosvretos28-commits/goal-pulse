@@ -353,3 +353,24 @@ test("scan fails closed when an additional season snapshot is partial", async ()
   assert.equal(saved.length, 0);
   assert.equal(result.evaluations[0].reason, "insufficient_venue_sample");
 });
+
+
+test("evaluation diagnostics summarize rejection reasons and multi-season venue coverage", () => {
+  const { summarizeEvaluations } = require("../pregame-runtime");
+  const summary = summarizeEvaluations([
+    { reason: "insufficient_venue_sample", home_stats: { sample: 5 }, away_stats: { sample: 6 }, season_usage: { current: 8, previous: 3 } },
+    { reason: "no_market_passed_policy", home_stats: { sample: 6 }, away_stats: { sample: 6 }, season_usage: { current: 12, previous: 0 } },
+    { reason: "history_request_failed", season_usage: null }
+  ]);
+  assert.deepEqual(summary, {
+    evaluated: 3,
+    reasons: { insufficient_venue_sample: 1, no_market_passed_policy: 1, history_request_failed: 1 },
+    venueSampleReady: 1,
+    insufficientVenueSample: 1,
+    missingHomeSamples: 1,
+    missingAwaySamples: 0,
+    currentHistoryMatches: 20,
+    previousHistoryMatches: 3,
+    fixturesUsingPreviousSeasons: 1
+  });
+});

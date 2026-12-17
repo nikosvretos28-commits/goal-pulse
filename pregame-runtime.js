@@ -77,6 +77,46 @@ function extractFixtures(scoreboard, now = Date.now()) {
   return output.sort((a, b) => Date.parse(a.kickoffAt) - Date.parse(b.kickoffAt));
 }
 
+function summarizeEvaluations(evaluations) {
+  const rows = Array.isArray(evaluations) ? evaluations : [];
+  const reasons = {};
+  let venueSampleReady = 0;
+  let insufficientVenueSample = 0;
+  let currentHistoryMatches = 0;
+  let previousHistoryMatches = 0;
+  let fixturesUsingPreviousSeasons = 0;
+  let missingHomeSamples = 0;
+  let missingAwaySamples = 0;
+  for (const row of rows) {
+    const reason = String(row?.reason || "unknown");
+    reasons[reason] = (reasons[reason] || 0) + 1;
+    const home = Number(row?.home_stats?.sample || 0);
+    const away = Number(row?.away_stats?.sample || 0);
+    if (row?.home_stats || row?.away_stats) {
+      if (home >= MIN_SAMPLE && away >= MIN_SAMPLE) venueSampleReady++;
+      else insufficientVenueSample++;
+      if (home < MIN_SAMPLE) missingHomeSamples++;
+      if (away < MIN_SAMPLE) missingAwaySamples++;
+    }
+    const current = Number(row?.season_usage?.current || 0);
+    const previous = Number(row?.season_usage?.previous || 0);
+    currentHistoryMatches += Number.isFinite(current) ? current : 0;
+    previousHistoryMatches += Number.isFinite(previous) ? previous : 0;
+    if (previous > 0) fixturesUsingPreviousSeasons++;
+  }
+  return {
+    evaluated: rows.length,
+    reasons,
+    venueSampleReady,
+    insufficientVenueSample,
+    missingHomeSamples,
+    missingAwaySamples,
+    currentHistoryMatches,
+    previousHistoryMatches,
+    fixturesUsingPreviousSeasons
+  };
+}
+
 function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = () => new Date() } = {}) {
   if (!store || typeof store.saveProposal !== "function" ||
       typeof store.listPendingProposals !== "function" ||
@@ -334,4 +374,4 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
   return { scan, settlePending, run };
 }
 
-module.exports = { createPregameRuntime, extractFixtures, eventParts, MODEL_VERSION, MARKET_MAP };
+module.exports = { createPregameRuntime, extractFixtures, eventParts, summarizeEvaluations, MODEL_VERSION, MARKET_MAP };
