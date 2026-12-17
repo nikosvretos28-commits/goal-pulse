@@ -146,8 +146,9 @@ test("scan checks every available competition instead of stopping at eight", asy
     store,
     clock: () => now,
     fetchScoreboard: async () => ({ feeds }),
-    fetchHistory: async code => {
-      checked.push(code);
+    fetchHistory: async (code, date, options = {}) => {
+      // The previous season is requested only as a follow-up for short samples; this test counts competitions.
+      if (!(options && options.seasonOffset === -1)) checked.push(code);
       return { source: "ESPN public scoreboard", fetchedAt: now.toISOString(), partial: false, matches: [] };
     }
   });

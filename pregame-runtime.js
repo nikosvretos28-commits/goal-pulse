@@ -105,11 +105,21 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
       for (const [leagueCode, history] of results) histories.set(leagueCode, history);
     }
 
+    // The previous season of a competition is fetched only when a fixture of it cannot reach the venue
+    // sample from the current season alone, and at most once per competition per scan.
+    const priorHistories = new Map();
+    const priorFor = fixture => {
+      if (!priorHistories.has(fixture.leagueCode)) {
+        priorHistories.set(fixture.leagueCode,
+          Promise.resolve().then(() => fetchHistory(fixture.leagueCode, compactDate(fixture.kickoffAt), { seasonOffset: -1 })).catch(() => null));
+      }
+      return priorHistories.get(fixture.leagueCode);
+    };
     const summary = { date: dateKey, fixtures: fixtures.length, competitionsAvailable: leagueCounts.size, competitionsChecked: histories.size, selected: 0, saved: 0, duplicates: 0, rejected: 0, skippedUnscannedCompetitions: Math.max(0, leagueCounts.size - histories.size) };
     for (const fixture of fixtures) {
       const history = histories.get(fixture.leagueCode);
       if (!history || history.error) { summary.rejected++; continue; }
-      const decision = evaluateFixture({
+      const input = {
         home: fixture.homeTeam, away: fixture.awayTeam, kickoffAt: fixture.kickoffAt,
         history: history.matches || [],
         historyMeta: {
@@ -119,7 +129,23 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
           stale: history.stale === true
         },
         now: clock().getTime()
-      });
+      };
+      let decision = evaluateFixture(input);
+      if (decision.reason === "insufficient_venue_sample") {
+        const prior = await priorFor(fixture);
+        if (prior && !prior.error && Array.isArray(prior.matches)) {
+          decision = evaluateFixture({
+            ...input,
+            priorHistory: prior.matches,
+            priorMeta: {
+              source: prior.source || "ESPN public scoreboard",
+              fetchedAt: prior.fetchedAt || null,
+              partial: prior.partial === true,
+              stale: prior.stale === true
+            }
+          });
+        }
+      }
       if (decision.status !== "selected" || !decision.primary) { summary.rejected++; continue; }
       const source = String(history.source || "");
       const market = MARKET_MAP[decision.primary.marketId];
@@ -137,6 +163,7 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
         sourceFetchedAt: history.fetchedAt,
         evidence: {
           policy: decision.policy,
+          sampleWindow: decision.sampleWindow,
           primary: decision.primary,
           homeStats: decision.homeStats,
           awayStats: decision.awayStats,

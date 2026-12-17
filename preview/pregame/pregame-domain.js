@@ -146,27 +146,63 @@ function buildTrendContext(history, home, away) {
   };
 }
 
-function evaluateFixture({ home, away, kickoffAt, history = [], historyMeta = {}, now = Date.now() } = {}) {
+// The same freshness / completeness / source rules apply to every history block the engine uses.
+function historyMetaProblem(meta, now) {
+  const m = meta || {};
+  if (m.stale === true) return "history_is_stale";
+  if (m.partial === true) return "history_is_partial";
+  const fetchedAt = Date.parse(m.fetchedAt || "");
+  if (!Number.isFinite(fetchedAt) || fetchedAt > now || now - fetchedAt > MAX_HISTORY_AGE_MS) {
+    return "history_freshness_unverified_or_expired";
+  }
+  if (!["PitchAPI", "ESPN public scoreboard"].includes(String(m.source || ""))) return "history_source_unverified";
+  return null;
+}
+
+// priorHistory / priorMeta: the previous season of the SAME competition. It is consulted only when the
+// current season alone cannot give MIN_SAMPLE verified matches at each venue, and only if it passes the
+// same verification as the current history. MIN_SAMPLE and MIN_SUPPORT are never changed.
+function evaluateFixture({ home, away, kickoffAt, history = [], historyMeta = {}, priorHistory = null, priorMeta = null, now = Date.now() } = {}) {
   const noPick = (reason, extra = {}) => ({ status: "no_pick", reason, primaryMarketId: null, candidates: [], ...extra });
   if (!String(home || "").trim() || !String(away || "").trim() || !Number.isFinite(Date.parse(kickoffAt || ""))) {
     return noPick("invalid_fixture_identity_or_kickoff");
   }
-  if (historyMeta.stale === true) return noPick("history_is_stale");
-  if (historyMeta.partial === true) return noPick("history_is_partial");
-  const fetchedAt = Date.parse(historyMeta.fetchedAt || "");
-  if (!Number.isFinite(fetchedAt) || fetchedAt > now || now - fetchedAt > MAX_HISTORY_AGE_MS) {
-    return noPick("history_freshness_unverified_or_expired");
+  const currentProblem = historyMetaProblem(historyMeta, now);
+  if (currentProblem) return noPick(currentProblem);
+
+  const current = filterHistoryAsOf(history, kickoffAt);
+  const currentHome = venueStats(current, home, "home");
+  const currentAway = venueStats(current, away, "away");
+  let usable = current;
+  let homeStats = currentHome;
+  let awayStats = currentAway;
+  const sampleWindow = {
+    mode: "current_season",
+    previousSeasonStatus: "not_needed",
+    current: { home: currentHome.sample, away: currentAway.sample },
+    previous: { home: 0, away: 0 }
+  };
+  if (currentHome.sample < MIN_SAMPLE || currentAway.sample < MIN_SAMPLE) {
+    if (!Array.isArray(priorHistory)) {
+      sampleWindow.previousSeasonStatus = "not_provided";
+    } else {
+      const priorProblem = historyMetaProblem(priorMeta, now);
+      if (priorProblem) {
+        sampleWindow.previousSeasonStatus = "rejected:" + priorProblem;
+      } else {
+        usable = filterHistoryAsOf([...priorHistory, ...history], kickoffAt);
+        homeStats = venueStats(usable, home, "home");
+        awayStats = venueStats(usable, away, "away");
+        sampleWindow.mode = "current_plus_previous_season";
+        sampleWindow.previousSeasonStatus = "used";
+        sampleWindow.previous = { home: homeStats.sample - currentHome.sample, away: awayStats.sample - currentAway.sample };
+      }
+    }
   }
-  if (!["PitchAPI", "ESPN public scoreboard"].includes(String(historyMeta.source || ""))) {
-    return noPick("history_source_unverified");
-  }
-  const usable = filterHistoryAsOf(history, kickoffAt);
-  const homeStats = venueStats(usable, home, "home");
-  const awayStats = venueStats(usable, away, "away");
-  const trends = buildTrendContext(usable, home, away);
+  const trends = buildTrendContext(current, home, away);
   if (homeStats.sample < MIN_SAMPLE || awayStats.sample < MIN_SAMPLE) {
     return noPick("insufficient_venue_sample", {
-      homeStats, awayStats, trends, historyMatches: usable.length,
+      homeStats, awayStats, trends, historyMatches: usable.length, sampleWindow,
       diagnostics: { home: teamDiagnostics(usable, home), away: teamDiagnostics(usable, away) }
     });
   }
@@ -199,10 +235,11 @@ function evaluateFixture({ home, away, kickoffAt, history = [], historyMeta = {}
     awayStats,
     trends,
     historyMatches: usable.length,
+    sampleWindow,
     policy: { minSamplePerVenue: MIN_SAMPLE, minObservedRate: MIN_SUPPORT, maxHistoryAgeMs: MAX_HISTORY_AGE_MS }
   };
 }
 
-const api = { ALLOWED_MARKETS, MIN_SAMPLE, MIN_SUPPORT, normalizeTeam, teamDiagnostics, filterHistoryAsOf, venueStats, buildTrendContext, evaluateFixture };
+const api = { ALLOWED_MARKETS, MIN_SAMPLE, MIN_SUPPORT, normalizeTeam, teamDiagnostics, historyMetaProblem, filterHistoryAsOf, venueStats, buildTrendContext, evaluateFixture };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 if (typeof window !== "undefined") window.GoalMatrixPregame = api;

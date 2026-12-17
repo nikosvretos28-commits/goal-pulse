@@ -7696,8 +7696,8 @@ body{color:#63f5d0}
   return 'Εντός έδρας '+Number(home.sample||0)+'/'+window.GoalMatrixPregame.MIN_SAMPLE+' · εκτός έδρας '+Number(away.sample||0)+'/'+window.GoalMatrixPregame.MIN_SAMPLE+side('γηπεδούχος',d.home)+side('φιλοξενούμενη',d.away);
  };
  const historyCache=new Map();
- async function loadVerifiedHistory(code,dateText){
-  const season=trendSeasonFor(code,dateText),key=code+':'+season;
+ async function loadVerifiedHistory(code,dateText,seasonOffset=0){
+  const season=trendSeasonFor(code,dateText)+seasonOffset,key=code+':'+season;
   if(historyCache.has(key))return historyCache.get(key);
   const promise=(async()=>{
    const response=await fetch(ANALYTICS_API+'/api/competition-history?league='+encodeURIComponent(code)+'&season='+season,{signal:AbortSignal.timeout(120000),cache:'no-store'});
@@ -7753,8 +7753,8 @@ body{color:#63f5d0}
      ];
      const lines=stats.map(([label,value])=>'<div class="gp-trend-stat">'+escPregame(label)+' <span class="gp-trend-pct">'+escPregame(value)+'</span><small style="display:block;color:#91aaba">Παρατηρημένα ιστορικά δεδομένα · εντός / εκτός έδρας</small></div>').join('');
      const pick=candidate
-      ? '<div class="gp-trend-stat"><b>ΥΠΟΨΗΦΙΑ ΑΓΟΡΑ · ΚΛΕΙΔΩΜΕΝΗ</b><span class="gp-trend-pct">'+escPregame(marketLabels[candidate.marketId]||candidate.marketId)+'</span><small>Ελάχιστη παρατηρημένη συχνότητα: '+pct(candidate.supportRate)+'</small></div>'
-      : '<div class="gp-trend-foot">'+escPregame(historyError||reasonLabels[decision.reason]||'Δεν πληρούνται τα κριτήρια.')+(decision.reason==='insufficient_venue_sample'?'<br><small>'+escPregame(pregameVenueDiagnostics(decision,home,away))+'</small>':'')+'</div>';
+      ? '<div class="gp-trend-stat"><b>ΥΠΟΨΗΦΙΑ ΑΓΟΡΑ · ΚΛΕΙΔΩΜΕΝΗ</b><span class="gp-trend-pct">'+escPregame(marketLabels[candidate.marketId]||candidate.marketId)+'</span><small>Ελάχιστη παρατηρημένη συχνότητα: '+pct(candidate.supportRate)+(decision.sampleWindow&&decision.sampleWindow.mode==='current_plus_previous_season'?' · δείγμα: τρέχουσα + προηγούμενη σεζόν (εντός '+decision.sampleWindow.current.home+'+'+decision.sampleWindow.previous.home+', εκτός '+decision.sampleWindow.current.away+'+'+decision.sampleWindow.previous.away+')':'')+'</small></div>'
+      : '<div class="gp-trend-foot">'+escPregame(historyError||reasonLabels[decision.reason]||'Δεν πληρούνται τα κριτήρια.')+(decision.reason==='insufficient_venue_sample'?'<br><small>'+escPregame(pregameVenueDiagnostics(decision,home,away)+(decision.sampleWindow&&decision.sampleWindow.mode==='current_plus_previous_season'?' · με προηγούμενη σεζόν (+'+decision.sampleWindow.previous.home+' / +'+decision.sampleWindow.previous.away+')':''))+'</small>':'')+'</div>';
      return '<article class="gp-trend-card"><div class="gp-trend-card-top"><div><div class="gp-trend-match">'+escPregame(match.home.name)+' — '+escPregame(match.away.name)+'</div><div class="gp-trend-league">'+escPregame(match.league||match.leagueCode)+' · '+escPregame(match.clock||'ΠΡΟΣΕΧΗΣ')+'</div></div><span class="gp-trend-status">ΥΠΟ ΑΞΙΟΛΟΓΗΣΗ</span></div><div class="gp-trend-stat">Επαληθευμένα αποτελέσματα πριν από τη σέντρα: <b>'+historyCount+'</b></div>'+pick+lines+'<div class="gp-trend-foot">Τα ιστορικά ποσοστά είναι περιγραφικά, όχι βαθμονομημένες πιθανότητες. Δεν εκδίδεται ούτε αποθηκεύεται ενεργή πρόταση από αυτό το read-only panel.</div></article>';
     }).join(''):'<div class="gp-trend-empty">Αναμονή πρώτων αποτελεσμάτων ανάκτησης…</div>';
    };
@@ -7764,13 +7764,19 @@ body{color:#63f5d0}
     status.textContent='Ανάκτηση ιστορικού '+(index+1)+'-'+(index+batch.length)+'/'+selectedCodes.length+' διοργανώσεων · '+rows.length+' αγώνες αξιολογήθηκαν';
     const batchResults=await Promise.all(batch.map(async code=>{
      const leagueRows=[];
+     let prior;
      try{
       const data=await loadVerifiedHistory(code,dateText);
       for(const match of matches.filter(item=>item.leagueCode===code)){
        // kickoffAt is the verified epoch timestamp; display dates are never parsed as kickoff.
        const kickoffMs=Number(match.kickoffAt);
        const kickoff=Number.isFinite(kickoffMs)&&kickoffMs>0?new Date(kickoffMs).toISOString():'';
-       const decision=window.GoalMatrixPregame.evaluateFixture({home:match.home.name,away:match.away.name,kickoffAt:kickoff,history:data.matches,historyMeta:data.meta});
+       let decision=window.GoalMatrixPregame.evaluateFixture({home:match.home.name,away:match.away.name,kickoffAt:kickoff,history:data.matches,historyMeta:data.meta});
+       if(decision.reason==='insufficient_venue_sample'){
+        // The current season alone is too small: add the previous season of the same competition (same verification rules).
+        if(prior===undefined)prior=await loadVerifiedHistory(code,dateText,-1).catch(()=>null);
+        if(prior)decision=window.GoalMatrixPregame.evaluateFixture({home:match.home.name,away:match.away.name,kickoffAt:kickoff,history:data.matches,historyMeta:data.meta,priorHistory:prior.matches,priorMeta:prior.meta});
+       }
        leagueRows.push({match,decision,historyCount:decision.historyMatches||0,historyError:null});
       }
      }catch(error){
