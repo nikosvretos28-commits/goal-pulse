@@ -226,7 +226,9 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
   proposalLedger.innerHTML='<b>υποψήφιες προτάσεις Pregame · PERSISTED RECORDS</b>'+uniqueRows.map(row=>{
    const outcome=String(row.outcome||'pending').toLowerCase(),label=outcome==='won'?'WON':outcome==='lost'?'LOST':'PENDING';
    const score=row.final_home_score==null||row.final_away_score==null?'—':row.final_home_score+'-'+row.final_away_score;
-   return '<div style="border-top:1px solid #244150;margin-top:10px;padding-top:10px"><strong>'+esc(row.home_team)+' — '+esc(row.away_team)+'</strong><div style="margin-top:4px">'+esc(marketNames[row.market]||row.market)+' · <b>'+label+'</b> · '+esc(score)+'</div><small>'+esc(row.league_code)+' · '+esc(new Date(row.kickoff_at).toLocaleString('el-GR'))+' · '+esc(row.source||'source unavailable')+'</small></div>';
+   const rate=Number(row.verification_rate);
+   const rateLabel=row.verification_rate==null||!Number.isFinite(rate)?'—':Math.round(rate*100)+'%';
+   return '<div style="border-top:1px solid #244150;margin-top:10px;padding-top:10px"><strong>'+esc(row.home_team)+' — '+esc(row.away_team)+'</strong><div style="margin-top:4px">'+esc(marketNames[row.market]||row.market)+' · <b>'+label+'</b> · '+esc(score)+' · Ποσοστό επαλήθευσης: <b>'+esc(rateLabel)+'</b></div><small>'+esc(row.league_code)+' · '+esc(new Date(row.kickoff_at).toLocaleString('el-GR'))+' · '+esc(row.source||'source unavailable')+'</small></div>';
   }).join('');
  }
  function renderLedger(rows){
