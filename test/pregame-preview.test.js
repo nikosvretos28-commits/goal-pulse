@@ -64,10 +64,20 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
   assert.ok(pregameUi.includes("renderRows();"), "embedded Pregame must render results after each completed competition");
   assert.ok(!pregameUi.includes("Promise.all(codes.map"), "embedded Pregame must not wait for every competition history request before rendering");
   assert.ok(mainPage.includes('id="pregameNavLink"'), "Pregame must be directly reachable from the primary product navigation");
+  assert.ok(mainPage.includes("Ποσοστό επαλήθευσης: '+pct(candidate.supportRate)"),
+    "main Pregame panel must display the observed verification percentage as information");
+  assert.ok(!mainPage.includes("no_market_passed_policy") && !mainPage.includes("όριο 70%"),
+    "main Pregame panel must not retain the obsolete percentage cutoff reason");
   assert.ok(mainPage.includes('id="pregamePanelToggle"'), "Pregame must retain its section control");
   assert.ok(mainPage.indexOf('id="pregamePanel"') > mainPage.indexOf('id="topTrends"'), "Pregame panel must be a separate section after Top Trends, not nested inside it");
   assert.ok(html.includes("API+'/api/pregame/public"),
     "public proposal feed must load without invoking the private PIN flow");
+  assert.ok(!html.includes("φτάνουν το 70%") && !html.includes("όριο 70%"),
+    "Pregame preview must not describe a 70% selection threshold");
+  assert.ok(html.includes("Το ποσοστό επαλήθευσης εμφανίζεται ενημερωτικά και δεν αποτελεί όριο επιλογής."),
+    "Pregame preview must describe verification rate as informational only");
+  assert.ok(html.includes("no_market_has_verified_historical_support"),
+    "Pregame preview must map the no-market reason without mentioning a percentage cutoff");
 });
 
 test("Embedded Pregame cards explain an insufficient venue sample with counts and diagnostics", () => {
