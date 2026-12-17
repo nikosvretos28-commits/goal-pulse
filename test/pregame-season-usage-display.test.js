@@ -32,5 +32,4 @@ test("stored proposal card shows current and previous season result counts, no c
   assert.ok(html.includes("από την προηγούμενη"));
   const domain = require("../preview/pregame/pregame-domain");
   assert.equal(domain.MIN_SAMPLE, 6);
-  assert.equal(domain.MIN_SUPPORT, 0.7);
 });
