@@ -6855,7 +6855,7 @@ const server = http.createServer(async (req, res) => {
             const state = /finished|full.?time|ft/.test(status) ? "post" : /live|in.?play|half.?time|paused/.test(status) ? "in" : "pre";
             const hs = event.score_home == null ? null : Number(event.score_home);
             const as = event.score_away == null ? null : Number(event.score_away);
-            return { id:String(event.id||""), leagueCode:league, league:pitchLeague.name, state, clock:event.minute!=null?String(event.minute)+"'":(event.status||""), date:event.time_utc||event.date||"", home:{name:event.home_team?.name||"Home",score:Number.isFinite(hs)?hs:null}, away:{name:event.away_team?.name||"Away",score:Number.isFinite(as)?as:null} };
+            return { id:String(event.id||""), leagueCode:league, league:pitchLeague.name, state, clock:event.minute!=null?String(event.minute)+"'":(event.status||""), date:event.time_utc||event.date||"", home:{name:event.home_team?.name||"Home",teamId:String(event.home_team?.id||""),score:Number.isFinite(hs)?hs:null}, away:{name:event.away_team?.name||"Away",teamId:String(event.away_team?.id||""),score:Number.isFinite(as)?as:null} };
           }).filter(match => {
             const day = String(match.date||"").slice(0,10).replace(/-/g,"");
             return day >= startRaw && day <= endRaw && match.id && match.home.name !== "Home" && match.away.name !== "Away";
@@ -6886,7 +6886,7 @@ const server = http.createServer(async (req, res) => {
         return {
           id: String(event.id || ""), leagueCode: league, league: event.league && event.league.name || league,
           state: status.state || "pre", clock: status.shortDetail || status.detail || "",
-          date: event.date || "", home: { name: home.team && (home.team.displayName || home.team.name) || "Home", score: Number.isFinite(hs) ? hs : null },
+          date: event.date || "", home: { name: home.team && (home.team.displayName || home.team.name) || "Home", teamId: String(home.team?.id || ""), score: Number.isFinite(hs) ? hs : null },
           away: { name: away.team && (away.team.displayName || away.team.name) || "Away", score: Number.isFinite(as) ? as : null }
         };
       }).filter(match => match.id && match.home.name !== "Home" && match.away.name !== "Away")
@@ -7031,7 +7031,7 @@ const server = http.createServer(async (req, res) => {
           state,
           date: event.date || "",
           home: { name: home.team && (home.team.displayName || home.team.name) || "Home", score: Number.isFinite(hs) ? hs : null },
-          away: { name: away.team && (away.team.displayName || away.team.name) || "Away", score: Number.isFinite(as) ? as : null },
+          away: { name: away.team && (away.team.displayName || away.team.name) || "Away", teamId: String(away.team?.id || ""), score: Number.isFinite(as) ? as : null },
           halfTime: {
             home: Number.isFinite(Number(home.linescores?.find(row => Number(row.period) === 1)?.value ?? home.linescores?.[0]?.value)) ? Number(home.linescores?.find(row => Number(row.period) === 1)?.value ?? home.linescores?.[0]?.value) : null,
             away: Number.isFinite(Number(away.linescores?.find(row => Number(row.period) === 1)?.value ?? away.linescores?.[0]?.value)) ? Number(away.linescores?.find(row => Number(row.period) === 1)?.value ?? away.linescores?.[0]?.value) : null
