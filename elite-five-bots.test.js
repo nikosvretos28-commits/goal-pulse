@@ -85,3 +85,29 @@ test("daily chief analyst does not manufacture performance recommendations from 
   assert.equal(analysis.recommendations.length, 0);
   assert.equal(analysis.baseline.verifiedSettled, 3);
 });
+
+test("verifies first-half settlement using separate half-time and full-time scores", () => {
+  const r = normalizeRecord(row({ payload: {
+    ...row().payload, betOutcome: "won", betScoreScope: "first_half",
+    betFinalScore: "4-2", betHalfTimeScore: "2-1"
+  }}));
+  assert.equal(r.verified, true);
+  assert.equal(r.scoreScope, "first_half");
+  assert.equal(r.finalScore, "4-2");
+});
+
+test("verifies second-half settlement with its own scope and required half-time evidence", () => {
+  const r = normalizeRecord(row({ payload: {
+    ...row().payload, betOutcome: "lost", betScoreScope: "second_half",
+    betFinalScore: "4-2", betHalfTimeScore: "2-1"
+  }}));
+  assert.equal(r.verified, true);
+  assert.equal(r.scoreScope, "second_half");
+});
+
+test("does not verify a period settlement when its half-time score is missing", () => {
+  const r = normalizeRecord(row({ payload: {
+    ...row().payload, betScoreScope: "second_half", betHalfTimeScore: null
+  }}));
+  assert.equal(r.verified, false);
+});
