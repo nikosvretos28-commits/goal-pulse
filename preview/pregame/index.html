@@ -93,34 +93,58 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
     return r.json();
    };
    const current=await fetchSeason(season);
-   const currentMatches=Array.isArray(current.matches)?current.matches:[];
-   const needsPrevious=(leagueFixtures.length?leagueFixtures:[{home:'',away:'',kickoff}]).some(fixture=>{
-    const usable=currentMatches.filter(m=>m.state==='post'&&Date.parse(m.date)<Date.parse(fixture.kickoff));
-    const home=usable.filter(m=>(fixture.homeId&&m.home?.teamId&&String(m.home.teamId)===String(fixture.homeId))||same(m.home?.name,fixture.home)).length;
-    const away=usable.filter(m=>(fixture.awayId&&m.away?.teamId&&String(m.away.teamId)===String(fixture.awayId))||same(m.away?.name,fixture.away)).length;
-    return home<6||away<6;
+   const usableBeforeKickoff=(snapshot,fixture)=>window.GoalMatrixPregame.filterHistoryAsOf(
+    Array.isArray(snapshot?.matches)?snapshot.matches:[],fixture.kickoff
+   );
+   const venueCounts=(matches,fixture)=>({
+    home:window.GoalMatrixPregame.venueStats(matches,fixture.home,'home',fixture.homeId).sample,
+    away:window.GoalMatrixPregame.venueStats(matches,fixture.away,'away',fixture.awayId).sample
    });
-   let previous=null,previousError=null;
-   if(needsPrevious){
-    try{previous=await fetchSeason(season-1)}catch(error){previousError=String(error.message||error)}
+   const fixtures=leagueFixtures.length?leagueFixtures:[{home:'',away:'',homeId:'',awayId:'',kickoff}];
+   let matches=[...(Array.isArray(current.matches)?current.matches:[])];
+   const usedSnapshots=[current];
+   let previousSeasonError=null;
+   const missingSamples=()=>fixtures.some(fixture=>{
+    const counts=venueCounts(usableBeforeKickoff({matches},fixture),fixture);
+    return counts.home<6||counts.away<6;
+   });
+   for(let offset=1;missingSamples()&&offset<=5;offset++){
+    try{
+     const previous=await fetchSeason(season-offset);
+     if(!Array.isArray(previous.matches)||previous.partial===true||previous.stale===true||
+        !['PitchAPI','ESPN public scoreboard'].includes(String(previous.source||''))||
+        !Number.isFinite(Date.parse(previous.fetchedAt||''))||
+        Date.parse(previous.fetchedAt)>Date.now()||
+        Date.now()-Date.parse(previous.fetchedAt)>24*60*60*1000){
+      previousSeasonError='Previous season '+(season-offset)+' was partial, stale, or unverified';
+      break;
+     }
+     const seen=new Set(matches.map(match=>String(match.id||'')).filter(Boolean));
+     for(const match of previous.matches){
+      const id=String(match.id||'');
+      if(id&&!seen.has(id)){seen.add(id);matches.push(match)}
+     }
+     usedSnapshots.push(previous);
+    }catch(error){
+     previousSeasonError=String(error.message||error);
+     break;
+    }
    }
-   const matches=[...currentMatches],seen=new Set(currentMatches.map(m=>String(m.id||'')));
-   if(previous&&Array.isArray(previous.matches))for(const match of previous.matches){
-    const id=String(match.id||'');if(id&&!seen.has(id)){seen.add(id);matches.push(match)}
-   }
-   const fetched=[current.fetchedAt,previous?.fetchedAt].map(Date.parse).filter(Number.isFinite);
+   const fetched=usedSnapshots.map(snapshot=>Date.parse(snapshot.fetchedAt||'')).filter(Number.isFinite);
+   const anySnapshotPartial=usedSnapshots.some(snapshot=>snapshot.partial===true||snapshot.stale===true);
+   const samplesStillMissing=missingSamples();
    return {
     matches,
     meta:{
      source:current.source||'ESPN public scoreboard',
      fetchedAt:fetched.length?new Date(Math.min(...fetched)).toISOString():current.fetchedAt||null,
-     partial:current.partial===true||(previous?.partial===true),
-     stale:current.stale===true||(previous?.stale===true),
+     partial:current.partial===true||anySnapshotPartial||Boolean(previousSeasonError&&samplesStillMissing),
+     stale:current.stale===true||usedSnapshots.some(snapshot=>snapshot.stale===true),
      successfulWindows:current.successfulWindows??null,
      totalWindows:current.totalWindows??null,
-     previousSeason:previous?season-1:null,
-     previousSeasonError:previousError,
-     previousSeasonMatches:previous?.matches?.length||0
+     previousSeasons:usedSnapshots.slice(1).map((snapshot,index)=>Number(snapshot.season)||season-index-1),
+     previousSeasonError,
+     previousSeasonMatches:matches.length-(Array.isArray(current.matches)?current.matches.length:0)
     }
    };
   })();
