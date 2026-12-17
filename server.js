@@ -2924,6 +2924,31 @@ function publicSeasonUsage(evidence) {
   return { current, previous };
 }
 
+// Expose only the verified venue-rate fields needed to explain a saved public proposal.
+function publicProposalVenueStats(evidence, side) {
+  let payload = evidence;
+  if (typeof payload === "string") {
+    try { payload = JSON.parse(payload); } catch { return null; }
+  }
+  const stats = payload && typeof payload === "object" ? payload[side === "home" ? "homeStats" : "awayStats"] : null;
+  if (!stats || typeof stats !== "object") return null;
+  const sample = Number(stats.sample);
+  const firstHalfSample = Number(stats.firstHalfSample);
+  const rate = value => {
+    const number = Number(value);
+    return value !== null && value !== undefined && Number.isFinite(number) && number >= 0 && number <= 1 ? number : null;
+  };
+  if (!Number.isSafeInteger(sample) || sample < 0) return null;
+  return {
+    sample,
+    over15: rate(stats.over15),
+    over25: rate(stats.over25),
+    btts: rate(stats.btts),
+    firstHalfOver05: rate(stats.firstHalfOver05),
+    firstHalfSample: Number.isSafeInteger(firstHalfSample) && firstHalfSample >= 0 ? firstHalfSample : 0
+  };
+}
+
 // Last scan's per-fixture display record (in memory only; no schema change, never used for decisions).
 function publicEvaluations(list) {
   const out = {};
@@ -3030,6 +3055,8 @@ const server = http.createServer(async (req, res) => {
         kickoff_at: row.kickoff_at, home_team: row.home_team, away_team: row.away_team,
         market: row.market, model_version: row.model_version, source: row.source,
         outcome: row.outcome || "pending",
+        home_stats: publicProposalVenueStats(row.evidence, "home"),
+        away_stats: publicProposalVenueStats(row.evidence, "away"),
         final_home_score: row.final_home_score ?? null,
         final_away_score: row.final_away_score ?? null,
         result_source: row.result_source || null, settled_at: row.settled_at || null,
