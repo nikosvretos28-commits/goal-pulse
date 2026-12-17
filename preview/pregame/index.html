@@ -80,16 +80,45 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
   for(const m of games){const ih=same(m.home.name,team);if(Number((ih?m.home:m.away).score)>0)scored++;if(Number((ih?m.away:m.home).score)>0)conceded++}
   return {n:games.length,scored,conceded};
  }
- async function loadHistory(code,kickoff){
+ async function loadHistory(code,kickoff,leagueFixtures=[]){
   const season=seasonFor(code,kickoff),key=code+':'+season;
   if(historyCache.has(key))return historyCache.get(key);
   const promise=(async()=>{
-   const r=await fetch(API+'/api/competition-history?league='+encodeURIComponent(code)+'&season='+season,{cache:'no-store',signal:AbortSignal.timeout(120000)});
-   if(!r.ok)throw new Error('history HTTP '+r.status);
-   const j=await r.json();
+   const fetchSeason=async value=>{
+    const r=await fetch(API+'/api/competition-history?league='+encodeURIComponent(code)+'&season='+value,{cache:'no-store',signal:AbortSignal.timeout(120000)});
+    if(!r.ok)throw new Error('history HTTP '+r.status+' · season '+value);
+    return r.json();
+   };
+   const current=await fetchSeason(season);
+   const currentMatches=Array.isArray(current.matches)?current.matches:[];
+   const needsPrevious=(leagueFixtures.length?leagueFixtures:[{home:'',away:'',kickoff}]).some(fixture=>{
+    const usable=currentMatches.filter(m=>m.state==='post'&&Date.parse(m.date)<Date.parse(fixture.kickoff));
+    const home=usable.filter(m=>same(m.home?.name,fixture.home)).length;
+    const away=usable.filter(m=>same(m.away?.name,fixture.away)).length;
+    return home<6||away<6;
+   });
+   let previous=null,previousError=null;
+   if(needsPrevious){
+    try{previous=await fetchSeason(season-1)}catch(error){previousError=String(error.message||error)}
+   }
+   const matches=[...currentMatches],seen=new Set(currentMatches.map(m=>String(m.id||'')));
+   if(previous&&Array.isArray(previous.matches))for(const match of previous.matches){
+    const id=String(match.id||'');if(id&&!seen.has(id)){seen.add(id);matches.push(match)}
+   }
+   const fetched=[current.fetchedAt,previous?.fetchedAt].map(Date.parse).filter(Number.isFinite);
    return {
-    matches:Array.isArray(j.matches)?j.matches:[],
-    meta:{source:j.source||'ESPN public scoreboard',fetchedAt:j.fetchedAt||null,partial:j.partial===true,stale:j.stale===true,successfulWindows:j.successfulWindows??null,totalWindows:j.totalWindows??null}
+    matches,
+    meta:{
+     source:current.source||'ESPN public scoreboard',
+     fetchedAt:fetched.length?new Date(Math.min(...fetched)).toISOString():current.fetchedAt||null,
+     partial:current.partial===true||(previous?.partial===true),
+     stale:current.stale===true||(previous?.stale===true),
+     successfulWindows:current.successfulWindows??null,
+     totalWindows:current.totalWindows??null,
+     previousSeason:previous?season-1:null,
+     previousSeasonError:previousError,
+     previousSeasonMatches:previous?.matches?.length||0
+    }
    };
   })();
   historyCache.set(key,promise);try{return await promise}catch(e){historyCache.delete(key);throw e}
@@ -207,7 +236,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
     const batch=selectedLeagues.slice(i,i+4);
     const results=await Promise.all(batch.map(async code=>{
      const fixture=fixtures.find(m=>m.code===code);
-     try{return [code,await loadHistory(code,fixture.kickoff),null]}
+     try{return [code,await loadHistory(code,fixture.kickoff,fixtures.filter(item=>item.code===code)),null]}
      catch(e){return [code,[],String(e.message||e)]}
     }));
     for(const [code,h,error] of results){historyMap.set(code,h);if(error)historyErrors.set(code,error)}
