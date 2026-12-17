@@ -259,8 +259,8 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    }
    await loadPublicProposals();
    cards.innerHTML=fixtures.slice(0,40).map(m=>renderFixture(m,historyMap.get(m.code)||{matches:[],meta:{}},historyErrors.get(m.code)||(!historyMap.has(m.code)?'Δεν φορτώθηκε ιστορικό για τη συγκεκριμένη διοργάνωση':null))).join('');
-   const pickCount=fixtures.slice(0,40).filter(m=>{const h=historyMap.get(m.code);if(!h)return false;return window.GoalMatrixPregame.evaluateFixture({home:m.home,away:m.away,homeTeamId:m.homeId,awayTeamId:m.awayId,kickoffAt:m.kickoff,history:h.matches,historyMeta:h.meta}).status==='selected'}).length;
-   status.textContent=fixtures.length+' επερχόμενοι αγώνες · '+historyMap.size+'/'+selectedLeagues.length+' διοργανώσεις ελέγχθηκαν · '+pickCount+' υποψήφιες προτάσεις Pregame';
+   const pickCount=fixtures.slice(0,40).filter(m=>serverProposalsByFixture.has(String(m.id))).length;
+   status.textContent=fixtures.length+' επερχόμενοι αγώνες · '+historyMap.size+'/'+selectedLeagues.length+' διοργανώσεις ελέγχθηκαν · '+pickCount+' καταχωρισμένες προτάσεις στο Pregame ledger';
   }catch(error){
    empty.hidden=false;empty.innerHTML='<b>Δεν ολοκληρώθηκε η σύνδεση</b><p>'+esc(error.message||error)+' · Δεν δημιουργήθηκαν προτάσεις.</p>';status.textContent='Σφάλμα ανάκτησης δεδομένων';
   }finally{button.disabled=false}
