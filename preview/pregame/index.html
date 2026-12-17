@@ -161,13 +161,13 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
   const serverEvaluation=serverEvaluations[String(match.id)]||null;
   // Server scan is authoritative for displayed samples/rates; local evaluation is fallback only.
   const mergeVerifiedStats=(serverStats,localStats)=>{
-   const server=serverStats&&typeof serverStats==='object'?serverStats:{};
-   const local=localStats&&typeof localStats==='object'?localStats:{};
-   const merged={...local,...server};
-   for(const key of ['over15','over25','btts','scored','conceded','firstHalfOver05'])if(merged[key]==null&&local[key]!=null)merged[key]=local[key];
-   merged.sample=Math.max(Number(server.sample||0),Number(local.sample||0));
-   merged.firstHalfSample=Math.max(Number(server.firstHalfSample||0),Number(local.firstHalfSample||0));
-   return merged;
+   const server=serverStats&&typeof serverStats==='object'?serverStats:null;
+   const local=localStats&&typeof localStats==='object'?localStats:null;
+   // Keep each rate and its denominator from the same verified history calculation.
+   // Never combine a server percentage with a different local sample count.
+   if(server&&Number(server.sample||0)>0)return server;
+   if(local&&Number(local.sample||0)>0)return local;
+   return server||local||{};
   };
   const hs=mergeVerifiedStats(serverEvaluation?.home_stats,decision.homeStats);
   const as=mergeVerifiedStats(serverEvaluation?.away_stats,decision.awayStats);
@@ -203,11 +203,12 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
      : serverReason==='selected'
       ? '<div class="notice" style="margin:14px 0;border-color:#8b6a36"><strong>ΕΠΙΛΟΓΗ SERVER · ΧΩΡΙΣ ΕΓΓΡΑΦΗ LEDGER</strong>Ο server επέστρεψε επιτυχή αξιολόγηση, αλλά δεν βρέθηκε αποθηκευμένη πρόταση. Δεν θεωρείται ενεργή.</div>'
       : '<div class="notice" style="margin:14px 0"><strong>ΧΩΡΙΣ ΠΡΟΤΑΣΗ</strong>'+esc(reasons[serverReason]||reasons[decision.reason]||'Τα στοιχεία δεν πληρούν τα κριτήρια επιλογής.')+(serverReason==='insufficient_venue_sample'&&hs&&as?' <br><small>Εντός έδρας '+Number(hs.sample||0)+'/6 · εκτός έδρας '+Number(as.sample||0)+'/6'+venueDiag(decision.diagnostics)+'</small>':'')+'</div>';
+  const observed=(rate,sample)=>rate==null?'Μη διαθέσιμο':fmt(rate)+' ('+Number(sample||0)+' αγώνες)';
   const lines=[
-   market('Over 1.5',fmt(homeHasSample?hs.over15:null)+' / '+fmt(awayHasSample?as.over15:null),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
-   market('Over 2.5',fmt(homeHasSample?hs.over25:null)+' / '+fmt(awayHasSample?as.over25:null),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
-   market('Over 0.5 · 1ο ημίχρονο',fmt(homeHasHalfSample?hs.firstHalfOver05:null)+' / '+fmt(awayHasHalfSample?as.firstHalfOver05:null),'Επαληθευμένη συχνότητα ημιχρόνου · εντός / εκτός έδρας'),
-   market('Goal-Goal',fmt(homeHasSample?hs.btts:null)+' / '+fmt(awayHasSample?as.btts:null),'Ιστορική συχνότητα BTTS · εντός / εκτός έδρας')
+   market('Over 1.5',observed(hs.over15,hs.sample)+' / '+observed(as.over15,as.sample),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
+   market('Over 2.5',observed(hs.over25,hs.sample)+' / '+observed(as.over25,as.sample),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
+   market('Over 0.5 · 1ο ημίχρονο',observed(hs.firstHalfOver05,hs.firstHalfSample)+' / '+observed(as.firstHalfOver05,as.firstHalfSample),'Επαληθευμένη συχνότητα ημιχρόνου · εντός / εκτός έδρας'),
+   market('Goal-Goal',observed(hs.btts,hs.sample)+' / '+observed(as.btts,as.sample),'Ιστορική συχνότητα BTTS · εντός / εκτός έδρας')
   ].join('');
   const trends=serverEvaluation?.trends||decision.trends||null;
   const trendLine=(label,row)=>label+': W/D/L '+row.wins+'/'+row.draws+'/'+row.losses+' · unbeaten '+(row.wins+row.draws)+'/'+row.sample+' · CS '+row.cleanSheets+'/'+row.sample+' · FTS '+row.failedToScore+'/'+row.sample+' · 2+ scored/conceded '+row.scoredTwoPlus+'/'+row.concededTwoPlus+' · O1.5/O2.5 '+row.over15+'/'+row.over25+' · BTTS '+row.btts+'/'+row.sample;
