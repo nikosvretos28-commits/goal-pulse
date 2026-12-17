@@ -2939,7 +2939,8 @@ function publicEvaluations(list) {
       trends: item.trends && typeof item.trends === "object" ? item.trends : null,
       diagnostics: item.diagnostics && typeof item.diagnostics === "object" ? item.diagnostics : null,
       primary: item.primary && typeof item.primary === "object" ? item.primary : null,
-      candidates: Array.isArray(item.candidates) ? item.candidates : []
+      candidates: Array.isArray(item.candidates) ? item.candidates : [],
+      history_rows: Array.isArray(item.history_rows) ? item.history_rows : []
     };
   }
   return out;
