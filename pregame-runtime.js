@@ -87,6 +87,8 @@ function summarizeEvaluations(evaluations) {
   let fixturesUsingPreviousSeasons = 0;
   let missingHomeSamples = 0;
   let missingAwaySamples = 0;
+  const insufficientFixtures = [];
+  const staleFixtures = [];
   for (const row of rows) {
     const reason = String(row?.reason || "unknown");
     reasons[reason] = (reasons[reason] || 0) + 1;
@@ -103,9 +105,41 @@ function summarizeEvaluations(evaluations) {
     currentHistoryMatches += Number.isFinite(current) ? current : 0;
     previousHistoryMatches += Number.isFinite(previous) ? previous : 0;
     if (previous > 0) fixturesUsingPreviousSeasons++;
+    if (reason === "insufficient_venue_sample") {
+      insufficientFixtures.push({
+        league: row?.league_code || null,
+        fixtureId: row?.fixture_id || null,
+        home: row?.home_team || null,
+        away: row?.away_team || null,
+        homeSample: home,
+        awaySample: away,
+        homeAnyVenue: Number(row?.diagnostics?.home?.anyVenue || 0),
+        awayAnyVenue: Number(row?.diagnostics?.away?.anyVenue || 0),
+        homeAliases: row?.diagnostics?.home?.possibleOtherSpellings || [],
+        awayAliases: row?.diagnostics?.away?.possibleOtherSpellings || [],
+        historyMatches: Number(row?.history_matches || 0),
+        previousMatches: Number(row?.season_usage?.previous || 0)
+      });
+    }
+    if (reason === "history_is_stale" || reason === "history_is_partial" ||
+        reason === "history_freshness_unverified_or_expired" || reason === "history_source_unverified") {
+      staleFixtures.push({
+        league: row?.league_code || null,
+        fixtureId: row?.fixture_id || null,
+        home: row?.home_team || null,
+        away: row?.away_team || null,
+        reason,
+        historySource: row?.history_source || null,
+        fetchedAt: row?.history_fetched_at || null,
+        historyPartial: row?.history_partial === true,
+        historyStale: row?.history_stale === true
+      });
+    }
   }
   return {
     evaluated: rows.length,
+    insufficientFixtures,
+    staleFixtures,
     reasons,
     venueSampleReady,
     insufficientVenueSample,
@@ -242,6 +276,10 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
       // Display-only record of what this scan checked; it never feeds back into the decision.
       evaluations.push({
         fixture_id: String(fixture.id),
+        league_code: String(fixture.leagueCode || ""),
+        home_team: String(fixture.homeTeam || ""),
+        away_team: String(fixture.awayTeam || ""),
+        kickoff_at: fixture.kickoffAt || null,
         season_usage: { current: seasonUsage.current, previous: seasonUsage.previous },
         reason: decision.status === "selected" && decision.primary ? "selected" : String(decision.reason || "no_pick"),
         history_matches: decision.historyMatches || 0,
