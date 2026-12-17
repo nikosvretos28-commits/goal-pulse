@@ -172,7 +172,7 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
           return true;
         }).map(match => ({
           ...match,
-          historySeason: Number.isInteger(Number(previous.season)) ? Number(previous.season) : seasonOffset,
+          historySeason: Number.isInteger(Number(previous.season)) ? Number(previous.season) : (seasonOffset === -1 ? "previous" : seasonOffset),
           historySource: previous.source || null
         }));
         historyMatches = [...historyMatches, ...uniquePrevious];
