@@ -179,13 +179,13 @@ function evaluateFixture({ home, away, homeTeamId = "", awayTeamId = "", kickoff
   }
 
   const candidates = [];
-  const add = (marketId, rates, labels) => {
+  const add = (marketId, rates, labels, samples = null) => {
     if (rates.every(rate => rate !== null && rate >= MIN_SUPPORT)) {
       candidates.push({
         marketId,
         supportRate: Number(Math.min(...rates).toFixed(4)),
         evidence: labels.map((label, index) => ({ label, rate: rates[index] })),
-        independentSamples: { homeVenue: homeStats.sample, awayVenue: awayStats.sample }
+        independentSamples: samples || { homeVenue: homeStats.sample, awayVenue: awayStats.sample }
       });
     }
   };
@@ -195,7 +195,8 @@ function evaluateFixture({ home, away, homeTeamId = "", awayTeamId = "", kickoff
     ["Home team's home scoring rate", "Home team's home conceding rate", "Away team's away scoring rate", "Away team's away conceding rate"]);
   if (homeStats.firstHalfSample >= MIN_SAMPLE && awayStats.firstHalfSample >= MIN_SAMPLE) {
     add("first_half_over_0_5", [homeStats.firstHalfOver05, awayStats.firstHalfOver05],
-      ["Home team's home first-half Over 0.5 rate", "Away team's away first-half Over 0.5 rate"]);
+      ["Home team's home first-half Over 0.5 rate", "Away team's away first-half Over 0.5 rate"],
+      { homeVenue: homeStats.firstHalfSample, awayVenue: awayStats.firstHalfSample });
   }
 
   candidates.sort((a, b) => b.supportRate - a.supportRate);
