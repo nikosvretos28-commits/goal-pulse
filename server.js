@@ -2924,6 +2924,18 @@ function publicSeasonUsage(evidence) {
   return { current, previous };
 }
 
+// Last scan's per-fixture display record (in memory only; no schema change, never used for decisions).
+function publicEvaluations(list) {
+  const out = {};
+  for (const item of Array.isArray(list) ? list : []) {
+    const id = String(item && item.fixture_id || "");
+    if (!id) continue;
+    out[id] = { season_usage: publicSeasonUsage({ seasonUsage: item.season_usage }), reason: String(item.reason || "") };
+  }
+  return out;
+}
+
+let pregameLastEvaluations = {};
 let pregamePublicScanAt = 0;
 let pregamePublicScanPromise = null;
 const PREGAME_PUBLIC_SCAN_COOLDOWN_MS = 10 * 60 * 1000;
@@ -2986,6 +2998,7 @@ const server = http.createServer(async (req, res) => {
         try {
           scanResult = await pregamePublicScanPromise;
           pregamePublicScanAt = Date.now();
+          pregameLastEvaluations = publicEvaluations(scanResult && scanResult.evaluations);
         } finally {
           pregamePublicScanPromise = null;
         }
@@ -3008,7 +3021,7 @@ const server = http.createServer(async (req, res) => {
         season_usage: publicSeasonUsage(row.evidence)
       }));
       res.setHeader("Cache-Control", "no-store, max-age=0");
-      return send(res, 200, { ok: true, count: proposals.length, proposals, scan: scanResult ? scanResult.summary : null, scanError });
+      return send(res, 200, { ok: true, count: proposals.length, proposals, scan: scanResult ? scanResult.summary : null, scanError, evaluations: pregameLastEvaluations });
     } catch (error) {
       console.error("[Pregame] public proposal read failed:", error.message || error);
       return send(res, 503, { ok: false, error: "Pregame proposals could not be loaded" });

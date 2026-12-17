@@ -127,9 +127,13 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
     };
 
     const summary = { date: dateKey, fixtures: fixtures.length, competitionsAvailable: leagueCounts.size, competitionsChecked: histories.size, selected: 0, saved: 0, duplicates: 0, rejected: 0, skippedUnscannedCompetitions: Math.max(0, leagueCounts.size - histories.size) };
+    const evaluations = [];
     for (const fixture of fixtures) {
       const current = histories.get(fixture.leagueCode);
-      if (!current || current.error || !Array.isArray(current.matches)) { summary.rejected++; continue; }
+      if (!current || current.error || !Array.isArray(current.matches)) {
+        evaluations.push({ fixture_id: String(fixture.id), season_usage: null, reason: "history_request_failed" });
+        summary.rejected++; continue;
+      }
       const nowMs = clock().getTime();
       const currentMatches = filterHistoryAsOf(current.matches, fixture.kickoffAt);
       const currentHomeSample = venueStats(currentMatches, fixture.homeTeam, "home").sample;
@@ -186,6 +190,12 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
         historyMeta,
         now: nowMs
       });
+      // Display-only record of what this scan checked; it never feeds back into the decision.
+      evaluations.push({
+        fixture_id: String(fixture.id),
+        season_usage: { current: seasonUsage.current, previous: seasonUsage.previous },
+        reason: decision.status === "selected" && decision.primary ? "selected" : String(decision.reason || "no_pick")
+      });
       if (decision.status !== "selected" || !decision.primary) { summary.rejected++; continue; }
       const source = String(current.source || "");
       const market = MARKET_MAP[decision.primary.marketId];
@@ -223,7 +233,7 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
       });
       if (saved.created) summary.saved++; else summary.duplicates++;
     }
-    return { ok: true, modelVersion: MODEL_VERSION, summary };
+    return { ok: true, modelVersion: MODEL_VERSION, summary, evaluations };
   }
 
   async function settlePending() {
