@@ -131,7 +131,11 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    ? {status:'no_pick',reason:'history_request_failed',candidates:[],historyMatches:0}
    : window.GoalMatrixPregame.evaluateFixture({home:match.home,away:match.away,homeTeamId:match.homeId,awayTeamId:match.awayId,kickoffAt:match.kickoff,history,historyMeta:meta});
   const fmt=v=>v==null?'Μη διαθέσιμο':Math.round(v*100)+'%';
-  const hs=decision.homeStats||{},as=decision.awayStats||{};
+  const serverEvaluation=serverEvaluations[String(match.id)]||null;
+  // Server scan is authoritative for displayed samples/rates; local evaluation is fallback only.
+  const hs=serverEvaluation?.home_stats||decision.homeStats||{};
+  const as=serverEvaluation?.away_stats||decision.awayStats||{};
+  const displayHistoryMatches=serverEvaluation?Number(serverEvaluation.history_matches||0):Number(decision.historyMatches||0);
   const venueSampleReady=Number(hs.sample||0)>=6&&Number(as.sample||0)>=6;
   const candidate=decision.primary||null;
   const labels={full_time_over_1_5:'Over 1.5 · τελικό',full_time_over_2_5:'Over 2.5 · τελικό',first_half_over_0_5:'Over 0.5 · 1ο ημίχρονο',both_teams_to_score:'Goal-Goal'};
@@ -151,7 +155,6 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    no_market_passed_policy:'Καμία από τις επιτρεπόμενες αγορές δεν πέρασε το όριο 70%.',
    invalid_fixture_identity_or_kickoff:'Δεν επιβεβαιώθηκε η ταυτότητα ή η ώρα του αγώνα.'
   };
-  const serverEvaluation=serverEvaluations[String(match.id)]||null;
   const persistedProposal=serverProposalsByFixture.get(String(match.id))||null;
   const serverReason=serverEvaluation?.reason||'';
   const proposal=persistedProposal
@@ -169,13 +172,13 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    market('Over 0.5 · 1ο ημίχρονο',fmt(venueSampleReady&&Number(hs.firstHalfSample||0)>=6&&Number(as.firstHalfSample||0)>=6?hs.firstHalfOver05:null)+' / '+fmt(venueSampleReady&&Number(hs.firstHalfSample||0)>=6&&Number(as.firstHalfSample||0)>=6?as.firstHalfOver05:null),'Επαληθευμένη συχνότητα ημιχρόνου · εντός / εκτός έδρας'),
    market('Goal-Goal',fmt(venueSampleReady?hs.btts:null)+' / '+fmt(venueSampleReady?as.btts:null),'Ιστορική συχνότητα BTTS · εντός / εκτός έδρας')
   ].join('');
-  const trends=decision.trends||null;
+  const trends=serverEvaluation?.trends||decision.trends||null;
   const trendLine=(label,row)=>label+': W/D/L '+row.wins+'/'+row.draws+'/'+row.losses+' · unbeaten '+(row.wins+row.draws)+'/'+row.sample+' · CS '+row.cleanSheets+'/'+row.sample+' · FTS '+row.failedToScore+'/'+row.sample+' · 2+ scored/conceded '+row.scoredTwoPlus+'/'+row.concededTwoPlus+' · O1.5/O2.5 '+row.over15+'/'+row.over25+' · BTTS '+row.btts+'/'+row.sample;
   const trendHtml=trends
    ? '<div class="trend-context"><b>TOP TRENDS CONTEXT · ΕΝΔΕΙΞΕΙΣ ΑΠΟ ΤΟ ΙΔΙΟ ΙΣΤΟΡΙΚΟ</b><div style="margin-top:7px">'+esc(trendLine('Home last 6 at home',trends.home.lastSix))+'</div><div style="margin-top:5px">'+esc(trendLine('Away last 6 away',trends.away.lastSix))+'</div><div style="margin-top:5px">H2H τελευταίοι '+trends.headToHead.sample+': O1.5 '+trends.headToHead.over15+'/'+trends.headToHead.sample+' · O2.5 '+trends.headToHead.over25+'/'+trends.headToHead.sample+' · BTTS '+trends.headToHead.btts+'/'+trends.headToHead.sample+'</div><div style="margin-top:5px">Τα trends είναι περιγραφικό πλαίσιο από τα ίδια αποτελέσματα, όχι πρόσθετα ανεξάρτητα δείγματα. Οι αγορές ημιχρόνου αξιολογούνται ξεχωριστά μόνο με επαληθευμένα σκορ HT.</div></div>'
    : '';
   const quality=meta.partial?'ΜΕΡΙΚΟ':meta.stale?'ΠΑΛΑΙΟ':'ΕΛΕΓΧΟΣ ΠΟΙΟΤΗΤΑΣ';
-  return '<article class="fixture"><div class="fixture-top"><div><h3>'+esc(match.home)+' — '+esc(match.away)+'</h3><div class="meta">'+esc(match.league)+' · '+esc(dateLabel(match.kickoff))+' · '+esc(match.code)+'</div></div><span class="tag">'+(persistedProposal?'PREGAME PICK':quality)+'</span></div><div class="meta" style="margin-top:12px">Επαληθευμένα αποτελέσματα πριν από τη σέντρα: <b>'+Number(decision.historyMatches||0)+'</b> · Πηγή: '+esc(meta.source||'μη διαθέσιμη')+'</div>'+proposal+'<div class="evidence">'+lines+'</div>'+trendHtml+'<div class="foot">Η συχνότητα είναι ιστορική παρατήρηση, όχι πιθανότητα νίκης ή εγγύηση. Μοντέλο/αποδόσεις δεν έχουν βαθμονομηθεί ή συνδεθεί. Οι επιλεγμένες προτάσεις αποθηκεύονται αυτόματα από τον server στο Pregame ledger. Το κουμπί «Αποθήκευση προτάσεων & settlement» εκτελεί επιπλέον χειροκίνητη σάρωση και settlement.</div></article>';
+  return '<article class="fixture"><div class="fixture-top"><div><h3>'+esc(match.home)+' — '+esc(match.away)+'</h3><div class="meta">'+esc(match.league)+' · '+esc(dateLabel(match.kickoff))+' · '+esc(match.code)+'</div></div><span class="tag">'+(persistedProposal?'PREGAME PICK':quality)+'</span></div><div class="meta" style="margin-top:12px">Επαληθευμένα αποτελέσματα πριν από τη σέντρα: <b>'+displayHistoryMatches+'</b> · Πηγή: '+esc(meta.source||'μη διαθέσιμη')+'</div>'+proposal+'<div class="evidence">'+lines+'</div>'+trendHtml+'<div class="foot">Η συχνότητα είναι ιστορική παρατήρηση, όχι πιθανότητα νίκης ή εγγύηση. Μοντέλο/αποδόσεις δεν έχουν βαθμονομηθεί ή συνδεθεί. Οι επιλεγμένες προτάσεις αποθηκεύονται αυτόματα από τον server στο Pregame ledger. Το κουμπί «Αποθήκευση προτάσεων & settlement» εκτελεί επιπλέον χειροκίνητη σάρωση και settlement.</div></article>';
  }
  function renderProposals(rows){
   if(!Array.isArray(rows)||!rows.length){proposalLedger.innerHTML='<b>υποψήφιες προτάσεις Pregame · PERSISTED RECORDS</b><div style="margin-top:7px">Δεν έχουν αποθηκευτεί ακόμη προτάσεις.</div>';return}
