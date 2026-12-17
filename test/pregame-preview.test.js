@@ -96,9 +96,10 @@ test("Pregame displays observed rates from any verified sample without weakening
 
 test("Pregame preview falls back to locally verified venue stats when server stats are empty", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "preview", "pregame", "index.html"), "utf8");
-  assert.ok(html.includes("const mergeVerifiedStats=(serverStats,localStats)=>"), "server-empty stats must not override locally computed verified stats");
-  assert.ok(html.includes("if(server&&Number(server.sample||0)>0)return server"), "server rates must retain their own denominator");
-  assert.ok(html.includes("if(local&&Number(local.sample||0)>0)return local"), "local verified stats must be the fallback as a complete object");
+  assert.ok(html.includes("const mergeVerifiedStats=(persistedStats,serverStats,localStats)=>"), "stats must prefer saved proposal evidence before current server or local history");
+  assert.ok(html.includes("if(persisted&&Number(persisted.sample||0)>0)return persisted"), "saved proposal rates must retain their original denominator");
+  assert.ok(html.includes("if(server&&Number(server.sample||0)>0)return server"), "current server rates must be the next complete-object fallback");
+  assert.ok(html.includes("if(local&&Number(local.sample||0)>0)return local"), "local verified stats must remain the final complete-object fallback");
   assert.ok(!html.includes("merged.sample=Math.max(Number(server.sample||0),Number(local.sample||0))"), "must not combine a rate with a different sample denominator");
   assert.ok(html.includes("Math.max(Number(serverEvaluation?.history_matches||0),Number(decision.historyMatches||0))"), "zero server history count must not hide locally loaded history");
 });
