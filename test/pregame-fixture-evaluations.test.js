@@ -2,6 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const { canonicalFixtureIdentity } = require("../pregame-store");
 const path = require("node:path");
 const { createPregameRuntime } = require("../pregame-runtime");
 
@@ -121,5 +122,14 @@ test("Pregame card identity matches the server ledger canonical team and kickoff
   assert.deepEqual(
     persisted.get(proposalIdentityKey("Deportivo de La Coruña", "Sporting", "2026-12-17T20:00:00.000Z")),
     { market: "over_1_5" }
+  );
+  assert.equal(
+    proposalIdentityKey("Club Deportivo de La Coruña FC", "Sporting Football Club", "2026-12-17T20:00:00.000Z"),
+    canonicalFixtureIdentity({
+      fixtureId: "new-provider-id",
+      homeTeam: "Club Deportivo de La Coruña FC",
+      awayTeam: "Sporting Football Club",
+      kickoffAt: "2026-12-17T20:00:00.000Z"
+    })
   );
 });
