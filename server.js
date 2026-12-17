@@ -1776,6 +1776,7 @@ const cloudAlertPool = poolConnectionString && Pool ? new Pool({
 }) : null;
 const competitionHistoryStore = createCompetitionHistoryStore({ pool: analyticsPool });
 const pregameStore = analyticsPool ? createPregameStore({ pool: analyticsPool }) : null;
+const pregameMatchEventsCache = new Map();
 const pregameRuntime = pregameStore ? createPregameRuntime({
   store: pregameStore,
   fetchScoreboard: async date => {
@@ -1794,6 +1795,16 @@ const pregameRuntime = pregameStore ? createPregameRuntime({
     if (!response.ok) throw new Error("Pregame history HTTP " + response.status);
     const snapshot = await response.json();
     return { ...snapshot, season, seasonOffset: Number(options?.seasonOffset) || 0 };
+  },
+  fetchMatchEvents: async matchId => {
+    const id = String(matchId || "");
+    if (!/^m_[A-Za-z0-9]{6}$/.test(id)) return null;
+    const cached = pregameMatchEventsCache.get(id);
+    if (cached && Date.now() - cached.at < 24 * 60 * 60 * 1000) return cached.events;
+    const payload = await pitchGet("/v1/matches/" + encodeURIComponent(id) + "/events", 24 * 60 * 60 * 1000);
+    const events = Array.isArray(payload?.data?.events) ? payload.data.events : null;
+    if (events) pregameMatchEventsCache.set(id, { at: Date.now(), events });
+    return events;
   }
 }) : null;
 // Dedicated pool prevents shared analytics traffic from starving HI Activity history.
