@@ -160,11 +160,43 @@ function summarizeEvaluations(evaluations) {
   };
 }
 
-function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = () => new Date() } = {}) {
+function extractPitchApiHalfTime(events, finalHome, finalAway) {
+  if (!Array.isArray(events) || events.length === 0) return null;
+  if (finalHome == null || finalAway == null) return null;
+  const finalScore = [Number(finalHome), Number(finalAway)];
+  if (!finalScore.every(value => Number.isInteger(value) && value >= 0)) return null;
+  const goals = events.filter(event => String(event?.event_type || "").trim().toLowerCase() === "goal");
+  if (!goals.length) return finalScore[0] === 0 && finalScore[1] === 0 ? { home: 0, away: 0 } : null;
+  const readScore = event => {
+    if (event?.score_home == null || event?.score_away == null) return null;
+    const home = Number(event.score_home), away = Number(event.score_away);
+    return Number.isInteger(home) && home >= 0 && Number.isInteger(away) && away >= 0 ? { home, away } : null;
+  };
+  const lastGoalScore = readScore(goals[goals.length - 1]);
+  if (!lastGoalScore || lastGoalScore.home !== finalScore[0] || lastGoalScore.away !== finalScore[1]) return null;
+  let halfTime = { home: 0, away: 0 };
+  for (const goal of goals) {
+    const period = String(goal?.period || "").trim().toLowerCase();
+    const minute = Number(goal?.minute);
+    const score = readScore(goal);
+    if (!score || !Number.isInteger(minute) || minute < 0) return null;
+    if (period === "firsthalf") {
+      if (minute > 45) return null;
+      halfTime = score;
+    } else if (period !== "secondhalf") {
+      return null;
+    }
+  }
+  if (halfTime.home > finalScore[0] || halfTime.away > finalScore[1]) return null;
+  return halfTime;
+}
+
+function createPregameRuntime({ store, fetchScoreboard, fetchHistory, fetchMatchEvents, clock = () => new Date() } = {}) {
   if (!store || typeof store.saveProposal !== "function" ||
       typeof store.listPendingProposals !== "function" ||
       typeof store.settleProposal !== "function" ||
-      typeof fetchScoreboard !== "function" || typeof fetchHistory !== "function") {
+      typeof fetchScoreboard !== "function" || typeof fetchHistory !== "function" ||
+      (fetchMatchEvents != null && typeof fetchMatchEvents !== "function")) {
     throw new TypeError("Pregame runtime dependencies are required");
   }
 
@@ -278,6 +310,26 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
           partial: !combinedSnapshotsTrusted,
           stale: !combinedSnapshotsTrusted
         };
+      }
+
+      // PitchAPI season listings contain final scores but omit half-time scores.
+      // Lazily enrich only the exact home/away venue samples needed by this fixture.
+      if (current.source === "PitchAPI" && typeof fetchMatchEvents === "function") {
+        const homeIds = new Set(venueStats(historyMatches, fixture.homeTeam, "home", fixture.homeTeamId).matchIds);
+        const awayIds = new Set(venueStats(historyMatches, fixture.awayTeam, "away", fixture.awayTeamId).matchIds);
+        const requested = new Set();
+        for (const match of historyMatches) {
+          const needed = homeIds.has(String(match.id)) || awayIds.has(String(match.id));
+          const hasHalfTime = Number.isInteger(match.halfTime?.home) && match.halfTime.home >= 0 &&
+            Number.isInteger(match.halfTime?.away) && match.halfTime.away >= 0;
+          if (!needed || hasHalfTime || !/^m_[A-Za-z0-9]{6}$/.test(String(match.id || "")) || requested.has(String(match.id))) continue;
+          requested.add(String(match.id));
+          try {
+            const events = await fetchMatchEvents(String(match.id));
+            const halfTime = extractPitchApiHalfTime(events, match.home?.score, match.away?.score);
+            if (halfTime) match.halfTime = halfTime;
+          } catch { /* Missing or unverifiable event timelines remain unavailable. */ }
+        }
       }
 
       const decision = evaluateFixture({
@@ -425,4 +477,4 @@ function createPregameRuntime({ store, fetchScoreboard, fetchHistory, clock = ()
   return { scan, settlePending, run };
 }
 
-module.exports = { createPregameRuntime, extractFixtures, eventParts, summarizeEvaluations, isDomesticLeagueCode, MODEL_VERSION, MARKET_MAP };
+module.exports = { createPregameRuntime, extractFixtures, eventParts, extractPitchApiHalfTime, summarizeEvaluations, isDomesticLeagueCode, MODEL_VERSION, MARKET_MAP };
