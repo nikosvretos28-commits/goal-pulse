@@ -127,7 +127,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
   const lines=[
    market('Over 1.5',fmt(venueSampleReady?hs.over15:null)+' / '+fmt(venueSampleReady?as.over15:null),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
    market('Over 2.5',fmt(venueSampleReady?hs.over25:null)+' / '+fmt(venueSampleReady?as.over25:null),'Παρατηρημένη συχνότητα · εντός / εκτός έδρας'),
-   market('Over 0.5 · 1ο ημίχρονο','Μη διαθέσιμο','Δεν υπάρχουν επαληθευμένα δεδομένα ημιχρόνου'),
+   market('Over 0.5 · 1ο ημίχρονο',fmt(venueSampleReady&&Number(hs.firstHalfSample||0)>=6&&Number(as.firstHalfSample||0)>=6?hs.firstHalfOver05:null)+' / '+fmt(venueSampleReady&&Number(hs.firstHalfSample||0)>=6&&Number(as.firstHalfSample||0)>=6?as.firstHalfOver05:null),'Επαληθευμένη συχνότητα ημιχρόνου · εντός / εκτός έδρας'),
    market('Goal-Goal',fmt(venueSampleReady?hs.btts:null)+' / '+fmt(venueSampleReady?as.btts:null),'Ιστορική συχνότητα BTTS · εντός / εκτός έδρας')
   ].join('');
   const trends=decision.trends||null;
