@@ -57,7 +57,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    const identity=norm(homeName)+'||'+norm(awayName)+'||'+kickoffAt;
    if(seen.has(identity)||seen.has('id:'+id))continue;
    seen.add(identity);seen.add('id:'+id);
-   out.push({id,code,league:event.leagueName||code,home:homeName,away:awayName,kickoff:kickoffAt});
+   out.push({id,code,league:event.leagueName||code,home:homeName,homeId:String(home.team.id||''),away:awayName,awayId:String(away.team.id||''),kickoff:kickoffAt});
   }
   return out.sort((a,b)=>a.kickoff.localeCompare(b.kickoff));
  }
@@ -93,8 +93,8 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    const currentMatches=Array.isArray(current.matches)?current.matches:[];
    const needsPrevious=(leagueFixtures.length?leagueFixtures:[{home:'',away:'',kickoff}]).some(fixture=>{
     const usable=currentMatches.filter(m=>m.state==='post'&&Date.parse(m.date)<Date.parse(fixture.kickoff));
-    const home=usable.filter(m=>same(m.home?.name,fixture.home)).length;
-    const away=usable.filter(m=>same(m.away?.name,fixture.away)).length;
+    const home=usable.filter(m=>fixture.homeId&&m.home?.teamId?String(m.home.teamId)===String(fixture.homeId):same(m.home?.name,fixture.home)).length;
+    const away=usable.filter(m=>fixture.awayId&&m.away?.teamId?String(m.away.teamId)===String(fixture.awayId):same(m.away?.name,fixture.away)).length;
     return home<6||away<6;
    });
    let previous=null,previousError=null;
@@ -128,7 +128,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
   const history=historyResult?.matches||[],meta=historyResult?.meta||{};
   const decision=historyError
    ? {status:'no_pick',reason:'history_request_failed',candidates:[],historyMatches:0}
-   : window.GoalMatrixPregame.evaluateFixture({home:match.home,away:match.away,kickoffAt:match.kickoff,history,historyMeta:meta});
+   : window.GoalMatrixPregame.evaluateFixture({home:match.home,away:match.away,homeTeamId:match.homeId,awayTeamId:match.awayId,kickoffAt:match.kickoff,history,historyMeta:meta});
   const fmt=v=>v==null?'Μη διαθέσιμο':Math.round(v*100)+'%';
   const hs=decision.homeStats||{},as=decision.awayStats||{};
   const venueSampleReady=Number(hs.sample||0)>=6&&Number(as.sample||0)>=6;
@@ -242,7 +242,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
     for(const [code,h,error] of results){historyMap.set(code,h);if(error)historyErrors.set(code,error)}
    }
    cards.innerHTML=fixtures.slice(0,40).map(m=>renderFixture(m,historyMap.get(m.code)||{matches:[],meta:{}},historyErrors.get(m.code)||(!historyMap.has(m.code)?'Δεν φορτώθηκε ιστορικό για τη συγκεκριμένη διοργάνωση':null))).join('');
-   const pickCount=fixtures.slice(0,40).filter(m=>{const h=historyMap.get(m.code);if(!h)return false;return window.GoalMatrixPregame.evaluateFixture({home:m.home,away:m.away,kickoffAt:m.kickoff,history:h.matches,historyMeta:h.meta}).status==='selected'}).length;
+   const pickCount=fixtures.slice(0,40).filter(m=>{const h=historyMap.get(m.code);if(!h)return false;return window.GoalMatrixPregame.evaluateFixture({home:m.home,away:m.away,homeTeamId:m.homeId,awayTeamId:m.awayId,kickoffAt:m.kickoff,history:h.matches,historyMeta:h.meta}).status==='selected'}).length;
    status.textContent=fixtures.length+' επερχόμενοι αγώνες · '+historyMap.size+'/'+selectedLeagues.length+' διοργανώσεις ελέγχθηκαν · '+pickCount+' υποψήφιες προτάσεις Pregame';
   }catch(error){
    empty.hidden=false;empty.innerHTML='<b>Δεν ολοκληρώθηκε η σύνδεση</b><p>'+esc(error.message||error)+' · Δεν δημιουργήθηκαν προτάσεις.</p>';status.textContent='Σφάλμα ανάκτησης δεδομένων';
