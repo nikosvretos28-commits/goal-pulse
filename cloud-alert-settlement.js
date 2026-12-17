@@ -236,7 +236,7 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
     const pool = getPool();
     if (!pool || !(await ensureSchema())) return [];
     const safeLimit = Math.max(1, Math.min(90, Math.trunc(Number(limit) || 30)));
-    const cursor = /^\\d{8}$/.test(String(beforeDate || "")) ? String(beforeDate) : null;
+    const cursor = /^\d{8}$/.test(String(beforeDate || "")) ? String(beforeDate) : null;
     const result = await pool.query(`
       SELECT DISTINCT to_char((s.created_at + day_offsets.day_offset * INTERVAL '1 day') AT TIME ZONE 'UTC', 'YYYYMMDD') AS date
       FROM cloud_alert_v02_signals s
@@ -258,7 +258,7 @@ function createCloudAlertSettlement({ getPool, ensureSignalSchema = async () => 
         )
       ORDER BY date DESC LIMIT $1
     `, [safeLimit, cursor]);
-    return (result.rows || []).map(row => String(row.date || "")).filter(value => /^\\d{8}$/.test(value));
+    return (result.rows || []).map(row => String(row.date || "")).filter(value => /^\d{8}$/.test(value));
   }
 
   async function reconcileScoreboard(scoreboardBody, now = () => Date.now()) {

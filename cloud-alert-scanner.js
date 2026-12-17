@@ -134,7 +134,7 @@ function createCloudAlertScanner({
                 // Rewind only after keyset pagination confirms the cycle is exhausted.
                 historicalDateCursor = null;
               } else if (historicalDate) {
-                const historicalResponse = await fetchImpl(baseUrl.replace(/\\/$/, "") + "/api/scoreboard?date=" + historicalDate, {
+                const historicalResponse = await fetchImpl(baseUrl.replace(/\/$/, "") + "/api/scoreboard?date=" + historicalDate, {
                   headers: { Accept: "application/json" },
                   signal: AbortSignal.timeout(25_000)
                 });

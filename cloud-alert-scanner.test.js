@@ -309,7 +309,7 @@ test("Cloud scanner paginates every pending historical date beyond 30 without sk
       if (value.includes("/api/live-metrics")) {
         return { ok: true, async json() { return { updatedAt: new Date(clock).toISOString(), matches: [] }; } };
       }
-      const match = value.match(/\\/api\\/scoreboard\\?date=(\\d{8})$/);
+      const match = value.match(/\/api\/scoreboard\?date=(\d{8})$/);
       if (match) {
         visited.push(match[1]);
         return { ok: true, async json() { return { feeds: [{ code: "history", events: [{ id: match[1] }] }] }; } };
