@@ -105,6 +105,7 @@ test("server exposes sanitized evaluations and the card shows the server check",
 test("Pregame card identity matches the server ledger canonical team and kickoff normalization", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "preview", "pregame", "index.html"), "utf8");
   const store = fs.readFileSync(path.join(__dirname, "..", "pregame-store.js"), "utf8");
+  assert.ok(html.includes("const proposalIdentityKey="));
   assert.ok(html.includes("proposalIdentityKey(row.home_team,row.away_team,row.kickoff_at)"));
   assert.ok(html.includes("proposalIdentityKey(match.home,match.away,match.kickoff)"));
   assert.ok(html.includes("football|soccer|the"));
