@@ -84,6 +84,13 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
     "Pregame preview must map the no-market reason without mentioning a percentage cutoff");
 });
 
+test("Pregame preview falls back to locally verified venue stats when server stats are empty", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "preview", "pregame", "index.html"), "utf8");
+  assert.ok(html.includes("const mergeVerifiedStats=(serverStats,localStats)=>"), "server-empty stats must not override locally computed verified stats");
+  assert.ok(html.includes("merged.sample=Math.max(Number(server.sample||0),Number(local.sample||0))"), "display must preserve the strongest verified venue sample count");
+  assert.ok(html.includes("Math.max(Number(serverEvaluation?.history_matches||0),Number(decision.historyMatches||0))"), "zero server history count must not hide locally loaded history");
+});
+
 test("Embedded Pregame cards explain an insufficient venue sample with counts and diagnostics", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   assert.ok(html.includes("const pregameVenueDiagnostics="), "embedded Pregame must define the venue diagnostics helper");
