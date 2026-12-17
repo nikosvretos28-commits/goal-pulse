@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createPregameRuntime, extractFixtures } = require("../pregame-runtime");
+const { createPregameRuntime, extractFixtures, eventParts } = require("../pregame-runtime");
 
 const now = new Date("2026-12-15T06:00:00.000Z");
 const kickoff = "2026-12-15T08:00:00.000Z";
@@ -258,4 +258,30 @@ test("extractFixtures accepts provider-native PitchAPI competition IDs", () => {
   assert.equal(fixtures.length, 1);
   assert.equal(fixtures[0].leagueCode, "pitch.l-12345");
   assert.equal(fixtures[0].source, "PitchAPI");
+});
+
+test("eventParts preserves ESPN team IDs and verified first-period scores", () => {
+  const fixture = eventParts({ code: "eng.1", source: "ESPN" }, {
+    id: "fixture-ht", date: kickoff,
+    status: { type: { state: "post" } },
+    competitions: [{
+      status: { type: { state: "post" } },
+      competitors: [
+        { homeAway: "home", team: { id: "team-home-1", displayName: "Home" }, score: "2", linescores: [{ period: 1, value: "1" }] },
+        { homeAway: "away", team: { id: "team-away-2", displayName: "Away" }, score: "0", linescores: [{ period: 1, value: "0" }] }
+      ]
+    }]
+  });
+  assert.equal(fixture.homeTeamId, "team-home-1");
+  assert.equal(fixture.awayTeamId, "team-away-2");
+  assert.deepEqual(fixture.finalScore.halfTime, { home: 1, away: 0 });
+  const missing = eventParts({ code: "eng.1", source: "ESPN" }, {
+    id: "fixture-no-ht", date: kickoff,
+    status: { type: { state: "post" } },
+    competitions: [{ status: { type: { state: "post" } }, competitors: [
+      { homeAway: "home", team: { id: "h", displayName: "Home" }, score: "1" },
+      { homeAway: "away", team: { id: "a", displayName: "Away" }, score: "0" }
+    ] }]
+  });
+  assert.deepEqual(missing.finalScore.halfTime, { home: null, away: null });
 });
