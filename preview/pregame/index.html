@@ -160,9 +160,18 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
   const fmt=v=>v==null?'Μη διαθέσιμο':Math.round(v*100)+'%';
   const serverEvaluation=serverEvaluations[String(match.id)]||null;
   // Server scan is authoritative for displayed samples/rates; local evaluation is fallback only.
-  const hs=serverEvaluation?.home_stats||decision.homeStats||{};
-  const as=serverEvaluation?.away_stats||decision.awayStats||{};
-  const displayHistoryMatches=serverEvaluation?Number(serverEvaluation.history_matches||0):Number(decision.historyMatches||0);
+  const mergeVerifiedStats=(serverStats,localStats)=>{
+   const server=serverStats&&typeof serverStats==='object'?serverStats:{};
+   const local=localStats&&typeof localStats==='object'?localStats:{};
+   const merged={...local,...server};
+   for(const key of ['over15','over25','btts','scored','conceded','firstHalfOver05'])if(merged[key]==null&&local[key]!=null)merged[key]=local[key];
+   merged.sample=Math.max(Number(server.sample||0),Number(local.sample||0));
+   merged.firstHalfSample=Math.max(Number(server.firstHalfSample||0),Number(local.firstHalfSample||0));
+   return merged;
+  };
+  const hs=mergeVerifiedStats(serverEvaluation?.home_stats,decision.homeStats);
+  const as=mergeVerifiedStats(serverEvaluation?.away_stats,decision.awayStats);
+  const displayHistoryMatches=Math.max(Number(serverEvaluation?.history_matches||0),Number(decision.historyMatches||0));
   const venueSampleReady=Number(hs.sample||0)>=6&&Number(as.sample||0)>=6;
   const candidate=serverEvaluation?.primary||decision.primary||null;
   const labels={full_time_over_1_5:'Over 1.5 · τελικό',full_time_over_2_5:'Over 2.5 · τελικό',first_half_over_0_5:'Over 0.5 · 1ο ημίχρονο',both_teams_to_score:'Goal-Goal'};
