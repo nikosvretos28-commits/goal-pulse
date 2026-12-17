@@ -7766,7 +7766,7 @@ body{color:#63f5d0}
      const exactServerCheck=exactFixture(serverCheck)?serverCheck:null;
      // For a saved proposal, display the exact server evaluation that produced it.
      // Local current-season-only calculations are descriptive fallbacks, not its evidence.
-     const home=exactServerCheck?.home_stats||decision.homeStats||{},away=exactServerCheck?.away_stats||decision.awayStats||{},candidate=decision.primary||null;
+     const home=persistedProposal?.home_stats||exactServerCheck?.home_stats||decision.homeStats||{},away=persistedProposal?.away_stats||exactServerCheck?.away_stats||decision.awayStats||{},candidate=decision.primary||null;
      // Display each venue independently: one side meeting MIN_SAMPLE must not be hidden
      // just because the opposing side has fewer verified matches.
      const homeHasSample=Number(home.sample||0)>0;
