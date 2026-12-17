@@ -10,6 +10,7 @@ const { createMatrixAlertSettlement } = require("./matrix-alert-settlement");
 const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
+const { PENDING_OUTCOME_SQL_VALUES } = require("./settlement-status");
 const { getPeriodSettlementScore, extractEspnSummarySettlement, extractSportScoreSummarySettlement, parseOverLine, gradeOverMarket, canSettleOverWithoutStartScore, normalizeFixtureName, getProviderFixtureId, findUniqueCompletedFixture, rotateSettlementRows, prioritizeSettlementRows } = require("./settlement");
 const { REPAIR: MANUAL_SETTLEMENT_REPAIR, buildManualFirstHalfSettlement } = require("./manual-settlement");
 const { normalizeLiveMinute, getLiveMinuteNumber } = require("./live-minute");
@@ -496,7 +497,7 @@ async function prefetchPendingSportScoreSettlementDetails() {
   let cachedSkipped = 0;
   try {
     const pending = await analyticsPool.query(
-      "SELECT alert_id,payload,created_at FROM alert_history WHERE (lower(trim(COALESCE(payload->>'outcome',''))) IN ('','εκκρεμεί','pending','σε εκκρεμότητα','εκκρεμές') OR lower(trim(COALESCE(payload->>'betOutcome',''))) IN ('','εκκρεμεί','pending','σε εκκρεμότητα','εκκρεμές')) AND COALESCE(payload->>'level','AI')='AI' AND COALESCE(payload->>'eventId','') LIKE 'sportscore:%' AND COALESCE(payload->>'market','') ILIKE '%over%' AND COALESCE(payload->>'market','') NOT ILIKE '%asian%' AND COALESCE(payload->>'market','') NOT ILIKE '%corner%' ORDER BY created_at ASC LIMIT 50"
+      "SELECT alert_id,payload,created_at FROM alert_history WHERE (lower(trim(COALESCE(payload->>'outcome',''))) IN " + PENDING_OUTCOME_SQL_VALUES + " OR lower(trim(COALESCE(payload->>'betOutcome',''))) IN " + PENDING_OUTCOME_SQL_VALUES + ") AND COALESCE(payload->>'level','AI')='AI' AND COALESCE(payload->>'eventId','') LIKE 'sportscore:%' AND COALESCE(payload->>'market','') ILIKE '%over%' AND COALESCE(payload->>'market','') NOT ILIKE '%asian%' AND COALESCE(payload->>'market','') NOT ILIKE '%corner%' ORDER BY created_at ASC LIMIT 50"
     );
     for (const row of pending.rows || []) {
       if (attempted >= SPORT_SCORE_SETTLEMENT_PREFETCH_MAX) break;
@@ -4803,7 +4804,7 @@ const server = http.createServer(async (req, res) => {
           );
           if (repairedHalftime.rowCount) console.warn("Goal Pulse history repaired: reopened halftime alerts misgraded against first-half score", JSON.stringify({ repaired: repairedHalftime.rowCount }));
           const pending = await analyticsPool.query(
-            "SELECT alert_id,payload,created_at FROM alert_history WHERE (lower(trim(COALESCE(payload->>'outcome',''))) IN ('','εκκρεμεί','pending','σε εκκρεμότητα','εκκρεμές') OR lower(trim(COALESCE(payload->>'betOutcome',''))) IN ('','εκκρεμεί','pending','σε εκκρεμότητα','εκκρεμές')) AND COALESCE(payload->>'level','AI') IN ('AI','VIP') AND ((payload->>'market' ILIKE '%goal%' OR payload->>'market' ILIKE '%γκολ%' OR payload->>'market' ILIKE '%over%') OR (NULLIF(trim(payload->>'market'),'') IS NULL AND payload->>'source'='server-push' AND payload->>'startScore' IS NOT NULL AND ((NULLIF(trim(payload->>'home'),'') IS NOT NULL AND NULLIF(trim(payload->>'away'),'') IS NOT NULL) OR (jsonb_typeof(payload->'teams')='array' AND jsonb_array_length(payload->'teams') >= 2)))) AND COALESCE(payload->>'market','') NOT ILIKE '%ασιατ%' AND COALESCE(payload->>'market','') NOT ILIKE '%asian%' AND COALESCE(payload->>'market','') NOT ILIKE '%corner%' AND COALESCE(payload->>'market','') NOT ILIKE '%κόρνερ%' ORDER BY created_at ASC"
+            "SELECT alert_id,payload,created_at FROM alert_history WHERE (lower(trim(COALESCE(payload->>'outcome',''))) IN " + PENDING_OUTCOME_SQL_VALUES + " OR lower(trim(COALESCE(payload->>'betOutcome',''))) IN " + PENDING_OUTCOME_SQL_VALUES + ") AND COALESCE(payload->>'level','AI') IN ('AI','VIP') AND ((payload->>'market' ILIKE '%goal%' OR payload->>'market' ILIKE '%γκολ%' OR payload->>'market' ILIKE '%over%') OR (NULLIF(trim(payload->>'market'),'') IS NULL AND payload->>'source'='server-push' AND payload->>'startScore' IS NOT NULL AND ((NULLIF(trim(payload->>'home'),'') IS NOT NULL AND NULLIF(trim(payload->>'away'),'') IS NOT NULL) OR (jsonb_typeof(payload->'teams')='array' AND jsonb_array_length(payload->'teams') >= 2)))) AND COALESCE(payload->>'market','') NOT ILIKE '%ασιατ%' AND COALESCE(payload->>'market','') NOT ILIKE '%asian%' AND COALESCE(payload->>'market','') NOT ILIKE '%corner%' AND COALESCE(payload->>'market','') NOT ILIKE '%κόρνερ%' ORDER BY created_at ASC"
           );
           // Fetch historical scoreboard dates only when unresolved alerts actually need them.
           // This extends reconciliation beyond the previous fixed 2-day window without
@@ -5200,7 +5201,7 @@ const server = http.createServer(async (req, res) => {
                   alert.evaluatedAt = now;
                   alert.evaluationRule = "legacy_power_ranking_sibling_reconciliation";
                   alert.betSettlementReason = "Unanimous settlement inherited from settled Over alerts for the same fixture and half";
-                  const siblingWrite = await analyticsPool.query("UPDATE alert_history SET payload=$2::jsonb,updated_at=NOW() WHERE alert_id=$1 AND COALESCE(payload->>'betOutcome','pending') IN ('pending','') RETURNING alert_id", [row.alert_id, JSON.stringify(alert)]);
+                  const siblingWrite = await analyticsPool.query("UPDATE alert_history SET payload=$2::jsonb,updated_at=NOW() WHERE alert_id=$1 AND (lower(trim(COALESCE(payload->>'betOutcome','pending'))) IN " + PENDING_OUTCOME_SQL_VALUES + " OR lower(trim(COALESCE(payload->>'outcome','pending'))) IN " + PENDING_OUTCOME_SQL_VALUES + ") RETURNING alert_id", [row.alert_id, JSON.stringify(alert)]);
                   if (siblingWrite.rowCount !== 1) continue;
                   console.info("[settlement] Legacy Power Ranking alert reconciled from unanimous siblings:", JSON.stringify({ alertId: row.alert_id, eventId: alert.eventId || row.event_id || null, outcome: alert.betOutcome, score: alert.betFinalScore, siblingCount: siblings.length }));
                   continue;
@@ -5260,7 +5261,7 @@ const server = http.createServer(async (req, res) => {
             alert.evaluatedAt = now;
             alert.evaluationRule = firstHalf ? "end_of_first_half_score" : "end_of_match_score";
             const settledWrite = await analyticsPool.query(
-              "UPDATE alert_history SET payload=$2::jsonb,updated_at=NOW() WHERE alert_id=$1 AND COALESCE(payload->>'betOutcome','pending') IN ('pending','') RETURNING alert_id",
+              "UPDATE alert_history SET payload=$2::jsonb,updated_at=NOW() WHERE alert_id=$1 AND (lower(trim(COALESCE(payload->>'betOutcome','pending'))) IN " + PENDING_OUTCOME_SQL_VALUES + " OR lower(trim(COALESCE(payload->>'outcome','pending'))) IN " + PENDING_OUTCOME_SQL_VALUES + ") RETURNING alert_id",
               [row.alert_id, JSON.stringify(alert)]
             );
             if (settledWrite.rowCount !== 1) {
@@ -5297,7 +5298,7 @@ const server = http.createServer(async (req, res) => {
       if (await ensureAlertHistoryDb()) {
         try {
           const pendingAsian = await analyticsPool.query(
-            "SELECT alert_id,payload FROM alert_history WHERE payload->>'lineType'='asian' AND COALESCE(payload->>'betOutcome','pending') IN ('pending','') AND created_at > NOW() - INTERVAL '30 days' ORDER BY created_at ASC LIMIT 2000"
+            "SELECT alert_id,payload FROM alert_history WHERE payload->>'lineType'='asian' AND lower(trim(COALESCE(payload->>'betOutcome','pending'))) IN " + PENDING_OUTCOME_SQL_VALUES + " AND created_at > NOW() - INTERVAL '30 days' ORDER BY created_at ASC LIMIT 2000"
           );
           const finalFixtures = [];
           for (const event of scoreboardEvents) {
@@ -5376,7 +5377,7 @@ const server = http.createServer(async (req, res) => {
       if (await ensurePressureHunterDb()) {
         try {
           const pendingHunterRows = (await analyticsPool.query(
-            "SELECT alert_id,event_id,payload,created_at FROM pressure_hunter_history WHERE lower(trim(COALESCE(payload->>'outcome',''))) IN ('','εκκρεμεί','pending') ORDER BY created_at ASC"
+            "SELECT alert_id,event_id,payload,created_at FROM pressure_hunter_history WHERE lower(trim(COALESCE(payload->>'outcome','pending'))) IN " + PENDING_OUTCOME_SQL_VALUES + " ORDER BY created_at ASC"
           )).rows;
           const todayHunterUtc = new Date().toISOString().slice(0, 10).replace(/-/g, "");
           const hunterDates = new Set();
@@ -5536,7 +5537,7 @@ const server = http.createServer(async (req, res) => {
             const settled = settlePressureHunterRecord(hunter, matched.result, now);
             if (!settled) continue;
             const updated = await analyticsPool.query(
-              "UPDATE pressure_hunter_history SET payload=$2::jsonb WHERE alert_id=$1 AND lower(trim(COALESCE(payload->>'outcome',''))) IN ('','εκκρεμεί','pending') RETURNING alert_id",
+              "UPDATE pressure_hunter_history SET payload=$2::jsonb WHERE alert_id=$1 AND lower(trim(COALESCE(payload->>'outcome','pending'))) IN " + PENDING_OUTCOME_SQL_VALUES + " RETURNING alert_id",
               [row.alert_id, JSON.stringify(settled)]
             );
             if (updated.rowCount) console.info("[pressure-hunter] Signal settled:", JSON.stringify({
