@@ -43,6 +43,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\b(fc|cf|afc|sc|ac|club|de|the)\b/g,'').replace(/[^a-z0-9]/g,'');
  const same=(a,b)=>!!norm(a)&&norm(a)===norm(b);
+  const proposalIdentityKey=(home,away,kickoff)=>norm(home)+'||'+norm(away)+'||'+Date.parse(kickoff);
  const seasonFor=(code,date)=>{const d=new Date(date),y=d.getUTCFullYear(),m=d.getUTCMonth()+1;return ['bra.1','arg.1','usa.1','bra.copa_do_brazil','arg.copa','conmebol.libertadores','conmebol.sudamericana'].includes(code)?y:m>=7?y:y-1};
  const dateLabel=v=>new Date(v).toLocaleString('el-GR',{weekday:'short',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
  function fixturesFrom(payload){
@@ -155,7 +156,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    no_market_passed_policy:'Καμία από τις επιτρεπόμενες αγορές δεν πέρασε το όριο 70%.',
    invalid_fixture_identity_or_kickoff:'Δεν επιβεβαιώθηκε η ταυτότητα ή η ώρα του αγώνα.'
   };
-  const persistedProposal=serverProposalsByFixture.get(String(match.id))||null;
+  const persistedProposal=serverProposalsByFixture.get(String(match.id))||serverProposalsByFixture.get(proposalIdentityKey(match.home,match.away,match.kickoff))||null;
   const serverReason=serverEvaluation?.reason||'';
   const proposal=persistedProposal
    ? '<div class="notice" style="margin:14px 0;border-color:#24664f"><strong>ΠΡΟΤΑΣΗ PREGAME · ΚΑΤΑΧΩΡΙΣΜΕΝΗ ΣΤΟ LEDGER</strong>'+esc(({over_1_5:'Over 1.5',over_2_5:'Over 2.5',first_half_over_0_5:'Over 0.5 · 1ο ημίχρονο',btts_yes:'Goal-Goal'})[persistedProposal.market]||persistedProposal.market)+' · '+esc(String(persistedProposal.outcome||'pending').toUpperCase())+'</div>'
@@ -217,7 +218,7 @@ footer{margin-top:30px;color:#91a8b7;font-size:12px;text-align:center}
    const body=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error(body.error||('HTTP '+response.status));
    serverEvaluations=body.scanError?{}:(body.evaluations||{});
-   serverProposalsByFixture=new Map((body.proposals||[]).map(row=>[String(row.fixture_id),row]));
+   serverProposalsByFixture=new Map((body.proposals||[]).flatMap(row=>[[String(row.fixture_id),row],[proposalIdentityKey(row.home_team,row.away_team,row.kickoff_at),row]]));
    serverFeedAvailable=!body.scanError;serverFeedError=String(body.scanError||'');
    renderProposals(body.proposals||[]);
    return body;
