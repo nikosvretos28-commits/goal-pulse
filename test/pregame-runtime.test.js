@@ -285,3 +285,71 @@ test("eventParts preserves ESPN team IDs and verified first-period scores", () =
   });
   assert.deepEqual(missing.finalScore.halfTime, { home: null, away: null });
 });
+
+
+// Accumulate older complete seasons when the immediately previous season is
+// insufficient; do not lower the 6+6 venue sample requirement.
+test("scan continues through multiple prior seasons until both venue samples reach six", async () => {
+  const calls = [];
+  const saved = [];
+  const currentRows = historyRows().slice(0, 10); // five home + five away
+  const previousOne = historyRows().slice(0, 2).map((row, index) => ({
+    ...row, id: "p1-" + index,
+    date: new Date(Date.parse(row.date) - 365 * 86400000).toISOString()
+  })); // one home + one away
+  const previousTwo = historyRows().slice(0, 2).map((row, index) => ({
+    ...row, id: "p2-" + index,
+    date: new Date(Date.parse(row.date) - 730 * 86400000).toISOString()
+  })); // one home + one away
+  const runtime = createPregameRuntime({
+    store: {
+      async saveProposal(input) { saved.push(input); return { created: true }; },
+      async listPendingProposals() { return []; },
+      async settleProposal() { throw new Error("not used"); }
+    },
+    clock: () => now,
+    fetchScoreboard: async () => ({ feeds: [{ code: "eng.1", events: [
+      scoreboardEvent({ id: "fixture-three-seasons", date: kickoff, state: "pre", home: "Home FC", away: "Away FC" })
+    ] }] }),
+    fetchHistory: async (_league, _date, options = {}) => {
+      const offset = options.seasonOffset || 0;
+      calls.push(offset);
+      const matches = offset === -1 ? previousOne : offset === -2 ? previousTwo : currentRows;
+      return { source: "ESPN public scoreboard", season: 2026 + offset,
+        fetchedAt: now.toISOString(), partial: false, stale: false, matches };
+    }
+  });
+  const result = await runtime.scan({ date: "20261215" });
+  assert.deepEqual(calls, [0, -1, -2]);
+  assert.equal(result.summary.selected, 1);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].evidence.seasonUsage.current, 10);
+  assert.equal(saved[0].evidence.seasonUsage.previous, 4);
+  assert.equal(saved[0].evidence.historyMatches, 14);
+  assert.equal(saved[0].evidence.historyProvenance.filter(row => row.season === 2024).length, 2);
+});
+
+// A partial or stale older snapshot must never be blended into a qualifying pick.
+test("scan fails closed when an additional season snapshot is partial", async () => {
+  const saved = [];
+  const currentRows = historyRows().slice(0, 10);
+  const runtime = createPregameRuntime({
+    store: {
+      async saveProposal(input) { saved.push(input); return { created: true }; },
+      async listPendingProposals() { return []; },
+      async settleProposal() { throw new Error("not used"); }
+    },
+    clock: () => now,
+    fetchScoreboard: async () => ({ feeds: [{ code: "eng.1", events: [
+      scoreboardEvent({ id: "fixture-partial-older", date: kickoff, state: "pre", home: "Home FC", away: "Away FC" })
+    ] }] }),
+    fetchHistory: async (_league, _date, options = {}) => ({
+      source: "ESPN public scoreboard", fetchedAt: now.toISOString(),
+      partial: options.seasonOffset === -1, stale: false,
+      matches: options.seasonOffset === -1 ? historyRows().slice(0, 2) : currentRows
+    })
+  });
+  const result = await runtime.scan({ date: "20261215" });
+  assert.equal(saved.length, 0);
+  assert.equal(result.evaluations[0].reason, "history_is_partial");
+});
