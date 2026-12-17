@@ -49,6 +49,7 @@ test("PitchAPI event timeline reconstructs verified half-time scores and rejects
   assert.deepEqual(extractPitchApiHalfTime(events, 2, 1), { home: 1, away: 1 });
   assert.deepEqual(extractPitchApiHalfTime([{ event_type: "Card", minute: 20 }], 0, 0), { home: 0, away: 0 });
   assert.equal(extractPitchApiHalfTime([], 0, 0), null, "an empty event feed is not proof of a 0-0 half");
+  assert.equal(extractPitchApiHalfTime(events, null, 1), null, "null final scores are never coerced to zero");
   assert.equal(extractPitchApiHalfTime(events.slice(0, 2), 2, 1), null, "the last goal snapshot must reconcile to full time");
   assert.equal(extractPitchApiHalfTime([{ event_type: "Goal", minute: 50, period: "Unknown", score_home: 1, score_away: 0 }], 1, 0), null);
 });
