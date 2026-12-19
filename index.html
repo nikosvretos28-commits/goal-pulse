@@ -2938,6 +2938,7 @@ header {
  <button type="button" class="gp-section-button gp-matrix-analytics-button" data-gp-toggle="matrixAlertPanel" id="matrixAlertToggle">🧮 MATRIX ALERT <span class="gp-button-count" id="matrixAlertCount">HISTORY</span></button>
   <button type="button" class="gp-section-button" data-gp-toggle="cloudAlertPanel" id="cloudAlertToggle">☁️ CLOUD ALERT <span class="gp-button-count">V0.2</span></button>
 <button type="button" class="gp-section-button" id="liveIntelligenceToggle" aria-controls="liveIntelligencePanel" aria-expanded="false">🧠 LIVE INTELLIGENCE <span class="gp-button-count">15 METRICS</span></button>
+ <button type="button" class="gp-section-button gp-prematch-button" id="pregames260Toggle" aria-controls="pregames260Panel" aria-expanded="false">🎯 PRE-GAMES 2.60+ <span class="gp-button-count">SHADOW</span></button>
 </div>
 <div class="cloud-alert-quick-test" role="group" aria-label="Δοκιμαστική ειδοποίηση Cloud Alert">
  <div><strong>☁ CLOUD ALERT · TEST PUSH</strong><span>Άμεση δοκιμή push ειδοποίησης στο κινητό</span></div>
@@ -7838,3 +7839,16 @@ body{color:#63f5d0}
  button.addEventListener('click',()=>void load());
 })();
 </script>
+
+<section class="top-ai-alerts gp-prematch-panel" id="pregames260Panel" hidden aria-labelledby="pregames260Title">
+ <div class="top-ai-alerts-head"><div><h2 id="pregames260Title">🎯 PRE-GAMES 2.60+ · V1</h2><p>Ανεξάρτητη αξιολόγηση πέντε οικογενειών αγορών. Shadow Mode — χωρίς δημόσια alerts και χωρίς σύνδεση με τα υπάρχοντα τέσσερα Pregame markets.</p></div><div class="feed-actions"><button type="button" class="login" id="pregames260Refresh">↻ ΑΝΑΝΕΩΣΗ</button><button type="button" class="gm-panel-close" id="pregames260Close">✕ ΚΛΕΙΣΙΜΟ</button></div></div>
+ <p id="pregames260Status" class="gp-prematch-status" role="status" aria-live="polite">Έλεγχος Shadow Mode…</p>
+ <div id="pregames260Ledger" aria-live="polite"><div class="gp-trend-empty">Δεν έχουν δημοσιευτεί προτάσεις. Η λειτουργία ξεκινά σε Shadow Mode.</div></div>
+ <p class="top-ai-alert-privacy">Οι αποδόσεις, οι πιθανότητες και τα αποτελέσματα δεν επινοούνται. Κάθε απόφαση απαιτεί φρέσκα πεδία, βαθμονομημένο μοντέλο και επιβεβαιωμένη κάλυψη διοργάνωσης/αγοράς.</p>
+</section>
+<style>
+#pregames260Panel{border-color:rgba(95,220,166,.28)}
+#pregames260Panel .gp-prematch-status{color:#a7f0ce}
+#pregames260Panel .gp-trend-empty{padding:14px;border:1px solid rgba(95,220,166,.15);border-radius:10px;background:rgba(12,35,34,.45);color:var(--muted,#b7c7d3)}
+</style>
+<script src="/pregames-260-ui.js"></script>
