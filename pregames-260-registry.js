@@ -8,7 +8,7 @@ const LEAGUE_TIERS = Object.freeze(["TIER_1", "TIER_2", "TIER_3", "DISABLED"]);
 const FAMILY_REQUIREMENTS = Object.freeze({
   DRAW_1X2: ["odds", "homeWinProbability", "drawProbability", "awayWinProbability"],
   DC_AND_BTTS: ["odds", "jointProbability"],
-  TOTAL_GOALS: ["odds", "goalDistribution"],
+  TOTAL_GOALS: ["odds", "goalDistribution", "line"],
   OUTSIDER_ML: ["odds", "selectionWinProbability", "teamStrength"],
   CORNERS_OVER: ["odds", "cornerDistribution", "line"]
 });
