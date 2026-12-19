@@ -9227,7 +9227,7 @@ const server = http.createServer(async (req, res) => {
                 const liveRows = dateRows.filter(fixture => {
                   const rawPeriod = fixture?.matchPeriod || fixture?.match_period || "";
                   const rawStatus = fixture?.matchStatus || fixture?.match_status || fixture?.status || "";
-                  const normalize = value => String(value).trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\\s+/g, " ");
+                  const normalize = value => String(value).trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
                   const period = normalize(rawPeriod);
                   const status = normalize(rawStatus);
                   const livePeriods = new Set([
