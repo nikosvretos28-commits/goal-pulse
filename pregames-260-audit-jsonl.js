@@ -31,26 +31,39 @@ async function createAuditWriter({ledger,rootDir}={}){
   const current=running.then(run,run);running=current.catch(()=>{});return current;
  }
  async function rebuild(){
-  const rows=await ledger.listEvents({limit:5000});
-  const normalized=rows.map(row=>({
-   eventSeq:Number(row.event_seq),eventId:row.event_id,decisionKey:row.decision_key,eventType:row.event_type,
-   idempotencyKey:row.idempotency_key,payload:row.payload_json,recordedAtUtc:new Date(row.recorded_at_utc).toISOString(),
-   prevHash:row.prev_hash,eventHash:row.event_hash
-  }));
-  const integrity=verifyHashChain(normalized);
-  if(!integrity.valid)throw new Error("Shadow Ledger audit hash chain verification failed at "+integrity.eventId);
-  const groups=new Map();
-  for(const event of normalized){const day=event.recordedAtUtc.slice(0,10);if(!groups.has(day))groups.set(day,[]);groups.get(day).push(event);}
   await fs.mkdir(rootDir,{recursive:true});
-  for(const [day,events] of groups){
-   const file=path.join(rootDir,day+".jsonl");
-   const temp=file+".rebuild-"+process.pid;
-   await fs.writeFile(temp,events.map(event=>JSON.stringify(event)).join("\\n")+"\\n",{encoding:"utf8",mode:0o600});
-   await fs.rename(temp,file);
-  }
-  return{events:normalized.length,days:groups.size,integrity};
+  const touched=new Set(),tempFiles=new Map();
+  let afterEventSeq=0,total=0;
+  try{
+   while(true){
+    const rows=await ledger.listEvents({afterEventSeq,limit:1000});
+    if(!rows.length)break;
+    for(const row of rows){
+     const event={eventSeq:Number(row.event_seq),eventId:row.event_id,decisionKey:row.decision_key,eventType:row.event_type,idempotencyKey:row.idempotency_key,payload:row.payload_json,recordedAtUtc:new Date(row.recorded_at_utc).toISOString(),prevHash:row.prev_hash,eventHash:row.event_hash};
+     const day=event.recordedAtUtc.slice(0,10),file=path.join(rootDir,day+".jsonl");
+     if(!tempFiles.has(day)){const temp=file+".rebuild-"+process.pid;tempFiles.set(day,temp);await fs.writeFile(temp,"",{encoding:"utf8",mode:0o600});}
+     await fs.appendFile(tempFiles.get(day),JSON.stringify(event)+"\\n","utf8");
+     touched.add(day);total++;afterEventSeq=Number(row.event_seq);
+    }
+    if(rows.length<1000)break;
+   }
+   const ordered=[];
+   for(const day of touched){const raw=await fs.readFile(tempFiles.get(day),"utf8");ordered.push(...raw.trimEnd().split("\\n").filter(Boolean).map(line=>JSON.parse(line)));}
+   const integrity=verifyHashChain(ordered);
+   if(!integrity.valid)throw new Error("Shadow Ledger audit hash chain verification failed at "+integrity.eventId);
+   for(const day of touched)await fs.rename(tempFiles.get(day),path.join(rootDir,day+".jsonl"));
+   return{events:total,days:touched.size,integrity};
+  }catch(error){for(const temp of tempFiles.values())await fs.rm(temp,{force:true}).catch(()=>{});throw error;}
  }
- return{flush,rebuild};
+ async function pruneAuditFiles({retentionDays=365,now=new Date()}={}){
+  if(!Number.isInteger(retentionDays)||retentionDays<1)throw new TypeError("retentionDays must be a positive integer");
+  const cutoff=new Date(now).getTime()-retentionDays*86400000;
+  await fs.mkdir(rootDir,{recursive:true});
+  const names=await fs.readdir(rootDir);let removed=0;
+  for(const name of names){if(!/^\\d{4}-\\d{2}-\\d{2}\\.jsonl$/.test(name))continue;const day=Date.parse(name.slice(0,10)+"T00:00:00.000Z");if(Number.isFinite(day)&&day<cutoff){await fs.rm(path.join(rootDir,name),{force:true});removed++;}}
+  return{removed,retentionDays,sourceOfTruth:"PostgreSQL"};
+ }
+ return{flush,rebuild,pruneAuditFiles};
 }
 function verifyHashChain(events){
  let previous="GENESIS";
