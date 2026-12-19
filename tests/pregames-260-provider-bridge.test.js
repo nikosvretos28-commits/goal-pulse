@@ -13,7 +13,10 @@ test("provider bridge detects configured GoalMatrix credentials without exposing
   assert.ok(status.providers.every(provider => provider.configured));
   assert.equal(status.providers.filter(provider => provider.pregameOddsSource).length, 1);
   assert.equal(status.secretsExposed, false);
-  assert.equal(JSON.stringify(status).includes("secret"), false);
+  const serialized = JSON.stringify(status);
+  for (const secret of ["odds-secret", "pitch-secret", "soccer-secret", "goal-secret", "sport-secret"]) {
+    assert.equal(serialized.includes(secret), false, "provider secret must never appear in status output");
+  }
   assert.ok(status.providers.filter(provider => !provider.pregameOddsSource)
     .every(provider => provider.usableForPregameModel === false));
 });
