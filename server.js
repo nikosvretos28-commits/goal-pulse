@@ -41,6 +41,7 @@ const { getPregames260Mode } = require("./pregames-260-runtime-gate");
 const { createPregames260DurableServiceFactory } = require("./pregames-260-durable-service-factory");
 const { getMarketPolicy, VERSION: PREGAMES_260_VERSION } = require("./pregames-260-registry");
 const { createPregameOddsPapiClient } = require("./pregames-260-oddspapi");
+const { getOddsForMatch } = require("./odds-matcher");
 let pregames260OddsClient = null;
 const pregames260ProviderRequests = new Map();
 const { calculatePowerRankingScore, calculateAutonomousPowerRankingScore, confirmAutonomousPowerRankingObservation, isPowerRankingMinuteEligible, shouldEmitAutonomousPowerRankingAlert } = require("./power-ranking-trigger");
@@ -9769,6 +9770,47 @@ const server = http.createServer(async (req, res) => {
     if (matchRoute) {
       const [, id, endpoint] = matchRoute;
       return send(res, 200, await pitchGet("/v1/matches/" + id + "/" + endpoint));
+    }
+
+    if (url.pathname === "/api/matches-with-odds") {
+      if (req.method !== "POST") return send(res, 405, { error: "Method not allowed" });
+      // Standalone read-only odds enrichment for the central scoreboard.
+      // It deliberately does not depend on PRE-GAMES mode or touch alerts/ledger.
+      const clientIp = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "unknown").split(",")[0].trim().slice(0, 100);
+      const windowStart = Date.now() - 60_000;
+      const recentRequests = (pregames260ProviderRequests.get(clientIp) || []).filter(at => at > windowStart);
+      if (recentRequests.length >= 10) return send(res, 429, { error: "Odds enrichment request limit reached; try again shortly" });
+      recentRequests.push(Date.now());
+      pregames260ProviderRequests.set(clientIp, recentRequests);
+      const apiKey = getOddsPapiApiKey();
+      if (!apiKey) return send(res, 503, { error: "ODDSPAPI_API_KEY is not configured", providerConfigured: false });
+      try {
+        const body = await readJsonBody(req, 50000);
+        const matches = Array.isArray(body.matches) ? body.matches.slice(0, 50) : null;
+        if (!matches) return send(res, 400, { error: "matches must be an array" });
+        if (!pregames260OddsClient) pregames260OddsClient = createPregameOddsPapiClient({ apiKey, maxFixtures: 50 });
+        const now = Date.now();
+        const fixtures = await pregames260OddsClient.listUpcomingFixtures({
+          from: new Date(now).toISOString(),
+          to: new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString(),
+          limit: 50
+        });
+        const enriched = await Promise.all(matches.map(async match => {
+          const id = String(match?.id || "");
+          const central = {
+            home: String(match?.home || ""),
+            away: String(match?.away || ""),
+            league: String(match?.league || ""),
+            kickoff: Number(match?.kickoff)
+          };
+          if (!id || !Number.isFinite(central.kickoff) || central.kickoff <= now) return { id, odds: null };
+          const odds = await getOddsForMatch(central, fixtures, fixtureId => pregames260OddsClient.getFixtureOdds(fixtureId));
+          return { id, odds };
+        }));
+        return send(res, 200, { source: "OddsPapi", mode: "READ_ONLY", matches: enriched });
+      } catch (error) {
+        return send(res, Number(error.status) || 502, { error: error.message, code: error.code || null, source: "OddsPapi" });
+      }
     }
 
     if (url.pathname.startsWith("/api/pregames-260/provider/")) {
