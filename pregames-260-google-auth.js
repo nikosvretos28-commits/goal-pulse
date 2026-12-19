@@ -3,6 +3,8 @@ const crypto = require("node:crypto");
 const COOKIE = "pregames260_session";
 const STATE_COOKIE = "pregames260_oauth_state";
 const MAX_AGE = 8 * 60 * 60;
+let googleKeys = null;
+let googleKeysExpiresAt = 0;
 function config() {
   return {
     clientId: String(process.env.PREGAMES_260_GOOGLE_CLIENT_ID || ""),
@@ -29,6 +31,31 @@ function readSession(req) {
   if(!safeEqual(raw.slice(i+1),sign(payload,c.signingSecret))) return null;
   try { const data=JSON.parse(Buffer.from(payload,"base64url").toString("utf8")); if(data.exp<Date.now()/1000 || data.email!==c.allowedEmail) return null; return {email:data.email,expiresAt:data.exp}; } catch { return null; }
 }
+
+async function verifyGoogleIdToken(token,clientId) {
+  try {
+    const parts=String(token||"").split(".");
+    if(parts.length!==3) return null;
+    const header=JSON.parse(Buffer.from(parts[0],"base64url").toString("utf8"));
+    const claims=JSON.parse(Buffer.from(parts[1],"base64url").toString("utf8"));
+    if(header.alg!=="RS256" || !header.kid || !["accounts.google.com","https://accounts.google.com"].includes(claims.iss) ||
+      claims.aud!==clientId || !Number.isFinite(Number(claims.exp)) || Number(claims.exp)<=Date.now()/1000 ||
+      !Number.isFinite(Number(claims.iat)) || Number(claims.iat)>Date.now()/1000+60) return null;
+    if(!googleKeys || Date.now()>googleKeysExpiresAt) {
+      const response=await fetch("https://www.googleapis.com/oauth2/v3/certs");
+      if(!response.ok) return null;
+      const body=await response.json();
+      googleKeys=Array.isArray(body.keys)?body.keys:[];
+      googleKeysExpiresAt=Date.now()+60*60*1000;
+    }
+    const jwk=googleKeys.find(key=>key.kid===header.kid && key.alg==="RS256" && key.use==="sig");
+    if(!jwk) return null;
+    const publicKey=crypto.createPublicKey({key:jwk,format:"jwk"});
+    const valid=crypto.verify("RSA-SHA256",Buffer.from(parts[0]+"."+parts[1]),publicKey,Buffer.from(parts[2],"base64url"));
+    return valid?claims:null;
+  } catch { return null; }
+}
+
 async function handle(req,res,url,send) {
   if(!url.pathname.startsWith("/api/pregames-260/auth/")) return false;
   const c=config();
@@ -55,9 +82,8 @@ async function handle(req,res,url,send) {
     const tokenResponse=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({code:q.get("code"),client_id:c.clientId,client_secret:c.clientSecret,redirect_uri:c.redirectUri,grant_type:"authorization_code"})});
     const tokenData=await tokenResponse.json().catch(()=>({}));
     if(!tokenResponse.ok || !tokenData.id_token) { send(res,502,{error:"Google token exchange failed"}); return true; }
-    const verifyResponse=await fetch("https://oauth2.googleapis.com/tokeninfo?id_token="+encodeURIComponent(tokenData.id_token));
-    const identity=await verifyResponse.json().catch(()=>({}));
-    if(!verifyResponse.ok || identity.aud!==c.clientId || identity.email_verified!=="true" || String(identity.email||"").toLowerCase()!==c.allowedEmail || !safeEqual(identity.nonce||"",saved.nonce)) {
+    const identity=await verifyGoogleIdToken(tokenData.id_token,c.clientId);
+    if(!identity || identity.email_verified!=="true" || String(identity.email||"").toLowerCase()!==c.allowedEmail || !safeEqual(identity.nonce||"",saved.nonce)) {
       res.writeHead(302,{Location:"/?pregamesLogin=denied","Cache-Control":"no-store"}); res.end(); return true;
     }
     const sessionPayload=Buffer.from(JSON.stringify({email:c.allowedEmail,exp:Math.floor(Date.now()/1000)+MAX_AGE})).toString("base64url");
