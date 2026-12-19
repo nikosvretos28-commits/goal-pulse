@@ -9772,7 +9772,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method !== "GET") return send(res, 405, { error: "Method not allowed" });
       if (getPregames260Mode() === "OFF") return send(res, 503, { error: "PRE-GAMES 2.60+ is OFF", mode: "OFF" });
       const expectedToken = String(process.env.PREGAMES_260_ADMIN_TOKEN || "");
-      const suppliedToken = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+      const suppliedToken = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
       const crypto = require("node:crypto");
       const authorized = expectedToken.length > 0 && suppliedToken.length === expectedToken.length &&
         crypto.timingSafeEqual(Buffer.from(suppliedToken), Buffer.from(expectedToken));
@@ -9788,7 +9788,7 @@ const server = http.createServer(async (req, res) => {
           const fixtures = await client.listUpcomingFixtures({ from, to, limit: 50 });
           return send(res, 200, { source: "OddsPapi", mode: "READ_ONLY", publicAlertsCreated: false, fixtures });
         }
-        const oddsRoute = url.pathname.match(/^\\/api\\/pregames-260\\/provider\\/fixtures\\/(id[A-Za-z0-9_-]+)\\/odds$/);
+        const oddsRoute = url.pathname.match(/^\/api\/pregames-260\/provider\/fixtures\/(id[A-Za-z0-9_-]+)\/odds$/);
         if (oddsRoute) {
           const odds = await client.getFixtureOdds(oddsRoute[1]);
           return send(res, 200, { source: "OddsPapi", mode: "READ_ONLY", publicAlertsCreated: false, ...odds });
