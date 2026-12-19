@@ -9772,7 +9772,7 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname.startsWith("/api/pregames-260/ledger/")) {
       const expectedToken = String(process.env.PREGAMES_260_ADMIN_TOKEN || "");
-      const suppliedToken = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+      const suppliedToken = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
       const crypto = require("node:crypto");
       const authorized = expectedToken.length > 0 && suppliedToken.length === expectedToken.length &&
         crypto.timingSafeEqual(Buffer.from(suppliedToken), Buffer.from(expectedToken));
