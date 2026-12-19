@@ -12,8 +12,8 @@
    const healthResponse=await fetch("/api/pregames-260/health",{cache:"no-store"});
    const health=await healthResponse.json();
    if(!healthResponse.ok)throw new Error(health.error||"Health endpoint unavailable");
-   status.textContent="PRE-GAMES 2.60+ · "+health.version+" · "+health.mode+" · Δημόσια alerts: ΑΝΕΝΕΡΓΑ · Storage: "+(health.storageConfigured?"token-protected":"not configured");
-   if(!health.storageConfigured){
+   status.textContent="PRE-GAMES 2.60+ · "+health.version+" · "+health.mode+" · Δημόσια alerts: ΑΝΕΝΕΡΓΑ · Storage: "+(health.authConfigured?"token-protected":"not configured");
+   if(!health.authConfigured){
     list.innerHTML='<div class="gp-trend-empty">Το Shadow Mode είναι ενεργό, αλλά η πρόσβαση στο ledger παραμένει κλειστή μέχρι να ρυθμιστεί το PREGAMES_260_ADMIN_TOKEN. Δεν εμφανίζονται ούτε δημιουργούνται δημόσιες προτάσεις.</div>';
     return;
    }
