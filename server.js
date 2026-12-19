@@ -30,6 +30,10 @@ const { createCompetitionHistoryStore } = require("./competition-history-store")
 const { buildPreMatchMatchupContext, seasonBoundsForLeague, seasonEventFilterForLeague, scorePreMatchMatchupContext } = require("./pre-match-intelligence");
 const { createPregameStore } = require("./pregame-store");
 const { createPregameRuntime, summarizeEvaluations } = require("./pregame-runtime");
+const { gateDecision } = require("./pregames-260-gatekeeper");
+const { evaluateFamily } = require("./pregames-260-evaluators");
+const { createLedger } = require("./pregames-260-ledger");
+const { getMarketPolicy, VERSION: PREGAMES_260_VERSION } = require("./pregames-260-registry");
 const { calculatePowerRankingScore, calculateAutonomousPowerRankingScore, confirmAutonomousPowerRankingObservation, isPowerRankingMinuteEligible, shouldEmitAutonomousPowerRankingAlert } = require("./power-ranking-trigger");
 const { evaluatePressureHunter } = require("./pressure-hunter");
 const { evaluateGptGoalIntelligence } = require("./gpt-goal-intelligence");
@@ -66,6 +70,30 @@ const API_BASE = "https://api.pitchapi.dev";
 // Keep SportScore-to-PitchAPI live fallback calls comfortably below PitchAPI live endpoint limits.
 const pitchApiSportScoreFallbackRequestTimes = [];
 const PRE_MATCH_OVER_LINES = Object.freeze(["0.5","1.5","2.5","3.5","4.5","5.5","6.5"]);
+const PREGAMES_260_LEDGER_PATH = path.join(ROOT, "data", "pregames-260-shadow-ledger.jsonl");
+const pregames260Store = {
+  async append(row) {
+    const rows = await this.list({ limit: 5000 });
+    if (row.decisionId && rows.some(item => item.decisionId === row.decisionId)) {
+      const error = new Error("Duplicate PRE-GAMES 2.60+ decision");
+      error.code = "duplicate_decision";
+      throw error;
+    }
+    await fs.promises.mkdir(path.dirname(PREGAMES_260_LEDGER_PATH), { recursive: true });
+    await fs.promises.appendFile(PREGAMES_260_LEDGER_PATH, JSON.stringify(row) + "\n", { encoding: "utf8", mode: 0o600 });
+    return row;
+  },
+  async list({ limit = 100 } = {}) {
+    let raw = "";
+    try { raw = await fs.promises.readFile(PREGAMES_260_LEDGER_PATH, "utf8"); }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
+    return raw.split("\n").filter(Boolean).map(line => {
+      try { return JSON.parse(line); } catch { return null; }
+    }).filter(Boolean).slice(-Math.max(1, Math.min(5000, Number(limit) || 100)));
+  }
+};
+const pregames260Ledger = createLedger({ store: pregames260Store });
+
 
 // SportAPI is a strictly supplemental, budget-capped canary for cumulative live stats.
 // Free-plan guardrail: one fixture-list request per 10 minutes and at most one
@@ -9721,6 +9749,49 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, await pitchGet("/v1/matches/" + id + "/" + endpoint));
     }
 
+    if (url.pathname === "/api/pregames-260/health" && req.method === "GET") {
+      return send(res, 200, {
+        enabled: true, mode: "SHADOW", publicAlertsEnabled: false,
+        version: PREGAMES_260_VERSION, marketFamilies: ["DRAW_1X2", "DC_AND_BTTS", "TOTAL_GOALS", "OUTSIDER_ML", "CORNERS_OVER"],
+        ledgerAvailable: true, authConfigured: Boolean(process.env.PREGAMES_260_ADMIN_TOKEN)
+      });
+    }
+    if (url.pathname === "/api/pregames-260/shadow-ledger" && ["GET", "POST"].includes(req.method)) {
+      const expectedToken = String(process.env.PREGAMES_260_ADMIN_TOKEN || "");
+      const suppliedToken = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+      const crypto = require("node:crypto");
+      const authorized = expectedToken.length > 0 && suppliedToken.length === expectedToken.length &&
+        crypto.timingSafeEqual(Buffer.from(suppliedToken), Buffer.from(expectedToken));
+      if (!authorized) return send(res, expectedToken ? 401 : 503, { error: expectedToken ? "Unauthorized" : "PREGAMES_260_ADMIN_TOKEN is not configured" });
+      if (req.method === "GET") {
+        return send(res, 200, { mode: "SHADOW", rows: await pregames260Ledger.list({ limit: Number(url.searchParams.get("limit")) || 100 }) });
+      }
+      let raw = "";
+      for await (const chunk of req) {
+        raw += chunk.toString("utf8");
+        if (raw.length > 32768) return send(res, 413, { error: "Request body too large" });
+      }
+      let body;
+      try { body = JSON.parse(raw || "{}"); } catch { return send(res, 400, { error: "Invalid JSON" }); }
+      if (!body.input || typeof body.input !== "object" || !body.input.decisionId || !body.input.fixtureId) {
+        return send(res, 400, { error: "input.decisionId and input.fixtureId are required" });
+      }
+      let policy;
+      try { policy = getMarketPolicy(body.input.marketFamily); }
+      catch (error) { return send(res, 400, { error: error.message }); }
+      const gate = gateDecision(body.input, policy);
+      const evaluation = evaluateFamily({ ...body.input, minEV: policy.minEV, minConfidence: policy.minConfidence });
+      try {
+        const row = await pregames260Ledger.record({
+          input: body.input, gate, evaluation,
+          thresholdVersion: policy.version,
+          leagueProfileVersion: body.input.leagueProfile?.version || null
+        });
+        return send(res, 201, { mode: "SHADOW", publicAlertCreated: false, row });
+      } catch (error) {
+        return send(res, error.code === "duplicate_decision" ? 409 : 400, { error: error.message, code: error.code || null });
+      }
+    }
     if (url.pathname.startsWith("/api/")) return send(res, 404, { error: "Unknown API route" });
 
     const requested = url.pathname === "/" ? "/index.html" : decodeURIComponent(url.pathname);
