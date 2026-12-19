@@ -115,4 +115,14 @@ function createOddsMatcher({
   });
 }
 
-module.exports = { createOddsMatcher, matchFixture, normalize, isRealOdds };
+let legacyMatcher;
+async function getOddsForMatch(central, fixtures, fetchOdds) {
+  if (!legacyMatcher) legacyMatcher = createOddsMatcher();
+  const state = legacyMatcher.getStatus(central, fixtures, fetchOdds);
+  if (state.status !== "pending") return state.status === "available" ? state.odds : null;
+  await legacyMatcher.waitForIdle();
+  const settled = legacyMatcher.getStatus(central, fixtures, fetchOdds);
+  return settled.status === "available" ? settled.odds : null;
+}
+
+module.exports = { createOddsMatcher, matchFixture, normalize, isRealOdds, getOddsForMatch };
