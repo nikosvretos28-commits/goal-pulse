@@ -37,3 +37,4 @@ jobs:
         env:
           DATABASE_URL: postgres://goalpulse:goalpulse_test@localhost:5432/goalpulse_test
           TEST_DATABASE_URL: postgres://goalpulse:goalpulse_test@localhost:5432/goalpulse_test
+          PREGAMES_260_BOOT_ISOLATION_CI: "1"
