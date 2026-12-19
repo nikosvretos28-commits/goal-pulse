@@ -38,7 +38,8 @@ function createPregames260LedgerPg(pool,{clock=()=>new Date()}={}){
   return{inserted:true,eventId,eventHash};
  }
  async function upsertDecisionSnapshot(record){
-  const key=buildDecisionKey(record);\n  if(record.decisionKey&&record.decisionKey!==key)throw new TypeError("Supplied decisionKey does not match deterministic decision identity");
+  const key=buildDecisionKey(record);
+  if(record.decisionKey&&record.decisionKey!==key)throw new TypeError("Supplied decisionKey does not match deterministic decision identity");
   const skipped=record.skippedReason==="QUOTA_BUDGET_ZERO";
   const status=skipped?"SKIPPED":record.decisionStatus;
   if(!["ACCEPTED","REJECTED","SKIPPED"].includes(status))throw new TypeError("Invalid decisionStatus");
