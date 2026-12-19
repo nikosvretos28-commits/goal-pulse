@@ -37,6 +37,7 @@ const { createPregames260LedgerPg } = require("./pregames-260-ledger-pg");
 const { createAuditWriter } = require("./pregames-260-audit-jsonl");
 const { createShadowLedgerService } = require("./pregames-260-ledger-service");
 const { getPregames260Mode } = require("./pregames-260-runtime-gate");
+const { createPregames260DurableServiceFactory } = require("./pregames-260-durable-service-factory");
 const { getMarketPolicy, VERSION: PREGAMES_260_VERSION } = require("./pregames-260-registry");
 const { calculatePowerRankingScore, calculateAutonomousPowerRankingScore, confirmAutonomousPowerRankingObservation, isPowerRankingMinuteEligible, shouldEmitAutonomousPowerRankingAlert } = require("./power-ranking-trigger");
 const { evaluatePressureHunter } = require("./pressure-hunter");
@@ -1793,33 +1794,14 @@ const analyticsPool = poolConnectionString && Pool ? new Pool({
   idleTimeoutMillis: 10000,
   connectionTimeoutMillis: 15000
 }) : null;
-let pregames260DurableServicePromise = null;
-async function getPregames260DurableService() {
-  const mode = getPregames260Mode();
-  if (mode === "OFF") throw Object.assign(new Error("PRE-GAMES 2.60+ Shadow Ledger is OFF"), { status: 503, code: "SHADOW_LEDGER_OFF" });
-  if (!analyticsPool) throw Object.assign(new Error("PostgreSQL is not configured for PRE-GAMES 2.60+ ledger"), { status: 503 });
-  if (!pregames260DurableServicePromise) {
-    pregames260DurableServicePromise = (async () => {
-      // Read-only readiness check only. Schema creation is exclusively handled by the explicit CLI migration.
-      const schema = await analyticsPool.query(
-        "SELECT to_regclass('shadow_ledger.pregames_260_shadow_ledger') AS ledger, " +
-        "to_regclass('shadow_ledger.pregames_260_shadow_events') AS events, " +
-        "to_regclass('shadow_ledger.pregames_260_shadow_event_exports') AS exports"
-      );
-      const row = schema.rows[0] || {};
-      if (!row.ledger || !row.events || !row.exports) {
-        throw Object.assign(new Error("Shadow Ledger schema is missing; run the explicit staging migration before enabling the feature"), { status: 503, code: "SHADOW_LEDGER_SCHEMA_MISSING" });
-      }
-      const ledger = createPregames260LedgerPg(analyticsPool);
-      const auditWriter = await createAuditWriter({
-        ledger,
-        rootDir: path.join(ROOT, "data", "pregames-260-shadow-audit")
-      });
-      return createShadowLedgerService({ ledger, auditWriter });
-    })().catch(error => { pregames260DurableServicePromise = null; throw error; });
-  }
-  return pregames260DurableServicePromise;
-}
+const { getPregames260DurableService } = createPregames260DurableServiceFactory({
+  getMode: getPregames260Mode,
+  pool: analyticsPool,
+  createLedger: createPregames260LedgerPg,
+  createAuditWriter,
+  createService: createShadowLedgerService,
+  rootDir: path.join(ROOT, "data", "pregames-260-shadow-audit")
+});
 // Durable PostgreSQL quota: fail closed if storage is unavailable; shared across restarts/instances.
 const soccerDataRequestBudget = createDailyRequestBudget({
   pool: analyticsPool, provider: "soccer-data", limit: SOCCER_DATA_DAILY_REQUEST_LIMIT
@@ -9843,7 +9825,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/pregames-260/health" && req.method === "GET") {
       const mode = getPregames260Mode();
       return send(res, 200, {
-        enabled: mode !== "OFF", mode, publicAlertsEnabled: false,
+        enabled: mode === "SHADOW", mode, publicAlertsEnabled: false,
         version: PREGAMES_260_VERSION, marketFamilies: ["DRAW_1X2", "DC_AND_BTTS", "TOTAL_GOALS", "OUTSIDER_ML", "CORNERS_OVER"],
         ledgerConfigured: Boolean(analyticsPool), authConfigured: Boolean(process.env.PREGAMES_260_ADMIN_TOKEN)
       });
