@@ -3,6 +3,7 @@ const fs=require("node:fs/promises");
 const path=require("node:path");
 const crypto=require("node:crypto");
 const hash=value=>crypto.createHash("sha256").update(String(value)).digest("hex");
+function stableStringify(value){if(value===null||typeof value!=="object")return JSON.stringify(value);if(Array.isArray(value))return "["+value.map(stableStringify).join(",")+"]";return "{"+Object.keys(value).sort().map(k=>JSON.stringify(k)+":"+stableStringify(value[k])).join(",")+"}";}
 async function appendAuditEvent(filePath,event){
  await fs.mkdir(path.dirname(filePath),{recursive:true});
  const handle=await fs.open(filePath,"a",0o600);
@@ -21,7 +22,7 @@ async function createAuditWriter({ledger,rootDir}={}){
      let exists=false;
      try{const raw=await fs.readFile(file,"utf8");exists=raw.split("\n").some(line=>{try{return JSON.parse(line).eventId===locked.event_id;}catch{return false;}});}
      catch(error){if(error.code!=="ENOENT")throw error;}
-     if(!exists)await appendAuditEvent(file,{eventSeq:locked.event_seq,eventId:locked.event_id,decisionKey:locked.decision_key,eventType:locked.event_type,payload:locked.payload_json,recordedAtUtc:locked.recorded_at_utc,prevHash:locked.prev_hash,eventHash:locked.event_hash});
+     if(!exists)await appendAuditEvent(file,{eventSeq:locked.event_seq,eventId:locked.event_id,decisionKey:locked.decision_key,eventType:locked.event_type,idempotencyKey:locked.idempotency_key,payload:locked.payload_json,recordedAtUtc:locked.recorded_at_utc,prevHash:locked.prev_hash,eventHash:locked.event_hash});
      written++;
     });
    }
@@ -35,7 +36,7 @@ function verifyHashChain(events){
  let previous="GENESIS";
  for(const event of events){
   if(event.prevHash!==previous)return{valid:false,eventId:event.eventId,reason:"previous_hash_mismatch"};
-  const canonical=JSON.stringify({eventId:event.eventId,decisionKey:event.decisionKey,eventType:event.eventType,idempotencyKey:event.idempotencyKey,payload:event.payload,recordedAt:event.recordedAtUtc,prevHash:event.prevHash});
+  const canonical=stableStringify({eventId:event.eventId,decisionKey:event.decisionKey,eventType:event.eventType,idempotencyKey:event.idempotencyKey,payload:event.payload,recordedAt:event.recordedAtUtc,prevHash:event.prevHash});
   if(hash(canonical)!==event.eventHash)return{valid:false,eventId:event.eventId,reason:"event_hash_mismatch"};
   previous=event.eventHash;
  }
