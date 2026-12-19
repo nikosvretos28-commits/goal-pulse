@@ -298,6 +298,15 @@ header nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header nav a{f
 @media(max-width:520px){.live-row{grid-template-columns:24px minmax(0,1fr) auto minmax(0,1fr) 24px 38px;gap:4px;padding:10px 7px;font-size:11px}.live-row .crest img{width:20px;height:20px}.live-row .score{font-size:13px}.live-row .minute{font-size:9px;padding:4px 3px}}
 
 
+.match-odds{display:flex;flex-direction:column;gap:5px;margin:8px 0 2px;padding:8px 10px;border:1px solid #1d5360;border-radius:6px;background:linear-gradient(100deg,#0d2a35,#0a1c2a);min-width:0}
+.match-odds.unavailable{padding:5px 9px;border-color:#263b4c;background:#0a1b29;color:#8298aa;font-size:10px}
+.match-odds-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.match-odds-head strong{font-size:9px;letter-spacing:.45px;color:#67e6b0}
+.match-odds-head span{font-size:10px;color:#b8cbd8}
+.match-odds-prices{display:flex;gap:7px;flex-wrap:wrap}
+.match-odds-price{padding:4px 7px;border:1px solid #245064;border-radius:4px;background:#102b3b;color:#dcebf2;font-size:10px}
+.match-odds-price b{color:#7df0bb;font-variant-numeric:tabular-nums}
+.match-odds-foot{font-size:9px;color:#829eb0}
 /* MyGoal247-inspired match-centre layout in GoalMatrix colours */
 header{gap:14px;border-bottom-color:#1b354a}
 header nav{gap:clamp(8px,1.15vw,18px)}
@@ -3591,6 +3600,7 @@ function competitionLabel(code){
 }
 
 let active='live', allMatches=[], successfulFeeds=0, loadingScores=false, lastSuccessfulScoreUpdate=null;
+let centralOddsByMatchId=new Map(),centralOddsLastRequestedAt=0,centralOddsRequestToken=0;
 const missingLiveMatchSince=new Map();
 const LIVE_MATCH_MISSING_GRACE_MS=90000;
 let powerGamesUnlocked=true; let goalFlashMatchIds=[];
@@ -3606,13 +3616,38 @@ restoreMatchSnapshot();
 const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function statusFor(e){const s=e.competitions&&e.competitions[0]&&e.competitions[0].status&&e.competitions[0].status.type;return s&&s.state||'pre'}
 function teamBadge(team){const logo=String(team&&team.logo||'');return /^https?:\/\//i.test(logo)?'<img src="'+esc(logo)+'" alt="" loading="lazy" referrerpolicy="no-referrer">':'⚽'}
+function renderCentralOdds(matchId,matchState){
+ if(matchState!=='pre')return '';
+ const odds=centralOddsByMatchId.get(String(matchId));
+ if(!odds||odds.available!==true||!Array.isArray(odds.quotes)||!odds.quotes.length)return '<div class="match-odds unavailable"><span>Αποδόσεις μη διαθέσιμες</span></div>';
+ const groups=new Map();
+ for(const q of odds.quotes){if(!q||!q.bookmaker||!Number.isFinite(Number(q.price))||Number(q.price)<=1)continue;const key=String(q.bookmaker)+'|'+String(q.marketId);if(!groups.has(key))groups.set(key,{bookmaker:q.bookmaker,marketName:q.marketName||'Αγορά',quotes:[]});groups.get(key).quotes.push(q);}
+ const selected=[...groups.values()].sort((a,b)=>a.bookmaker.localeCompare(b.bookmaker))[0];
+ if(!selected)return '<div class="match-odds unavailable"><span>Αποδόσεις μη διαθέσιμες</span></div>';
+ const chips=selected.quotes.slice(0,3).map(q=>'<span class="match-odds-price">'+esc(q.outcomeName||q.outcomeId)+': <b>'+Number(q.price).toFixed(2)+'</b></span>').join('');
+ const timestamp=odds.updatedAt||selected.quotes.map(q=>q.changedAt||q.bookmakerChangedAt).find(Boolean)||'';
+ const timeLabel=timestamp&&Number.isFinite(Date.parse(timestamp))?new Date(timestamp).toLocaleTimeString('el-GR',{hour:'2-digit',minute:'2-digit'}):'';
+ return '<div class="match-odds"><div class="match-odds-head"><strong>ΠΡΑΓΜΑΤΙΚΕΣ ΑΠΟΔΟΣΕΙΣ</strong><span>'+esc(selected.bookmaker)+'</span></div><div class="match-odds-prices">'+chips+'</div><div class="match-odds-foot">'+esc(selected.marketName)+(timeLabel?' · ενημέρωση '+esc(timeLabel):'')+' · OddsPapi</div></div>';
+}
+async function refreshCentralOdds(matches){
+ const now=Date.now();if(now-centralOddsLastRequestedAt<60_000)return;
+ const candidates=(Array.isArray(matches)?matches:[]).filter(m=>m&&m.state==='pre'&&Number.isFinite(Number(m.kickoffAt))&&Number(m.kickoffAt)>now&&m.home?.name&&m.away?.name&&m.league).slice(0,50);
+ if(!candidates.length){centralOddsByMatchId=new Map();return;}
+ centralOddsLastRequestedAt=now;const token=++centralOddsRequestToken,dateAtRequest=selectedMatchDate;
+ try{
+  const response=await fetch(ANALYTICS_API+'/api/matches-with-odds',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({matches:candidates.map(m=>({id:String(m.id),home:m.home.name,away:m.away.name,league:m.league,kickoff:Number(m.kickoffAt)}))}),cache:'no-store',signal:AbortSignal.timeout(25000)});
+  if(!response.ok)throw new Error('Odds API HTTP '+response.status);
+  const payload=await response.json();if(token!==centralOddsRequestToken||dateAtRequest!==selectedMatchDate||!Array.isArray(payload.matches))return;
+  centralOddsByMatchId=new Map(payload.matches.filter(row=>row&&row.id&&row.odds?.available===true).map(row=>[String(row.id),row.odds]));render();
+ }catch(error){console.warn('OddsPapi central match enrichment unavailable:',error&&error.message||error);}
+}
 function cardFor(m){
  const state=m.state, c=m.league, home=m.home, away=m.away;
  const scoreHome=home.score==null?'–':home.score, scoreAway=away.score==null?'–':away.score;
  const label=state==='in'?'● LIVE':state==='post'?'ΟΛΟΚΛΗΡΩΘΗΚΕ':(m.clock||'ΠΡΟΣΕΧΗΣ');
  const matchTime=state==='in'?(m.clock||'LIVE'):state==='pre'?(m.clock||'ΠΡΟΣΕΧΗΣ'):(state==='post'?'FT':'');
  const minuteBadge=state==='in'&&/^\d{1,3}(?:\+\d{1,2})?′?$/.test(String(m.clock||''))?'<span class="minute">'+esc(String(m.clock).replace(/′?$/,'')+'′')+'</span>':'';
- return '<article class="match" data-event-id="'+esc(m.id)+'" data-favorite="'+(favoriteMatchIds.has(String(m.id))?'yes':'no')+'" data-status="'+(state==='in'?'live':state==='pre'?'upcoming':'finished')+'" data-match-date="'+esc(m.dateISO||'')+'" data-league-code="'+esc(m.leagueCode||'')+'" data-home="'+esc(home.name)+'" data-away="'+esc(away.name)+'" data-signal="no" data-search="'+esc((c+' '+home.name+' '+away.name).toLowerCase())+'"><div class="match-meta"><span>'+esc((matchTime?matchTime+' · ':'')+(m.country||'Διεθνής')+' · '+c.toUpperCase())+'</span><span class="'+(state==='in'?'match-live':'')+'">'+esc(label)+'</span></div><div class="teams"><div class="team">'+minuteBadge+'<span class="team-logo">'+teamBadge(home)+'</span>'+esc(home.name)+'</div><div class="match-score">'+esc(scoreHome)+' – '+esc(scoreAway)+'<small>'+(state==='in'?'LIVE':state==='post'?'FT':'PRE-MATCH')+'</small></div><div class="team away">'+esc(away.name)+'<span class="team-logo">'+teamBadge(away)+'</span></div></div><div class="match-bottom"><span class="subtle">'+esc((m.competitionType||'ΔΙΟΡΓΑΝΩΣΗ')+' · '+(m.date||''))+'</span><div style="display:flex;gap:5px"><button class="mini-btn favorite-toggle" type="button" data-favorite-id="'+esc(m.id)+'" aria-label="'+(favoriteMatchIds.has(String(m.id))?'Αφαίρεση από αγαπημένα':'Προσθήκη στα αγαπημένα')+'">'+(favoriteMatchIds.has(String(m.id))?'★':'☆')+'</button><button class="mini-btn" type="button" onclick="showDetails(this)">Ανάλυση αγώνα ↗</button></div></div></article>';
+ return '<article class="match" data-event-id="'+esc(m.id)+'" data-favorite="'+(favoriteMatchIds.has(String(m.id))?'yes':'no')+'" data-status="'+(state==='in'?'live':state==='pre'?'upcoming':'finished')+'" data-match-date="'+esc(m.dateISO||'')+'" data-league-code="'+esc(m.leagueCode||'')+'" data-home="'+esc(home.name)+'" data-away="'+esc(away.name)+'" data-signal="no" data-search="'+esc((c+' '+home.name+' '+away.name).toLowerCase())+'"><div class="match-meta"><span>'+esc((matchTime?matchTime+' · ':'')+(m.country||'Διεθνής')+' · '+c.toUpperCase())+'</span><span class="'+(state==='in'?'match-live':'')+'">'+esc(label)+'</span></div><div class="teams"><div class="team">'+minuteBadge+'<span class="team-logo">'+teamBadge(home)+'</span>'+esc(home.name)+'</div><div class="match-score">'+esc(scoreHome)+' – '+esc(scoreAway)+'<small>'+(state==='in'?'LIVE':state==='post'?'FT':'PRE-MATCH')+'</small></div><div class="team away">'+esc(away.name)+'<span class="team-logo">'+teamBadge(away)+'</span></div></div><div class="match-bottom"><span class="subtle">'+esc((m.competitionType||'ΔΙΟΡΓΑΝΩΣΗ')+' · '+(m.date||''))+'</span><div style="display:flex;gap:5px"><button class="mini-btn favorite-toggle" type="button" data-favorite-id="'+esc(m.id)+'" aria-label="'+(favoriteMatchIds.has(String(m.id))?'Αφαίρεση από αγαπημένα':'Προσθήκη στα αγαπημένα')+'">'+(favoriteMatchIds.has(String(m.id))?'★':'☆')+'</button><button class="mini-btn" type="button" onclick="showDetails(this)">Ανάλυση αγώνα ↗</button></div></div>'+renderCentralOdds(m.id,m.state)+'</article>';
 }
 let goalPopupQueue=[],goalPopupActive=false;
 let gpGoalAudioContext=null,gpGoalAudioUnlocked=false;
@@ -3911,6 +3946,7 @@ async function loadScores(){
   const stableMatches=[...mergedById.values()].sort((a,b)=>({in:0,pre:1,post:2}[a.state]??3)-({in:0,pre:1,post:2}[b.state]??3));
   saveMatchSnapshot(stableMatches);
   allMatches=stableMatches;
+  void refreshCentralOdds(stableMatches);
   lastSuccessfulScoreUpdate=new Date();
  }
  render();
