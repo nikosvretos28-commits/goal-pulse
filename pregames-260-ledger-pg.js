@@ -1,106 +1,107 @@
 "use strict";
-const crypto = require("node:crypto");
-const MARKET_FAMILIES = new Set(["DRAW_1X2","DC_AND_BTTS","TOTAL_GOALS","OUTSIDER_ML","CORNERS_OVER"]);
-const hash = value => crypto.createHash("sha256").update(String(value)).digest("hex");
+const crypto=require("node:crypto");
+const SCHEMA="shadow_ledger";
+const LEDGER=SCHEMA+".pregames_260_shadow_ledger";
+const EVENTS=SCHEMA+".pregames_260_shadow_events";
+const FAMILIES=new Set(["DRAW_1X2","DC_AND_BTTS","TOTAL_GOALS","OUTSIDER_ML","CORNERS_OVER"]);
+const hash=value=>crypto.createHash("sha256").update(String(value)).digest("hex");
 function buildDecisionKey({matchKey,marketFamily,marketLine=null,marketScope,snapshotBucket}={}) {
-  if (!matchKey || !MARKET_FAMILIES.has(marketFamily) || !marketScope || !snapshotBucket) throw new TypeError("decision key fields are required");
-  return hash([matchKey,marketFamily,marketLine ?? "",marketScope,snapshotBucket].join("|"));
+  const family=String(marketFamily??"").trim();
+  if(!String(matchKey??"").trim()||!FAMILIES.has(family)||!String(marketScope??"").trim()||!String(snapshotBucket??"").trim()) throw new TypeError("matchKey, valid marketFamily, marketScope and stable snapshotBucket are required");
+  const line=marketLine===null||marketLine===undefined?"NONE":String(marketLine);
+  return hash([String(matchKey).trim(),family,line,String(marketScope).trim(),String(snapshotBucket).trim()].join("|"));
 }
-function buildEventId(type, decisionKey, idempotencyKey="") { return hash([type,decisionKey,idempotencyKey].join("|")); }
-function clvValues(capture, closing) {
-  const a=Number(capture), b=Number(closing);
-  if (!Number.isFinite(a)||!Number.isFinite(b)||a<=1||b<=1) return {delta:null,pct:null};
-  return {delta:Number((b-a).toFixed(4)),pct:Number((a/b-1).toFixed(6))};
+function outcomeToBrierTarget(outcome){if(outcome==="WIN")return 1;if(outcome==="LOSS")return 0;return null;}
+function computeClvMetrics(capture,closing){
+  const a=Number(capture),b=Number(closing);
+  if(!Number.isFinite(a)||a<=0||!Number.isFinite(b)||b<=0)return{clvOddsDelta:null,clvPct:null};
+  return{clvOddsDelta:Number((b-a).toFixed(4)),clvPct:Number((a/b-1).toFixed(5))};
 }
-function createPostgresLedger({pool,clock=()=>new Date()}={}) {
-  if (!pool || typeof pool.query!=="function" || typeof pool.connect!=="function") throw new TypeError("PostgreSQL pool required");
-  async function transaction(fn) {
-    const client=await pool.connect();
-    try { await client.query("BEGIN"); const result=await fn(client); await client.query("COMMIT"); return result; }
-    catch(error) { try { await client.query("ROLLBACK"); } catch {} throw error; }
-    finally { client.release(); }
-  }
-  async function recordSnapshot(snapshot) {
-    const decisionKey=snapshot.decisionKey || buildDecisionKey(snapshot);
-    const p=snapshot.provenance||{}, pricing=snapshot.pricing||{}, decision=snapshot.decision||{};
-    const values=[decisionKey,snapshot.matchKey,snapshot.leagueId,snapshot.leagueTier,snapshot.leagueProfileVersion,
-      snapshot.marketFamily,snapshot.marketCode,snapshot.marketLine??null,snapshot.marketScope,snapshot.thresholdVersion,
-      p.modelId,p.modelVersion,p.sourceType,p.calibrationStatus,p.isFallback===true,Number(p.sampleSize||0),Number(p.windowCoverage||0),
-      JSON.stringify(snapshot.fieldAgesMs||{}),snapshot.clockSkewMs??null,pricing.bookmaker,pricing.oddsAtCapture,
-      pricing.overround??null,pricing.impliedProb??null,pricing.noVigProb??null,pricing.modelProb,pricing.edge??null,
-      pricing.ev,pricing.confidence,decision.status,JSON.stringify(decision.rejections||[]),decision.skippedReason??null,
-      decision.capturedAtUtc||clock().toISOString()];
-    return transaction(async c=>{
-      const inserted=await c.query(`INSERT INTO pregames_260_shadow_ledger
-      (decision_key,match_key,league_id,league_tier,league_profile_version,market_family,market_code,market_line,market_scope,threshold_version,
-       model_id,model_version,source_type,calibration_status,is_fallback,sample_size,window_coverage,field_ages_ms_json,clock_skew_ms,
-       bookmaker,odds_at_capture,overround,implied_prob,no_vig_prob,model_prob,edge,ev,confidence,decision_status,rejections_json,
-       skipped_reason,captured_at_utc)
-      VALUES (${values.map((_,i)=>"$"+(i+1)).join(",")}) ON CONFLICT(decision_key) DO NOTHING RETURNING *`,values);
-      const eventId=buildEventId("DECISION_SNAPSHOT",decisionKey,decision.capturedAtUtc||"");
-      await c.query("INSERT INTO pregames_260_shadow_ledger_events(event_id,decision_key,event_type,event_payload) VALUES($1,$2,'DECISION_SNAPSHOT',$3::jsonb) ON CONFLICT(event_id) DO NOTHING",
-        [eventId,decisionKey,JSON.stringify(snapshot)]);
-      if(inserted.rows[0]) return inserted.rows[0];
-      const existing=await c.query("SELECT * FROM pregames_260_shadow_ledger WHERE decision_key=$1",[decisionKey]);
-      return existing.rows[0]||null;
-    });
-  }
-  async function recordEvent({decisionKey,eventType,eventPayload,idempotencyKey=""}) {
-    if(!["CLOSING_ODDS","SETTLEMENT","BUDGET_SKIP"].includes(eventType)) throw new TypeError("Unsupported ledger event");
-    return transaction(async c=>{
-      const exists=await c.query("SELECT decision_key FROM pregames_260_shadow_ledger WHERE decision_key=$1 FOR UPDATE",[decisionKey]);
-      if(!exists.rows.length && eventType!=="BUDGET_SKIP") throw new Error("Unknown decision_key");
-      const eventId=buildEventId(eventType,decisionKey,idempotencyKey || JSON.stringify(eventPayload));
-      const inserted=await c.query("INSERT INTO pregames_260_shadow_ledger_events(event_id,decision_key,event_type,event_payload) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(event_id) DO NOTHING RETURNING event_id",
-        [eventId,decisionKey,eventType,JSON.stringify(eventPayload)]);
-      if(!inserted.rows.length) return {duplicate:true,eventId};
-      if(eventType==="CLOSING_ODDS") {
-        const odds=Number(eventPayload.closingOdds);
-        if(!Number.isFinite(odds)||odds<=1) throw new TypeError("Valid closingOdds required");
-        await c.query(`UPDATE pregames_260_shadow_ledger SET
-          closing_odds=COALESCE(closing_odds,$2),
-          closing_no_vig_prob=COALESCE(closing_no_vig_prob,$3),
-          closing_captured_at_utc=COALESCE(closing_captured_at_utc,$4),
-          clv_odds_delta=CASE WHEN closing_odds IS NULL THEN $2-odds_at_capture ELSE clv_odds_delta END,
-          clv_pct=CASE WHEN closing_odds IS NULL THEN (odds_at_capture/$2)-1 ELSE clv_pct END,
-          updated_at_utc=NOW() WHERE decision_key=$1`,
-          [decisionKey,odds,eventPayload.closingNoVigProb??null,eventPayload.capturedAtUtc||clock().toISOString()]);
-      } else if(eventType==="SETTLEMENT") {
-        const outcome=String(eventPayload.outcome||"");
-        if(!["WIN","LOSS","PUSH","HALF_WIN","HALF_LOSS","VOID"].includes(outcome)) throw new TypeError("Invalid settlement outcome");
-        const row=await c.query("SELECT model_prob FROM pregames_260_shadow_ledger WHERE decision_key=$1",[decisionKey]);
-        const actual=outcome==="WIN"||outcome==="HALF_WIN"?1:outcome==="LOSS"||outcome==="HALF_LOSS"?0:null;
-        const brier=actual===null?null:Math.pow(Number(row.rows[0].model_prob)-actual,2);
-        await c.query(`UPDATE pregames_260_shadow_ledger SET outcome=$2,pnl_units=$3,settlement_source=$4,settled_at_utc=$5,brier_score=$6,updated_at_utc=NOW()
-          WHERE decision_key=$1 AND settled_at_utc IS NULL`,
-          [decisionKey,outcome,eventPayload.pnlUnits??null,eventPayload.settlementSource||null,eventPayload.settledAtUtc||clock().toISOString(),brier]);
-      } else if(eventType==="BUDGET_SKIP") {
-        await c.query("UPDATE pregames_260_shadow_ledger SET decision_status='SKIPPED',skipped_reason='QUOTA_BUDGET_ZERO',updated_at_utc=NOW() WHERE decision_key=$1 AND decision_status<>'ACCEPTED'",[decisionKey]);
-      }
-      return {duplicate:false,eventId};
-    });
-  }
-  async function list(filters={}) {
-    const clauses=[],values=[];
-    for(const [key,column] of [["marketFamily","market_family"],["leagueId","league_id"],["thresholdVersion","threshold_version"],["leagueProfileVersion","league_profile_version"]]) {
-      if(filters[key]) { values.push(filters[key]); clauses.push(column+"=$"+values.length); }
-    }
-    values.push(Math.max(1,Math.min(1000,Number(filters.limit)||100)));
-    const result=await pool.query("SELECT * FROM pregames_260_shadow_ledger "+(clauses.length?"WHERE "+clauses.join(" AND "):"")+" ORDER BY captured_at_utc DESC LIMIT $"+values.length,values);
-    return result.rows;
-  }
-  async function metrics(filters={}) {
-    const rows=await list({...filters,limit:1000});
-    const settled=rows.filter(r=>r.outcome && ["WIN","LOSS","PUSH","HALF_WIN","HALF_LOSS","VOID"].includes(r.outcome));
-    const clv=rows.filter(r=>r.clv_pct!==null&&r.clv_pct!==undefined).map(r=>Number(r.clv_pct));
-    const brier=settled.filter(r=>r.brier_score!==null&&r.brier_score!==undefined).map(r=>Number(r.brier_score));
-    return {count:rows.length,settled:settled.length,clvCount:clv.length,averageClvPct:clv.length?clv.reduce((a,b)=>a+b,0)/clv.length:null,brierCount:brier.length,averageBrier:brier.length?brier.reduce((a,b)=>a+b,0)/brier.length:null};
-  }
-  async function pendingAuditEvents(limit=250) {
-    const r=await pool.query("SELECT event_id,decision_key,event_type,event_payload,created_at_utc FROM pregames_260_shadow_ledger_events WHERE audit_written_at_utc IS NULL ORDER BY created_at_utc LIMIT $1",[Math.max(1,Math.min(1000,Number(limit)||250))]);
-    return r.rows;
-  }
-  async function markAuditWritten(eventId) { await pool.query("UPDATE pregames_260_shadow_ledger_events SET audit_written_at_utc=NOW() WHERE event_id=$1",[eventId]); }
-  return {recordSnapshot,recordEvent,list,metrics,pendingAuditEvents,markAuditWritten};
+function createPregames260LedgerPg(pool,{clock=()=>new Date()}={}){
+ if(!pool||typeof pool.query!=="function"||typeof pool.connect!=="function")throw new TypeError("PostgreSQL pool required");
+ async function tx(fn){const c=await pool.connect();try{await c.query("BEGIN");const v=await fn(c);await c.query("COMMIT");return v;}catch(e){try{await c.query("ROLLBACK");}catch{}throw e;}finally{c.release();}}
+ async function appendEvent(c,{decisionKey,eventType,idempotencyKey,payload}){
+  await c.query("SELECT pg_advisory_xact_lock(hashtext('pregames-260-shadow-ledger-events'))");
+  const eventId=hash([decisionKey,eventType,idempotencyKey].join("|"));
+  const duplicate=await c.query("SELECT event_id,event_hash FROM "+EVENTS+" WHERE event_id=$1",[eventId]);
+  if(duplicate.rows.length)return{inserted:false,eventId,eventHash:duplicate.rows[0].event_hash};
+  const last=await c.query("SELECT event_hash FROM "+EVENTS+" ORDER BY event_seq DESC LIMIT 1");
+  const prevHash=last.rows[0]?.event_hash||"GENESIS";
+  const recordedAt=clock().toISOString();
+  const canonical=JSON.stringify({eventId,decisionKey,eventType,idempotencyKey,payload,recordedAt,prevHash});
+  const eventHash=hash(canonical);
+  await c.query("INSERT INTO "+EVENTS+"(event_id,decision_key,event_type,idempotency_key,payload_json,prev_hash,event_hash,recorded_at_utc) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8)",
+   [eventId,decisionKey,eventType,idempotencyKey,JSON.stringify(payload),prevHash,eventHash,recordedAt]);
+  return{inserted:true,eventId,eventHash};
+ }
+ async function upsertDecisionSnapshot(record){
+  const key=record.decisionKey||buildDecisionKey(record);
+  const skipped=record.skippedReason==="QUOTA_BUDGET_ZERO";
+  const status=skipped?"SKIPPED":record.decisionStatus;
+  if(!["ACCEPTED","REJECTED","SKIPPED"].includes(status))throw new TypeError("Invalid decisionStatus");
+  const clientRecord={...record,decisionKey:key,decisionStatus:status,skippedReason:skipped?"QUOTA_BUDGET_ZERO":record.skippedReason??null};
+  return tx(async c=>{
+   const cols=["decision_key","match_key","league_id","league_tier","league_profile_version","market_family","market_code","market_line","market_scope","threshold_version","model_id","model_version","source_type","calibration_status","is_fallback","sample_size","window_coverage","field_ages_ms_json","clock_skew_ms","bookmaker","odds_at_capture","overround","implied_prob","no_vig_prob","model_prob","edge","ev","confidence","decision_status","rejections_json","skipped_reason","captured_at_utc"];
+   const vals=[key,record.matchKey,record.leagueId,record.leagueTier,record.leagueProfileVersion,record.marketFamily,record.marketCode,record.marketLine??null,record.marketScope,record.thresholdVersion,record.modelId,record.modelVersion,record.sourceType,record.calibrationStatus,Boolean(record.isFallback),Number(record.sampleSize??0),Number(record.windowCoverage??0),JSON.stringify(record.fieldAgesMs??{}),record.clockSkewMs??null,record.bookmaker,Number(record.oddsAtCapture),record.overround??null,record.impliedProb??null,record.noVigProb??null,Number(record.modelProb),record.edge??null,Number(record.ev),Number(record.confidence),status,JSON.stringify(record.rejections??[]),clientRecord.skippedReason,record.capturedAtUtc];
+   const sql="INSERT INTO "+LEDGER+"("+cols.join(",")+") VALUES("+vals.map((_,i)=>"$"+(i+1)).join(",")+") ON CONFLICT(decision_key) DO NOTHING RETURNING *";
+   const inserted=await c.query(sql,vals);
+   const eventType=skipped?"BUDGET_SKIP":"DECISION_SNAPSHOT";
+   const idem=String(record.snapshotBucket||record.capturedAtUtc||key);
+   await appendEvent(c,{decisionKey:key,eventType,idempotencyKey:idem,payload:{...clientRecord,oddsAtCapture:Number(record.oddsAtCapture)}});
+   const current=inserted.rows[0]|| (await c.query("SELECT * FROM "+LEDGER+" WHERE decision_key=$1",[key])).rows[0];
+   return{inserted:inserted.rowCount===1,row:current};
+  });
+ }
+ async function recordClosingOdds({decisionKey,closingOdds,closingNoVigProb=null,closingCapturedAtUtc,idempotencyKey=""}){
+  const odds=Number(closingOdds);if(!Number.isFinite(odds)||odds<=1)throw new TypeError("Valid closingOdds required");
+  return tx(async c=>{
+   const found=await c.query("SELECT odds_at_capture,closing_odds FROM "+LEDGER+" WHERE decision_key=$1 FOR UPDATE",[decisionKey]);
+   if(!found.rows.length)return{updated:false,reason:"DECISION_NOT_FOUND",row:null};
+   const row=found.rows[0],already=row.closing_odds!==null;
+   const event=await appendEvent(c,{decisionKey,eventType:"CLOSING_ODDS",idempotencyKey:idempotencyKey||String(closingCapturedAtUtc||odds),payload:{closingOdds:odds,closingNoVigProb,closingCapturedAtUtc,applied:!already}});
+   if(!already){
+    const clv=computeClvMetrics(row.odds_at_capture,odds);
+    await c.query("UPDATE "+LEDGER+" SET closing_odds=$2,closing_no_vig_prob=$3,closing_captured_at_utc=$4,clv_odds_delta=$5,clv_pct=$6,updated_at_utc=NOW() WHERE decision_key=$1",
+     [decisionKey,odds,closingNoVigProb,closingCapturedAtUtc||clock().toISOString(),clv.clvOddsDelta,clv.clvPct]);
+   }
+   const final=(await c.query("SELECT * FROM "+LEDGER+" WHERE decision_key=$1",[decisionKey])).rows[0];
+   return{updated:!already&&event.inserted,row:final,eventId:event.eventId};
+  });
+ }
+ async function recordSettlement({decisionKey,outcome,pnlUnits=null,settlementSource=null,settledAtUtc,idempotencyKey=""}){
+  if(!["WIN","LOSS","PUSH","HALF_WIN","HALF_LOSS","VOID"].includes(outcome))throw new TypeError("Invalid settlement outcome");
+  return tx(async c=>{
+   const found=await c.query("SELECT model_prob,outcome FROM "+LEDGER+" WHERE decision_key=$1 FOR UPDATE",[decisionKey]);
+   if(!found.rows.length)return{updated:false,reason:"DECISION_NOT_FOUND",row:null};
+   const current=found.rows[0];
+   if(current.outcome&&current.outcome!==outcome)throw new Error("Conflicting settlement: decision already settled");
+   const idem=idempotencyKey||[outcome,pnlUnits??"",settlementSource??"",settledAtUtc??""].join("|");
+   const event=await appendEvent(c,{decisionKey,eventType:"SETTLEMENT",idempotencyKey:idem,payload:{outcome,pnlUnits,settlementSource,settledAtUtc:settledAtUtc||clock().toISOString()}});
+   const updated=!current.outcome;
+   if(updated){
+    const target=outcomeToBrierTarget(outcome);
+    const brier=target===null?null:Math.pow(Number(current.model_prob)-target,2);
+    await c.query("UPDATE "+LEDGER+" SET outcome=$2,pnl_units=$3,settlement_source=$4,settled_at_utc=$5,brier_score=$6,updated_at_utc=NOW() WHERE decision_key=$1 AND outcome IS NULL",
+     [decisionKey,outcome,pnlUnits,settlementSource,settledAtUtc||clock().toISOString(),brier]);
+   }
+   const final=(await c.query("SELECT * FROM "+LEDGER+" WHERE decision_key=$1",[decisionKey])).rows[0];
+   return{updated:updated&&event.inserted,row:final,eventId:event.eventId};
+  });
+ }
+ async function queryMetrics({marketFamily,leagueId,thresholdVersion,leagueProfileVersion,limit=1000}={}){
+  const clauses=[],params=[];
+  for(const [v,col] of [[marketFamily,"market_family"],[leagueId,"league_id"],[thresholdVersion,"threshold_version"],[leagueProfileVersion,"league_profile_version"]])if(v){params.push(v);clauses.push(col+"=$"+params.length);}
+  params.push(Math.max(1,Math.min(5000,Number(limit)||1000)));
+  const rows=(await pool.query("SELECT * FROM "+LEDGER+(clauses.length?" WHERE "+clauses.join(" AND "):"")+" ORDER BY captured_at_utc DESC LIMIT $"+params.length,params)).rows;
+  const clv=rows.filter(r=>r.clv_pct!==null&&r.clv_pct!==undefined).map(r=>Number(r.clv_pct));
+  const brier=rows.filter(r=>r.brier_score!==null&&r.brier_score!==undefined).map(r=>Number(r.brier_score));
+  return{totalRecords:rows.length,acceptedCount:rows.filter(r=>r.decision_status==="ACCEPTED").length,rejectedCount:rows.filter(r=>r.decision_status==="REJECTED").length,skippedCount:rows.filter(r=>r.decision_status==="SKIPPED").length,clvSampleCount:clv.length,avgClvPct:clv.length?Number((clv.reduce((a,b)=>a+b,0)/clv.length).toFixed(5)):null,brierSampleCount:brier.length,brierScore:brier.length?Number((brier.reduce((a,b)=>a+b,0)/brier.length).toFixed(6)):null,rows};
+ }
+ async function pendingAuditEvents(limit=250){return(await pool.query("SELECT event_seq,event_id,decision_key,event_type,payload_json,prev_hash,event_hash,recorded_at_utc FROM "+EVENTS+" WHERE jsonl_written_at_utc IS NULL ORDER BY event_seq LIMIT $1",[Math.max(1,Math.min(1000,Number(limit)||250))])).rows;}
+ async function withPendingAuditEvent(eventSeq,fn){
+  return tx(async c=>{const r=await c.query("SELECT event_seq,event_id,decision_key,event_type,payload_json,prev_hash,event_hash,recorded_at_utc FROM "+EVENTS+" WHERE event_seq=$1 AND jsonl_written_at_utc IS NULL FOR UPDATE",[eventSeq]);if(!r.rows.length)return false;await fn(r.rows[0]);await c.query("UPDATE "+EVENTS+" SET jsonl_written_at_utc=NOW() WHERE event_seq=$1",[eventSeq]);return true;});
+ }
+ async function listEvents({decisionKey,limit=1000}={}){const p=[],w=[];if(decisionKey){p.push(decisionKey);w.push("decision_key=$1");}p.push(Math.max(1,Math.min(5000,Number(limit)||1000)));return(await pool.query("SELECT * FROM "+EVENTS+(w.length?" WHERE "+w.join(" AND "):"")+" ORDER BY event_seq LIMIT $"+p.length,p)).rows;}
+ return{buildDecisionKey,upsertDecisionSnapshot,recordClosingOdds,recordSettlement,queryMetrics,pendingAuditEvents,withPendingAuditEvent,listEvents};
 }
-module.exports={buildDecisionKey,buildEventId,clvValues,createPostgresLedger};
+module.exports={buildDecisionKey,outcomeToBrierTarget,computeClvMetrics,createPregames260LedgerPg};
