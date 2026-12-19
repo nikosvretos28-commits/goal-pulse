@@ -18,17 +18,15 @@
    const health=await healthResponse.json();
    if(!healthResponse.ok)throw new Error(health.error||"Health endpoint unavailable");
    status.textContent="PRE-GAMES 2.60+ · "+health.version+" · "+health.mode+" · Δημόσια alerts: ΑΝΕΝΕΡΓΑ · OddsPapi: "+(health.providerConfigured?"ρυθμισμένο":"έλεγχος κατά τη σύνδεση");
-   list.innerHTML='<div class="gp-trend-empty">Η ιδιωτική ροή αποδόσεων απαιτεί το PRE-GAMES admin token. Το token ζητείται μόνο όταν πατήσεις φόρτωση και δεν αποθηκεύεται στον browser.</div><button type="button" id="pregames260LoadFixtures">ΦΟΡΤΩΣΗ ΕΠΕΡΧΟΜΕΝΩΝ ΑΓΩΝΩΝ</button>';
+   list.innerHTML='<div class="gp-trend-empty">Πάτησε για να φορτώσεις πραγματικούς επερχόμενους αγώνες και διαθέσιμες αποδόσεις. Δεν χρειάζεται κωδικός. Shadow Mode · χωρίς δημόσια alerts.</div><button type="button" id="pregames260LoadFixtures">ΦΟΡΤΩΣΗ ΕΠΕΡΧΟΜΕΝΩΝ ΑΓΩΝΩΝ</button>';
    document.getElementById("pregames260LoadFixtures")?.addEventListener("click",loadFixtures);
   }catch(error){
    status.textContent="Η απομονωμένη υπηρεσία δεν είναι διαθέσιμη: "+String(error.message||error);
    list.innerHTML='<div class="gp-trend-empty">Δεν έγινε fallback σε παλαιά Pregame δεδομένα. Η ενότητα παραμένει απομονωμένη.</div>';
   }
  }
- async function authorizedFetch(path){
-  const token=window.prompt("PRE-GAMES 2.60+ admin token (δεν αποθηκεύεται):");
-  if(!token)return null;
-  const response=await fetch(path,{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+ async function providerFetch(path){
+  const response=await fetch(path,{credentials:"same-origin",cache:"no-store"});
   const payload=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(payload.error||("HTTP "+response.status));
   return payload;
@@ -36,10 +34,10 @@
  async function loadFixtures(){
   status.textContent="Φόρτωση επερχόμενων ποδοσφαιρικών αγώνων και πραγματικών αποδόσεων…";
   try{
-   const payload=await authorizedFetch("/api/pregames-260/provider/fixtures");
-   if(!payload)return;
+   const payload=await providerFetch("/api/pregames-260/provider/fixtures");
+   
    fixtures=Array.isArray(payload.fixtures)?payload.fixtures:[];
-   status.textContent="OddsPapi · "+fixtures.length+" αγώνες · read-only · καμία πρόταση/ειδοποίηση δεν δημιουργήθηκε.";
+   status.textContent="OddsPapi · "+fixtures.length+" αγώνες · read-only · οι αγώνες φορτώθηκαν · πραγματικές αποδόσεις διαθέσιμες ανά αγώνα · Shadow Mode · δημόσια alerts ανενεργά.";
    renderFixtures();
   }catch(error){status.textContent="Δεν φορτώθηκαν οι αποδόσεις: "+String(error.message||error);}
  }
@@ -50,7 +48,7 @@
   target.disabled=true;
   if(slot)slot.textContent="Φόρτωση αποδόσεων…";
   try{
-   const payload=await authorizedFetch("/api/pregames-260/provider/fixtures/"+encodeURIComponent(fixtureId)+"/odds");
+   const payload=await providerFetch("/api/pregames-260/provider/fixtures/"+encodeURIComponent(fixtureId)+"/odds");
    if(!payload)return;
    if(slot){
     const quotes=Array.isArray(payload.quotes)?payload.quotes:[];
