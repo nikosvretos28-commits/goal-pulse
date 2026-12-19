@@ -41,7 +41,15 @@ function block(target, key, label) {
 block(http, "request", "http.request");
 block(https, "request", "https.request");
 block(tls, "connect", "tls.connect");
-block(dns, "lookup", "dns.lookup");
+const originalDnsLookup = dns.lookup;
+restore.push(() => { dns.lookup = originalDnsLookup; });
+dns.lookup = function(hostname, ...args) {
+  if (hostname === "127.0.0.1" || hostname === "::1" || hostname === "localhost") {
+    return originalDnsLookup.call(this, hostname, ...args);
+  }
+  blockedEgress.push("dns.lookup:" + String(hostname));
+  throw new Error("Unexpected external DNS lookup during isolated boot");
+};
 for (const name of ["spawn", "exec", "execFile", "fork"]) block(childProcess, name, "child_process." + name);
 
 const originalNetConnect = net.connect;
