@@ -136,7 +136,7 @@ function goalApiFixtureCompetition(fixture) {
 function goalApiKickoffMs(fixture) {
   const raw = fixture?.kickoff || fixture?.kickoffTime || fixture?.kickoff_time ||
     fixture?.startTime || fixture?.start_time || fixture?.utcDate ||
-    fixture?.matchDate || fixture?.match_date || fixture?.date || null;
+    fixture?.kickoffUtc || fixture?.kickoff_utc || fixture?.matchDate || fixture?.match_date || fixture?.date || null;
   if (raw == null || raw === "") return null;
   if (typeof raw === "number" || (typeof raw === "string" && /^\d{10,13}$/.test(raw.trim()))) {
     const numeric = Number(raw);
