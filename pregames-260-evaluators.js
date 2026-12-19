@@ -27,7 +27,9 @@ function evaluateBinary({marketFamily,odds,modelProbability,marketProbability=nu
  return {accepted:reasons.length===0,reasons,modelProbability,marketProbability:validP(marketProbability)?marketProbability:null,edge,ev,confidence:finite(confidence)?confidence:null};
 }
 function evaluateFamily(input={}){
- const f=input.marketFamily,fields=input.fields||{},odds=fields.odds?.value??input.odds;\n if(!finite(input.minEV)||!finite(input.minConfidence))return {accepted:false,reasons:["thresholds_not_configured"]};\n const confidence=input.confidence??fields.confidence?.value;
+ const f=input.marketFamily,fields=input.fields||{},odds=fields.odds?.value??input.odds;
+ if(!finite(input.minEV)||!finite(input.minConfidence))return {accepted:false,reasons:["thresholds_not_configured"]};
+ const confidence=input.confidence??fields.confidence?.value;
  if(!MARKET_FAMILIES.includes(f))return {accepted:false,reasons:["unsupported_market_family"]};
  let p=null;
  if(f==="DRAW_1X2"){if(!validP(fields.drawProbability?.value))return {accepted:false,reasons:["invalid_probability"]};p=fields.drawProbability.value;if(input.selection!=="draw")return {accepted:false,reasons:["invalid_settlement_scope"]};}
