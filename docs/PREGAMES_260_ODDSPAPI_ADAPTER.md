@@ -33,3 +33,19 @@ are available. No market-family mapping is inferred solely from an odds label.
 `node --test test/pregames-260-oddspapi.test.js` covers pre-match-only fixture
 filtering, window and result caps, active quote filtering, market/outcome metadata,
 and fail-closed handling of a live or mismatched fixture response.
+
+
+## Private read-only HTTP integration
+
+The server exposes two on-demand GET routes, gated by the existing
+`PREGAMES_260_ADMIN_TOKEN` and the PRE-GAMES runtime gate:
+
+- `GET /api/pregames-260/provider/fixtures`
+- `GET /api/pregames-260/provider/fixtures/:fixtureId/odds`
+
+Configure `ODDSPAPI_API_KEY` in the server environment. The browser asks for
+the admin token at interaction time and does not persist it. Provider requests
+are user-triggered only; there is no scheduler or automatic polling. The
+responses are raw read-only fixture/quote data and explicitly create no picks,
+ledger records, or public alerts. This integration does not activate the
+decision engine or enable PostgreSQL/migrations.
