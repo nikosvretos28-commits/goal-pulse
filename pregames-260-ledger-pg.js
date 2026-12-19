@@ -10,7 +10,9 @@ function buildDecisionKey({matchKey,marketFamily,marketLine=null,marketScope,sna
   const family=String(marketFamily??"").trim();
   if(!String(matchKey??"").trim()||!FAMILIES.has(family)||!String(marketScope??"").trim()||!String(snapshotBucket??"").trim()) throw new TypeError("matchKey, valid marketFamily, marketScope and stable snapshotBucket are required");
   const line=marketLine===null||marketLine===undefined?"NONE":(Number.isFinite(Number(marketLine))?String(Number(marketLine)):String(marketLine).trim());
-  const parts=[String(matchKey).trim(),family,line,String(marketScope).trim(),String(snapshotBucket).trim()];\n  if(parts.some(part=>part.includes("|")))throw new TypeError("Decision key components must not contain the | delimiter");\n  return hash(parts.join("|"));
+  const parts=[String(matchKey).trim(),family,line,String(marketScope).trim(),String(snapshotBucket).trim()];
+  if(parts.some(part=>part.includes("|")))throw new TypeError("Decision key components must not contain the | delimiter");
+  return hash(parts.join("|"));
 }
 function outcomeToBrierTarget(outcome){if(outcome==="WIN")return 1;if(outcome==="LOSS")return 0;return null;}
 function computeClvMetrics(capture,closing){
@@ -53,7 +55,7 @@ function createPregames260LedgerPg(pool,{clock=()=>new Date()}={}){
    return{inserted:inserted.rowCount===1,row:current};
   });
  }
- async function recordClosingOdds({decisionKey,closingOdds,closingNoVigProb=null,closingCapturedAtUtc,idempotencyKey=""}){
+ async function recordClosingOdds({decisionKey,closingOdds,closingNoVigProb=null,closingCapturedAtUtc,idempotencyKey="closing-odds-v1"}){
   const odds=Number(closingOdds);if(!Number.isFinite(odds)||odds<=1)throw new TypeError("Valid closingOdds required");
   return tx(async c=>{
    const found=await c.query("SELECT odds_at_capture,closing_odds FROM "+LEDGER+" WHERE decision_key=$1 FOR UPDATE",[decisionKey]);
