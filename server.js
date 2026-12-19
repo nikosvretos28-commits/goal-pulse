@@ -18,7 +18,7 @@ const { isLiveEvent } = require("./live-state");
 const { extractSoccerDataLiveStats, applySoccerDataLiveStats, normalizeSoccerDataTeamName, hasMissingSoccerDataStats, shouldRefreshSoccerDataStatsCache, selectNextSoccerDataFixture } = require("./soccer-data-live-stats");
 const { createDailyRequestBudget } = require("./daily-request-budget");
 const { validateRollingSot, confirmSotSignal, readExactSotStat } = require("./sot-integrity");
-const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, sortSportScoreRefreshCandidates, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, normalizeSportScoreTeam } = require("./sportscore-sot");
+const { parseSportScoreSot, getSportScoreSotPriority, getSportScoreSotRefreshIntervalMs, getSportScoreAdaptiveRefreshScale, getSportScoreAdaptiveRefreshIntervalMs, sortSportScoreRefreshCandidates, shouldRefreshSportScoreDetail, getSportScore429CooldownMs, getSportScore429Diagnostic, normalizeSportScoreTeam } = require("./sportscore-sot");
 const { createFairRequestScheduler } = require("./sportscore-request-scheduler");
 const { normalizeCrossFeedTeamName } = require("./cross-feed-team-name");
 const { findUniqueEspnLiveCandidate } = require("./espn-live-match");
@@ -1646,9 +1646,12 @@ async function fetchSportScoreMatchDetail(slug, cycleAudit = null, scope = "defa
         // Honor Retry-After exactly; otherwise back off 75s, 150s, then cap at 180s.
         const cooldownMs = getSportScore429CooldownMs(sportScoreDetail429Streak, retryAfterMs);
         sportScoreDetailCooldownUntil = Math.max(sportScoreDetailCooldownUntil, Date.now() + cooldownMs);
+        const providerErrorPayload = await response.clone().json().catch(() => null);
+        const providerRateLimitDiagnostic = getSportScore429Diagnostic(response, providerErrorPayload);
         console.warn("[SportScore detail HTTP 429]", JSON.stringify({
           scope, slug: key, retryAfterMs, cooldownMs,
           rollingRequests: sportScoreDetailRequestTimes.length,
+          ...providerRateLimitDiagnostic,
           cooldownUntil: new Date(sportScoreDetailCooldownUntil).toISOString()
         }));
         return { ok: false, status: 429, payload: null, cached: false, cooldown: true, provider429: true, retryAfterMs: cooldownMs, retryAt: sportScoreDetailCooldownUntil, ...staleCache };
