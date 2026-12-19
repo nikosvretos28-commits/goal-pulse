@@ -1,22 +1,13 @@
 "use strict";
 
 const CACHE_TTL_MS = 60_000;
+const ERROR_RETRY_MS = 15_000;
 const TIME_TOLERANCE_MS = 5 * 60_000;
-const MAX_REQ_PER_MIN = 10;
-const cache = new Map();
-const rateWindow = [];
 
 function normalize(value) {
   return String(value || "")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
-function rateOk(now = Date.now()) {
-  while (rateWindow.length && now - rateWindow[0] >= 60_000) rateWindow.shift();
-  if (rateWindow.length >= MAX_REQ_PER_MIN) return false;
-  rateWindow.push(now);
-  return true;
 }
 
 function matchFixture(central, fixtures) {
@@ -36,30 +27,92 @@ function matchFixture(central, fixtures) {
   return candidates.length === 1 ? candidates[0] : null;
 }
 
-async function getOddsForMatch(central, fixtures, fetchOdds) {
-  const fixture = matchFixture(central, fixtures);
-  if (!fixture || typeof fetchOdds !== "function" || !fixture.fixtureId) return null;
-
-  const key = String(fixture.fixtureId);
-  const now = Date.now();
-  const cached = cache.get(key);
-  if (cached && now - cached.at < CACHE_TTL_MS) return cached.odds;
-  if (!rateOk(now)) return null;
-
-  try {
-    const odds = await fetchOdds(key);
-    // OddsPapi returns quote arrays, not home/draw/away scalar fields.
-    // Only cache an explicitly available, timestamped, real bookmaker response.
-    if (!odds || odds.available !== true || odds.source !== "OddsPapi" ||
-        !Array.isArray(odds.quotes) || odds.quotes.length === 0 ||
-        !(odds.updatedAt || odds.quotes.some(q => q.changedAt || q.bookmakerChangedAt)) ||
-        !odds.quotes.some(q => q.bookmaker && Number.isFinite(Number(q.price)) && Number(q.price) > 1)) return null;
-    cache.set(key, { odds, at: now });
-    if (cache.size > 500) cache.delete(cache.keys().next().value);
-    return odds;
-  } catch {
-    return null;
-  }
+function isRealOdds(odds) {
+  return Boolean(odds && odds.available === true && odds.source === "OddsPapi" &&
+    Array.isArray(odds.quotes) && odds.quotes.length > 0 &&
+    (odds.updatedAt || odds.quotes.some(q => q.changedAt || q.bookmakerChangedAt)) &&
+    odds.quotes.some(q => q.bookmaker && Number.isFinite(Number(q.price)) && Number(q.price) > 1));
 }
 
-module.exports = { matchFixture, getOddsForMatch, normalize };
+function createOddsMatcher({
+  clock = () => Date.now(),
+  cacheTtlMs = CACHE_TTL_MS,
+  errorRetryMs = ERROR_RETRY_MS
+} = {}) {
+  const cache = new Map();
+  const pending = new Map();
+  const queue = [];
+  const idleWaiters = [];
+  let workerRunning = false;
+
+  function notifyIdle() {
+    if (workerRunning || queue.length) return;
+    for (const resolve of idleWaiters.splice(0)) resolve();
+  }
+
+  async function drainQueue() {
+    if (workerRunning) return;
+    workerRunning = true;
+    try {
+      while (queue.length) {
+        const job = queue.shift();
+        try {
+          const odds = await job.fetchOdds(job.fixtureId);
+          const value = isRealOdds(odds)
+            ? { status: "available", fixtureId: job.fixtureId, odds }
+            : { status: "unavailable", fixtureId: job.fixtureId, reason: odds?.reason || "no_active_bookmaker_quotes" };
+          cache.set(job.fixtureId, { at: clock(), expiresAt: clock() + cacheTtlMs, value });
+        } catch (error) {
+          const retryAfterMs = Number(error?.retryAfterMs);
+          const retryMs = Number.isFinite(retryAfterMs) && retryAfterMs > 0
+            ? Math.min(60 * 60 * 1000, retryAfterMs)
+            : errorRetryMs;
+          const value = {
+            status: "error",
+            fixtureId: job.fixtureId,
+            reason: error?.code || (error?.status ? "provider_http_error" : "network_error"),
+            retryAt: new Date(clock() + retryMs).toISOString()
+          };
+          cache.set(job.fixtureId, { at: clock(), expiresAt: clock() + retryMs, value });
+        } finally {
+          pending.delete(job.fixtureId);
+        }
+      }
+    } finally {
+      workerRunning = false;
+      notifyIdle();
+      if (queue.length) void drainQueue();
+    }
+  }
+
+  function getStatus(central, fixtures, fetchOdds) {
+    const fixture = matchFixture(central, fixtures);
+    if (!fixture || !fixture.fixtureId || typeof fetchOdds !== "function") {
+      return { status: "unavailable", reason: "fixture_not_matched" };
+    }
+    const key = String(fixture.fixtureId);
+    const cached = cache.get(key);
+    if (cached && clock() < cached.expiresAt) return cached.value;
+    if (cached) cache.delete(key);
+    if (pending.has(key)) return { status: "pending", fixtureId: key, reason: "queued" };
+
+    pending.set(key, true);
+    queue.push({ fixtureId: key, fetchOdds });
+    if (!workerRunning) void drainQueue();
+    return { status: "pending", fixtureId: key, reason: "queued" };
+  }
+
+  function waitForIdle() {
+    if (!workerRunning && !queue.length) return Promise.resolve();
+    return new Promise(resolve => idleWaiters.push(resolve));
+  }
+
+  return Object.freeze({
+    getStatus,
+    waitForIdle,
+    get queueSize() { return queue.length; },
+    get pendingCount() { return pending.size; }
+  });
+}
+
+module.exports = { createOddsMatcher, matchFixture, normalize, isRealOdds };
