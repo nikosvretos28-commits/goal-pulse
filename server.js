@@ -2768,6 +2768,8 @@ async function getPitchApiLeagueFixtureRows(leagueName, countryName) {
   };
 }
 
+let pregames260OddsClient = null;
+let pregames260OddsClientKey = "";
 const ODDS_PAPI_BASE = "https://api.oddspapi.io/v4";
 // Accept common existing Render secret names, while keeping OddsPapi authentication server-side.
 function getOddsPapiApiKey() {
@@ -9780,7 +9782,13 @@ const server = http.createServer(async (req, res) => {
       const apiKey = String(process.env.ODDSPAPI_API_KEY || "");
       if (!apiKey) return send(res, 503, { error: "ODDSPAPI_API_KEY is not configured", providerConfigured: false });
       try {
-        const client = createPregameOddsPapiClient({ apiKey });
+        // Keep one process-wide client so its fixture, odds, and market-catalogue
+        // caches survive between user-triggered requests. Recreate only on key rotation.
+        if (!pregames260OddsClient || pregames260OddsClientKey !== apiKey) {
+          pregames260OddsClient = createPregameOddsPapiClient({ apiKey });
+          pregames260OddsClientKey = apiKey;
+        }
+        const client = pregames260OddsClient;
         if (url.pathname === "/api/pregames-260/provider/fixtures") {
           const now = Date.now();
           const from = new Date(now).toISOString();
