@@ -3618,19 +3618,24 @@ function statusFor(e){const s=e.competitions&&e.competitions[0]&&e.competitions[
 function teamBadge(team){const logo=String(team&&team.logo||'');return /^https?:\/\//i.test(logo)?'<img src="'+esc(logo)+'" alt="" loading="lazy" referrerpolicy="no-referrer">':'⚽'}
 function renderCentralOdds(matchId,matchState){
  if(matchState!=='pre')return '';
- const odds=centralOddsByMatchId.get(String(matchId));
- if(!odds||odds.available!==true||!Array.isArray(odds.quotes)||!odds.quotes.length)return '<div class="match-odds unavailable"><span>Αποδόσεις μη διαθέσιμες</span></div>';
+ const state=centralOddsByMatchId.get(String(matchId));
+ if(!state)return '<div class="match-odds unavailable"><span>Αποδόσεις μη διαθέσιμες</span></div>';
+ if(state.status==='pending')return '<div class="match-odds unavailable"><span>Ανάκτηση πραγματικών αποδόσεων…</span></div>';
+ if(state.status==='error')return '<div class="match-odds unavailable"><span>Προσωρινό σφάλμα OddsPapi · νέα προσπάθεια σε λίγο</span></div>';
+ if(state.status==='unavailable')return '<div class="match-odds unavailable"><span>Δεν βρέθηκαν διαθέσιμες αποδόσεις</span></div>';
+ const odds=state.odds||state;
+ if(odds.available!==true||!Array.isArray(odds.quotes)||!odds.quotes.length)return '<div class="match-odds unavailable"><span>Δεν βρέθηκαν διαθέσιμες αποδόσεις</span></div>';
  const groups=new Map();
  for(const q of odds.quotes){if(!q||!q.bookmaker||!Number.isFinite(Number(q.price))||Number(q.price)<=1)continue;const key=String(q.bookmaker)+'|'+String(q.marketId);if(!groups.has(key))groups.set(key,{bookmaker:q.bookmaker,marketName:q.marketName||'Αγορά',quotes:[]});groups.get(key).quotes.push(q);}
  const selected=[...groups.values()].sort((a,b)=>a.bookmaker.localeCompare(b.bookmaker))[0];
- if(!selected)return '<div class="match-odds unavailable"><span>Αποδόσεις μη διαθέσιμες</span></div>';
+ if(!selected)return '<div class="match-odds unavailable"><span>Δεν βρέθηκαν διαθέσιμες αποδόσεις</span></div>';
  const chips=selected.quotes.slice(0,3).map(q=>'<span class="match-odds-price">'+esc(q.outcomeName||q.outcomeId)+': <b>'+Number(q.price).toFixed(2)+'</b></span>').join('');
  const timestamp=odds.updatedAt||selected.quotes.map(q=>q.changedAt||q.bookmakerChangedAt).find(Boolean)||'';
  const timeLabel=timestamp&&Number.isFinite(Date.parse(timestamp))?new Date(timestamp).toLocaleTimeString('el-GR',{hour:'2-digit',minute:'2-digit'}):'';
  return '<div class="match-odds"><div class="match-odds-head"><strong>ΠΡΑΓΜΑΤΙΚΕΣ ΑΠΟΔΟΣΕΙΣ</strong><span>'+esc(selected.bookmaker)+'</span></div><div class="match-odds-prices">'+chips+'</div><div class="match-odds-foot">'+esc(selected.marketName)+(timeLabel?' · ενημέρωση '+esc(timeLabel):'')+' · OddsPapi</div></div>';
 }
 async function refreshCentralOdds(matches){
- const now=Date.now();if(now-centralOddsLastRequestedAt<60_000)return;
+ const now=Date.now();if(now-centralOddsLastRequestedAt<15_000)return;
  const candidates=(Array.isArray(matches)?matches:[]).filter(m=>m&&m.state==='pre'&&Number.isFinite(Number(m.kickoffAt))&&Number(m.kickoffAt)>now&&m.home?.name&&m.away?.name&&m.league).slice(0,50);
  if(!candidates.length){centralOddsByMatchId=new Map();return;}
  centralOddsLastRequestedAt=now;const token=++centralOddsRequestToken,dateAtRequest=selectedMatchDate;
@@ -3638,8 +3643,22 @@ async function refreshCentralOdds(matches){
   const response=await fetch(ANALYTICS_API+'/api/matches-with-odds',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({matches:candidates.map(m=>({id:String(m.id),home:m.home.name,away:m.away.name,league:m.league,kickoff:Number(m.kickoffAt)}))}),cache:'no-store',signal:AbortSignal.timeout(25000)});
   if(!response.ok)throw new Error('Odds API HTTP '+response.status);
   const payload=await response.json();if(token!==centralOddsRequestToken||dateAtRequest!==selectedMatchDate||!Array.isArray(payload.matches))return;
-  centralOddsByMatchId=new Map(payload.matches.filter(row=>row&&row.id&&row.odds?.available===true).map(row=>[String(row.id),row.odds]));render();
- }catch(error){console.warn('OddsPapi central match enrichment unavailable:',error&&error.message||error);}
+  const next=new Map(centralOddsByMatchId);
+  for(const row of payload.matches){
+   if(!row||!row.id)continue;
+   const incoming=row.odds||{},previous=next.get(String(row.id));
+   if(incoming.status==='pending'&&previous?.status==='available'){next.set(String(row.id),{...previous,refreshing:true});continue;}
+   if(incoming.status==='available'&&incoming.available===true){next.set(String(row.id),{status:'available',odds:incoming,refreshing:false});continue;}
+   next.set(String(row.id),{status:incoming.status||'unavailable',reason:incoming.reason||null,retryAt:incoming.retryAt||null});
+  }
+  centralOddsByMatchId=next;render();
+ }catch(error){
+  console.warn('OddsPapi central match enrichment unavailable:',error&&error.message||error);
+  if(token!==centralOddsRequestToken)return;
+  const next=new Map(centralOddsByMatchId);
+  for(const match of candidates){const id=String(match.id),previous=next.get(id);if(previous?.status!=='available')next.set(id,{status:'error',reason:'request_failed'});}
+  centralOddsByMatchId=next;render();
+ }
 }
 function cardFor(m){
  const state=m.state, c=m.league, home=m.home, away=m.away;
