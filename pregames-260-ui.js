@@ -37,7 +37,7 @@
    const payload=await providerFetch("/api/pregames-260/provider/fixtures");
    
    fixtures=Array.isArray(payload.fixtures)?payload.fixtures:[];
-   status.textContent="OddsPapi · "+fixtures.length+" αγώνες · read-only · οι αγώνες φορτώθηκαν · αξιολόγηση Shadow Mode · δημόσια alerts ανενεργά.";
+   status.textContent="OddsPapi · "+fixtures.length+" αγώνες · read-only · οι αγώνες φορτώθηκαν · πραγματικές αποδόσεις διαθέσιμες ανά αγώνα · Shadow Mode · δημόσια alerts ανενεργά.";
    renderFixtures();
   }catch(error){status.textContent="Δεν φορτώθηκαν οι αποδόσεις: "+String(error.message||error);}
  }
