@@ -25,10 +25,11 @@ function createPregameOddsPapiClient({
 
   const cache = new Map();
   function logCall(fields) {
-    // Deliberately allow-list diagnostic fields. Never log URLs, query strings,
-    // request headers, API keys, response bodies, or provider error messages.
+    // Emit one-line JSON so Render preserves every diagnostic field in a single log event.
+    // Only allow-listed metadata is serialized; never include URLs, headers, keys, or bodies.
     try {
-      logger.info?.("oddspapi.fetch", {
+      logger.info?.(JSON.stringify({
+        event: "oddspapi.fetch",
         match_id: fields.matchId || null,
         call: fields.call,
         duration_ms: fields.durationMs,
@@ -37,7 +38,7 @@ function createPregameOddsPapiClient({
         abort_triggered_at_ms: fields.abortTriggeredAtMs ?? null,
         abort_source: fields.abortSource ?? null,
         timestamp_utc: new Date().toISOString()
-      });
+      }));
     } catch {}
   }
 
@@ -162,15 +163,15 @@ function createPregameOddsPapiClient({
         quotes, source: "OddsPapi"
       };
     } finally {
-      // Total wall time for the combined odds + market-definition operation.
       try {
-        logger.info?.("oddspapi.fetch", {
+        logger.info?.(JSON.stringify({
+          event: "oddspapi.fetch",
           match_id: id, call: "total",
           duration_ms: Math.max(0, clock() - totalStartedAt),
           result: totalResult,
           http_status: null, abort_triggered_at_ms: null, abort_source: null,
           timestamp_utc: new Date().toISOString()
-        });
+        }));
       } catch {}
     }
   }
