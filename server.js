@@ -9793,7 +9793,7 @@ const server = http.createServer(async (req, res) => {
           limit: Number(url.searchParams.get("limit")) || 1000
         }) });
       }
-      if (req.method === "POST" && ["/api/pregames-260/ledger/snapshot", "/api/pregames-260/ledger/closing-odds", "/api/pregames-260/ledger/settlement", "/api/pregames-260/ledger/budget-skip", "/api/pregames-260/ledger/audit/flush"].includes(url.pathname)) {
+      if (req.method === "POST" && ["/api/pregames-260/ledger/snapshot", "/api/pregames-260/ledger/closing-odds", "/api/pregames-260/ledger/settlement", "/api/pregames-260/ledger/budget-skip", "/api/pregames-260/ledger/audit/flush", "/api/pregames-260/ledger/audit/rebuild", "/api/pregames-260/ledger/audit/prune"].includes(url.pathname)) {
         let raw = "";
         for await (const chunk of req) {
           raw += chunk.toString("utf8");
@@ -9818,7 +9818,7 @@ const server = http.createServer(async (req, res) => {
             if (!body.record || typeof body.record !== "object") return send(res, 400, { error: "record is required" });
             return send(res, 201, { mode: "SHADOW", publicAlertCreated: false, result: await service.recordBudgetSkip({ record: body.record, rollingWindows: body.rollingWindows }) });
           }
-          return send(res, 200, await service.flushAudit());
+          if (url.pathname.endsWith("/audit/rebuild")) return send(res, 200, await service.rebuildAudit());\n          if (url.pathname.endsWith("/audit/prune")) return send(res, 200, await service.pruneAuditFiles({ retentionDays: Number(body.retentionDays) || 365 }));\n          return send(res, 200, await service.flushAudit());
         } catch (error) {
           return send(res, Number(error.status) || 400, { error: error.message, code: error.code || null });
         }
