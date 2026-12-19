@@ -5,7 +5,6 @@ const fs=require("node:fs/promises");
 const os=require("node:os");
 const path=require("node:path");
 const crypto=require("node:crypto");
-const {Pool}=require("pg");
 const {buildDecisionKey,outcomeToBrierTarget,computeClvMetrics}=require("../pregames-260-ledger-pg");
 const {createAuditWriter,verifyHashChain}=require("../pregames-260-audit-jsonl");
 const {createShadowLedgerService}=require("../pregames-260-ledger-service");
@@ -94,6 +93,7 @@ test("migration isolates ledger tables in a dedicated schema and leaves legacy m
 
 test("PostgreSQL source of truth survives reconnection with idempotent events, CLV and quota skips",{skip:!process.env.TEST_DATABASE_URL},async()=>{
  const migration=await fs.readFile(path.join(__dirname,"..","db","migrations","pregames_260_shadow_ledger.sql"),"utf8");
+ const {Pool}=require("pg");
  const root=await fs.mkdtemp(path.join(os.tmpdir(),"pg260-persist-"));
  let pool=new Pool({connectionString:process.env.TEST_DATABASE_URL});
  try{
