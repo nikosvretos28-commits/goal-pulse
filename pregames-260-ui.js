@@ -18,18 +18,25 @@
    const health=await healthResponse.json();
    if(!healthResponse.ok)throw new Error(health.error||"Health endpoint unavailable");
    status.textContent="PRE-GAMES 2.60+ · "+health.version+" · "+health.mode+" · Δημόσια alerts: ΑΝΕΝΕΡΓΑ · OddsPapi: "+(health.providerConfigured?"ρυθμισμένο":"έλεγχος κατά τη σύνδεση");
-   list.innerHTML='<div class="gp-trend-empty">Η ιδιωτική ροή αποδόσεων απαιτεί το PRE-GAMES admin token. Το token ζητείται μόνο όταν πατήσεις φόρτωση και δεν αποθηκεύεται στον browser.</div><button type="button" id="pregames260LoadFixtures">ΦΟΡΤΩΣΗ ΕΠΕΡΧΟΜΕΝΩΝ ΑΓΩΝΩΝ</button>';
+   const authResponse=await fetch("/api/pregames-260/auth/status",{cache:"no-store"});
+   const auth=await authResponse.json().catch(()=>({}));
+   if(!authResponse.ok || !auth.authenticated){
+    list.innerHTML='<div class="gp-trend-empty">Ιδιωτική πρόσβαση PRE-GAMES. Συνδέσου με τον εγκεκριμένο λογαριασμό Google για να δεις αγώνες και πραγματικές αποδόσεις.</div><button type="button" id="pregames260GoogleLogin">ΣΥΝΔΕΣΗ ΜΕ GOOGLE</button>';
+    document.getElementById("pregames260GoogleLogin")?.addEventListener("click",()=>{window.location.href="/api/pregames-260/auth/google";});
+    return;
+   }
+   list.innerHTML='<div class="gp-trend-empty">Συνδεδεμένος: '+escapeHtml(auth.email)+' · ιδιωτική πρόσβαση</div><button type="button" id="pregames260LoadFixtures">ΦΟΡΤΩΣΗ ΕΠΕΡΧΟΜΕΝΩΝ ΑΓΩΝΩΝ</button> <button type="button" id="pregames260Logout">ΑΠΟΣΥΝΔΕΣΗ</button>';
    document.getElementById("pregames260LoadFixtures")?.addEventListener("click",loadFixtures);
+   document.getElementById("pregames260Logout")?.addEventListener("click",async()=>{await fetch("/api/pregames-260/auth/logout",{method:"POST"});void refresh();});
   }catch(error){
    status.textContent="Η απομονωμένη υπηρεσία δεν είναι διαθέσιμη: "+String(error.message||error);
    list.innerHTML='<div class="gp-trend-empty">Δεν έγινε fallback σε παλαιά Pregame δεδομένα. Η ενότητα παραμένει απομονωμένη.</div>';
   }
  }
  async function authorizedFetch(path){
-  const token=window.prompt("PRE-GAMES 2.60+ admin token (δεν αποθηκεύεται):");
-  if(!token)return null;
-  const response=await fetch(path,{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+  const response=await fetch(path,{credentials:"same-origin",cache:"no-store"});
   const payload=await response.json().catch(()=>({}));
+  if(response.status===401){await refresh();throw new Error("Χρειάζεται σύνδεση Google.");}
   if(!response.ok)throw new Error(payload.error||("HTTP "+response.status));
   return payload;
  }
