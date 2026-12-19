@@ -87,7 +87,7 @@ async function handle(req,res,url,send) {
       res.writeHead(302,{Location:"/?pregamesLogin=denied","Cache-Control":"no-store"}); res.end(); return true;
     }
     const sessionPayload=Buffer.from(JSON.stringify({email:c.allowedEmail,exp:Math.floor(Date.now()/1000)+MAX_AGE})).toString("base64url");
-    res.setHeader("Set-Cookie",cookie(COOKIE,sessionPayload+"."+sign(sessionPayload,c.signingSecret),MAX_AGE));
+    res.setHeader("Set-Cookie",[clearCookie(STATE_COOKIE),cookie(COOKIE,sessionPayload+"."+sign(sessionPayload,c.signingSecret),MAX_AGE)]);
     res.writeHead(302,{Location:"/?pregamesLogin=success","Cache-Control":"no-store"}); res.end(); return true;
   }
   send(res,404,{error:"Unknown PRE-GAMES auth route"}); return true;
