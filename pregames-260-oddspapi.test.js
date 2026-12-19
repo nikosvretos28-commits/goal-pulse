@@ -52,30 +52,121 @@ test("OddsPapi diagnostics separate odds and markets calls and never log secrets
   assert.ok(events.filter(event => event.call !== "total").every(event => event.result === "ok"));
 });
 
-test("OddsPapi timeout diagnostics identify timeout source without logging request details", async () => {
+test("OddsPapi timeout is retried safely and leaves no fabricated odds", async () => {
   const events = [];
   const secret = "another-secret-key";
+  let calls = 0;
   const client = createPregameOddsPapiClient({
     apiKey: secret,
     timeoutMs: 5,
+    minRequestGapMs: 0,
     logger: captureLog(events),
-    fetchImpl: (_url, options) => new Promise((_resolve, reject) => {
-      options.signal.addEventListener("abort", () => {
-        const error = new Error("aborted");
-        error.name = "AbortError";
-        reject(error);
-      }, { once: true });
-    })
+    fetchImpl: (_url, options) => {
+      calls += 1;
+      return new Promise((_resolve, reject) => {
+        options.signal.addEventListener("abort", () => {
+          const error = new Error("aborted");
+          error.name = "AbortError";
+          reject(error);
+        }, { once: true });
+      });
+    }
   });
 
   await assert.rejects(client.getFixtureOdds("id88412"), { name: "AbortError" });
-  // Promise.all rejects on the first abort; let the sibling request finish its
-  // own timeout and emit its independent diagnostic before inspecting events.
-  await new Promise(resolve => setTimeout(resolve, 15));
-  const callEvents = events.filter(event => event.call === "odds" || event.call === "markets");
-  assert.equal(callEvents.length, 2);
-  assert.ok(callEvents.every(event => event.result === "timeout"));
-  assert.ok(callEvents.every(event => event.abort_source === "timeout"));
-  assert.ok(callEvents.every(event => event.abort_triggered_at_ms >= 0));
+  assert.equal(calls, 3);
+  const callEvents = events.filter(event => event.call === "markets" || event.call === "odds");
+  assert.equal(callEvents.length, 1);
+  assert.equal(callEvents[0].result, "timeout");
+  assert.equal(callEvents[0].abort_source, "timeout");
+  assert.ok(callEvents[0].abort_triggered_at_ms >= 0);
   assert.ok(!JSON.stringify(events).includes(secret));
+});
+
+
+test("OddsPapi 429 RATE_LIMITED honors retryMs before retrying", async () => {
+  const events = [];
+  const secret = "retry-after-secret";
+  let now = 1_000;
+  let marketCalls = 0;
+  const client = createPregameOddsPapiClient({
+    apiKey: secret,
+    clock: () => now,
+    sleepImpl: async ms => { now += ms; },
+    minRequestGapMs: 0,
+    maxRequestsPerMinute: 10,
+    logger: captureLog(events),
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith("/markets")) {
+        marketCalls += 1;
+        if (marketCalls === 1) return response(429, { error: { code: "RATE_LIMITED", retryMs: 1_500 } });
+        return response(200, [{ marketId: "1", marketName: "Match Result", outcomes: [{ outcomeId: "1", outcomeName: "Home" }] }]);
+      }
+      return response(200, {
+        fixtureId: "id88412", statusId: 0, updatedAt: "2026-12-19T12:15:00.000Z",
+        bookmakerOdds: {
+          ExampleBook: {
+            markets: { "1": { outcomes: { "1": { players: { "0": { active: true, price: 2.8, changedAt: "2026-12-19T12:10:00.000Z" } } } } }
+          }
+        }
+      });
+    }
+  });
+
+  const result = await client.getFixtureOdds("id88412");
+  assert.equal(result.available, true);
+  assert.equal(marketCalls, 2);
+  assert.ok(now >= 2_500, "client must wait for the provider-supplied retryMs");
+  assert.ok(events.some(event => event.result === "rate_limited" && event.retry_after_ms === 1_500));
+  assert.ok(!JSON.stringify(events).includes(secret));
+});
+
+test("OddsPapi provider requests are capped at ten in every rolling minute", async () => {
+  const secret = "rate-window-secret";
+  let now = 10_000;
+  const starts = [];
+  const client = createPregameOddsPapiClient({
+    apiKey: secret,
+    clock: () => now,
+    sleepImpl: async ms => { now += ms; },
+    minRequestGapMs: 0,
+    maxRequestsPerMinute: 10,
+    logger: { info: () => {} },
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      starts.push(now);
+      if (parsed.pathname.endsWith("/markets")) {
+        return response(200, [{ marketId: "1", marketName: "Match Result", outcomes: [{ outcomeId: "1", outcomeName: "Home" }] }]);
+      }
+      const fixtureId = parsed.searchParams.get("fixtureId");
+      return response(200, {
+        fixtureId, statusId: 0, updatedAt: "2026-12-19T12:15:00.000Z",
+        bookmakerOdds: { ExampleBook: { markets: { "1": { outcomes: { "1": { players: { "0": { active: true, price: 2.8 } } } } } } }
+      });
+    }
+  });
+
+  await Promise.all(Array.from({ length: 11 }, (_, index) => client.getFixtureOdds("idfixture" + index)));
+  assert.equal(starts.length, 12, "one markets request plus eleven fixture odds requests");
+  for (const start of starts) {
+    assert.ok(starts.filter(value => value >= start && value < start + 60_000).length <= 10);
+  }
+  assert.ok(Math.max(...starts) - Math.min(...starts) >= 60_000);
+});
+
+test("network failure is retried with backoff and never returned as odds", async () => {
+  let now = 5_000;
+  let calls = 0;
+  const client = createPregameOddsPapiClient({
+    apiKey: "network-failure-secret",
+    clock: () => now,
+    sleepImpl: async ms => { now += ms; },
+    minRequestGapMs: 0,
+    logger: { info: () => {} },
+    fetchImpl: async () => { calls += 1; throw new Error("fetch failed"); }
+  });
+  await assert.rejects(client.getFixtureOdds("idnetworkfail"), error => error.code === "NETWORK_ERROR");
+  assert.equal(calls, 3);
+  assert.ok(now >= 8_000, "network retries must use increasing backoff");
 });
