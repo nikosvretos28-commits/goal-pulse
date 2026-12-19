@@ -40,6 +40,7 @@ const { getPregames260Mode } = require("./pregames-260-runtime-gate");
 const { createPregames260DurableServiceFactory } = require("./pregames-260-durable-service-factory");
 const { getMarketPolicy, VERSION: PREGAMES_260_VERSION } = require("./pregames-260-registry");
 const { createPregameOddsPapiClient } = require("./pregames-260-oddspapi");
+const pregames260GoogleAuth = require("./pregames-260-google-auth");
 const { calculatePowerRankingScore, calculateAutonomousPowerRankingScore, confirmAutonomousPowerRankingObservation, isPowerRankingMinuteEligible, shouldEmitAutonomousPowerRankingAlert } = require("./power-ranking-trigger");
 const { evaluatePressureHunter } = require("./pressure-hunter");
 const { evaluateGptGoalIntelligence } = require("./gpt-goal-intelligence");
@@ -9770,15 +9771,20 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, await pitchGet("/v1/matches/" + id + "/" + endpoint));
     }
 
+    if (url.pathname.startsWith("/api/pregames-260/auth/")) {
+      if (await pregames260GoogleAuth.handle(req, res, url, send)) return;
+    }
+
     if (url.pathname.startsWith("/api/pregames-260/provider/")) {
       if (req.method !== "GET") return send(res, 405, { error: "Method not allowed" });
       if (getPregames260Mode() === "OFF") return send(res, 503, { error: "PRE-GAMES 2.60+ is OFF", mode: "OFF" });
       const expectedToken = String(process.env.PREGAMES_260_ADMIN_TOKEN || "");
       const suppliedToken = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
       const crypto = require("node:crypto");
-      const authorized = expectedToken.length > 0 && suppliedToken.length === expectedToken.length &&
+      const tokenAuthorized = expectedToken.length > 0 && suppliedToken.length === expectedToken.length &&
         crypto.timingSafeEqual(Buffer.from(suppliedToken), Buffer.from(expectedToken));
-      if (!authorized) return send(res, expectedToken ? 401 : 503, { error: expectedToken ? "Unauthorized" : "PREGAMES_260_ADMIN_TOKEN is not configured" });
+      const sessionAuthorized = Boolean(pregames260GoogleAuth.readSession(req));
+      if (!sessionAuthorized && !tokenAuthorized) return send(res, 401, { error: "Unauthorized: Google sign-in required" });
       const apiKey = String(process.env.ODDSPAPI_API_KEY || "");
       if (!apiKey) return send(res, 503, { error: "ODDSPAPI_API_KEY is not configured", providerConfigured: false });
       try {
