@@ -68,6 +68,7 @@ let Pool = null;
 try { ({ Pool } = require("pg")); } catch {}
 
 const PORT = Number(process.env.PORT || 3000);
+const ISOLATED_TEST_BOOT = process.env.NODE_ENV === "test" && process.env.PREGAMES_260_TEST_MODE === "1";
 // One-time, bounded ESPN stat-shape diagnostic; logs labels/values only, never full payloads.
 let espnRawStatsShapeLogged = false;
 const ROOT = __dirname;
@@ -1860,7 +1861,9 @@ const highActivityHistoryPool = poolConnectionString && Pool ? new Pool({
   idleTimeoutMillis: 10000,
   connectionTimeoutMillis: 10000
 }) : null;
-ensureAlertHistoryDb().then(ready => console.log('Persistent alert history schema:', ready ? 'ready' : 'unavailable')).catch(error => console.error('Persistent alert history initialization failed:', error.message));
+if (!ISOLATED_TEST_BOOT) {
+  ensureAlertHistoryDb().then(ready => console.log('Persistent alert history schema:', ready ? 'ready' : 'unavailable')).catch(error => console.error('Persistent alert history initialization failed:', error.message));
+}
 let analyticsDbInit = null;
 let analyticsDbWarningLogged = false;
 
@@ -1898,6 +1901,7 @@ async function ensureAnalyticsDb() {
   return analyticsDbInit;
 }
 
+if (!ISOLATED_TEST_BOOT) {
 ensureAnalyticsDb().then(async ready => {
   if (!ready) return;
   let client;
@@ -1926,7 +1930,7 @@ ensureAnalyticsDb().then(async ready => {
   } finally {
     if (client) client.release();
   }
-});
+}}
 
 async function persistRollingTrends(matches, date, scope = "default") {
   if (!analyticsPool || !await ensureAnalyticsDb()) return false;
@@ -9903,9 +9907,6 @@ const databaseUrlShape = {
 console.log("Push scanner configuration:", JSON.stringify({ enabled: Boolean(PUSH_SCAN_TOKEN && process.env.PUSH_SCAN_INTERVAL_ENABLED !== "false"), pitchApiKeyConfigured: Boolean(process.env.PITCH_API_KEY), pushConfigured: Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY), databaseConfigured: Boolean(analyticsPool), databaseTlsVerification: isLocalDatabase ? "not_applicable_local" : aivenCaCertificate ? "aiven_ca_verified" : "encrypted_unverified_fallback", databaseHost: analyticsDatabaseHost, databaseUrlShape, databaseCredentialEnvKeys: Object.keys(process.env).filter(key => /^(DATABASE|POSTGRES|PGHOST|PGUSER|PGDATABASE|PGPASSWORD)/i.test(key)) }));
 // The dedicated CI boot mode imports the real HTTP router without starting any
 // production background timers, scanners, scheduled jobs, or network callbacks.
-const ISOLATED_TEST_BOOT =
-  process.env.NODE_ENV === "test" && process.env.PREGAMES_260_TEST_MODE === "1";
-
 if (ISOLATED_TEST_BOOT) {
   module.exports = { server, analyticsPool, cloudAlertPool };
 } else {
