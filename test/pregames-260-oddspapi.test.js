@@ -63,3 +63,62 @@ test("fails closed for live or mismatched fixture odds", async () => {
   assert.equal(result.available, false);
   assert.equal(result.reason, "pregame_odds_unavailable");
 });
+
+
+test("coalesces shared market-catalogue and identical fixture requests while bounding concurrency", async () => {
+  let active = 0, maxActive = 0, marketsCalls = 0, oddsCalls = 0;
+  const client = createPregameOddsPapiClient({
+    apiKey: "secret", maxConcurrentRequests: 2,
+    fetchImpl: async url => {
+      const path = new URL(url).pathname;
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise(resolve => setTimeout(resolve, 15));
+      active--;
+      if (path.endsWith("/markets")) {
+        marketsCalls++;
+        return response([]);
+      }
+      oddsCalls++;
+      const fixtureId = new URL(url).searchParams.get("fixtureId");
+      return response({ fixtureId, statusId: 0, bookmakerOdds: {} });
+    }
+  });
+  const results = await Promise.all([
+    client.getFixtureOdds("id-one"),
+    client.getFixtureOdds("id-one"),
+    client.getFixtureOdds("id-two"),
+    client.getFixtureOdds("id-three")
+  ]);
+  assert.equal(results.length, 4);
+  assert.equal(marketsCalls, 1, "the shared market catalogue must be fetched once");
+  assert.equal(oddsCalls, 3, "the same fixture odds request must be shared in flight");
+  assert.ok(maxActive <= 2, "provider request concurrency must stay bounded");
+});
+
+test("honors Retry-After after HTTP 429 and prevents immediate repeated provider calls", async () => {
+  let marketsCalls = 0, oddsCalls = 0;
+  const client = createPregameOddsPapiClient({
+    apiKey: "secret",
+    fetchImpl: async url => {
+      if (new URL(url).pathname.endsWith("/markets")) {
+        marketsCalls++;
+        return {
+          ok: false, status: 429,
+          headers: { get: name => name.toLowerCase() === "retry-after" ? "2" : null },
+          json: async () => ({})
+        };
+      }
+      oddsCalls++;
+      return response({ fixtureId: "id-rate-limited", statusId: 0, bookmakerOdds: {} });
+    }
+  });
+  await assert.rejects(client.getFixtureOdds("id-rate-limited"), error =>
+    error.status === 429 && /retry after 2s/.test(error.message) && error.retryAfterMs >= 2000
+  );
+  await assert.rejects(client.getFixtureOdds("id-rate-limited"), error =>
+    error.status === 429 && /retry in 2s/.test(error.message)
+  );
+  assert.equal(marketsCalls, 1, "no provider call should be made during Retry-After cooldown");
+  assert.equal(oddsCalls, 1, "successful fixture odds remain cached during catalogue cooldown");
+});
