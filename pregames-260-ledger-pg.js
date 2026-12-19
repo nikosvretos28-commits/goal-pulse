@@ -100,7 +100,7 @@ function createPregames260LedgerPg(pool,{clock=()=>new Date()}={}){
  }
  async function pendingAuditEvents(limit=250){return(await pool.query("SELECT event_seq,event_id,decision_key,event_type,idempotency_key,payload_json,prev_hash,event_hash,recorded_at_utc FROM "+EVENTS+" WHERE jsonl_written_at_utc IS NULL ORDER BY event_seq LIMIT $1",[Math.max(1,Math.min(1000,Number(limit)||250))])).rows;}
  async function withPendingAuditEvent(eventSeq,fn){
-  return tx(async c=>{const r=await c.query("SELECT event_seq,event_id,decision_key,event_type,payload_json,prev_hash,event_hash,recorded_at_utc FROM "+EVENTS+" WHERE event_seq=$1 AND jsonl_written_at_utc IS NULL FOR UPDATE",[eventSeq]);if(!r.rows.length)return false;await fn(r.rows[0]);await c.query("UPDATE "+EVENTS+" SET jsonl_written_at_utc=NOW() WHERE event_seq=$1",[eventSeq]);return true;});
+  return tx(async c=>{const r=await c.query("SELECT event_seq,event_id,decision_key,event_type,idempotency_key,payload_json,prev_hash,event_hash,recorded_at_utc FROM "+EVENTS+" WHERE event_seq=$1 AND jsonl_written_at_utc IS NULL FOR UPDATE",[eventSeq]);if(!r.rows.length)return false;await fn(r.rows[0]);await c.query("UPDATE "+EVENTS+" SET jsonl_written_at_utc=NOW() WHERE event_seq=$1",[eventSeq]);return true;});
  }
  async function listEvents({decisionKey,limit=1000}={}){const p=[],w=[];if(decisionKey){p.push(decisionKey);w.push("decision_key=$1");}p.push(Math.max(1,Math.min(5000,Number(limit)||1000)));return(await pool.query("SELECT * FROM "+EVENTS+(w.length?" WHERE "+w.join(" AND "):"")+" ORDER BY event_seq LIMIT $"+p.length,p)).rows;}
  return{buildDecisionKey,upsertDecisionSnapshot,recordClosingOdds,recordSettlement,queryMetrics,pendingAuditEvents,withPendingAuditEvent,listEvents};
