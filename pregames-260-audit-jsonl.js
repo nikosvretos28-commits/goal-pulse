@@ -1,28 +1,44 @@
 "use strict";
 const fs=require("node:fs/promises");
 const path=require("node:path");
-async function appendAuditEvent(filePath,event) {
-  await fs.mkdir(path.dirname(filePath),{recursive:true});
-  const line=JSON.stringify(event)+"\n";
-  const handle=await fs.open(filePath,"a",0o600);
-  try { await handle.writeFile(line,{encoding:"utf8"}); await handle.sync(); }
-  finally { await handle.close(); }
+const crypto=require("node:crypto");
+const hash=value=>crypto.createHash("sha256").update(String(value)).digest("hex");
+async function appendAuditEvent(filePath,event){
+ await fs.mkdir(path.dirname(filePath),{recursive:true});
+ const handle=await fs.open(filePath,"a",0o600);
+ try{await handle.writeFile(JSON.stringify(event)+"\n","utf8");await handle.sync();}finally{await handle.close();}
 }
-async function createAuditWriter({ledger,filePath}={}) {
-  if(!ledger||typeof ledger.pendingAuditEvents!=="function"||typeof ledger.markAuditWritten!=="function"||!filePath) throw new TypeError("Durable ledger and audit path required");
-  async function flush(limit=250) {
-    const events=await ledger.pendingAuditEvents(limit); let written=0;
-    for(const row of events) {
-      // Event IDs are embedded in every line. A crash after fsync but before DB ack is safe:
-      // the existing line is detected before appending again.
-      let exists=false;
-      try { const content=await fs.readFile(filePath,"utf8"); exists=content.split("\n").some(line=>{try{return JSON.parse(line).eventId===row.event_id;}catch{return false;}}); }
-      catch(error) { if(error.code!=="ENOENT") throw error; }
-      if(!exists) await appendAuditEvent(filePath,{eventId:row.event_id,decisionKey:row.decision_key,eventType:row.event_type,payload:row.event_payload,createdAtUtc:row.created_at_utc});
-      await ledger.markAuditWritten(row.event_id); written++;
-    }
-    return {found:events.length,written};
-  }
-  return {flush};
+async function createAuditWriter({ledger,rootDir}={}){
+ if(!ledger||typeof ledger.pendingAuditEvents!=="function"||typeof ledger.withPendingAuditEvent!=="function"||!rootDir)throw new TypeError("PostgreSQL outbox ledger and audit rootDir required");
+ let running=Promise.resolve();
+ async function flush(limit=250){
+  const run=async()=>{
+   const pending=await ledger.pendingAuditEvents(limit);let written=0;
+   for(const event of pending){
+    const date=new Date(event.recorded_at_utc).toISOString().slice(0,10);
+    const file=path.join(rootDir,date+".jsonl");
+    await ledger.withPendingAuditEvent(event.event_seq,async locked=>{
+     let exists=false;
+     try{const raw=await fs.readFile(file,"utf8");exists=raw.split("\n").some(line=>{try{return JSON.parse(line).eventId===locked.event_id;}catch{return false;}});}
+     catch(error){if(error.code!=="ENOENT")throw error;}
+     if(!exists)await appendAuditEvent(file,{eventSeq:locked.event_seq,eventId:locked.event_id,decisionKey:locked.decision_key,eventType:locked.event_type,payload:locked.payload_json,recordedAtUtc:locked.recorded_at_utc,prevHash:locked.prev_hash,eventHash:locked.event_hash});
+     written++;
+    });
+   }
+   return{found:pending.length,written};
+  };
+  const current=running.then(run,run);running=current.catch(()=>{});return current;
+ }
+ return{flush};
 }
-module.exports={appendAuditEvent,createAuditWriter};
+function verifyHashChain(events){
+ let previous="GENESIS";
+ for(const event of events){
+  if(event.prevHash!==previous)return{valid:false,eventId:event.eventId,reason:"previous_hash_mismatch"};
+  const canonical=JSON.stringify({eventId:event.eventId,decisionKey:event.decisionKey,eventType:event.eventType,idempotencyKey:event.idempotencyKey,payload:event.payload,recordedAt:event.recordedAtUtc,prevHash:event.prevHash});
+  if(hash(canonical)!==event.eventHash)return{valid:false,eventId:event.eventId,reason:"event_hash_mismatch"};
+  previous=event.eventHash;
+ }
+ return{valid:true,count:events.length,lastHash:previous};
+}
+module.exports={appendAuditEvent,createAuditWriter,verifyHashChain};
