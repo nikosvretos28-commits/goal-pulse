@@ -9,7 +9,7 @@ function stableStringify(value){if(value===null||typeof value!=="object")return 
 function buildDecisionKey({matchKey,marketFamily,marketLine=null,marketScope,snapshotBucket}={}) {
   const family=String(marketFamily??"").trim();
   if(!String(matchKey??"").trim()||!FAMILIES.has(family)||!String(marketScope??"").trim()||!String(snapshotBucket??"").trim()) throw new TypeError("matchKey, valid marketFamily, marketScope and stable snapshotBucket are required");
-  const line=marketLine===null||marketLine===undefined?"NONE":(Number.isFinite(Number(marketLine))?String(Number(marketLine)):String(marketLine).trim());
+  const line=marketLine===null||marketLine===undefined||String(marketLine).trim()===""?"NONE":(Number.isFinite(Number(marketLine))?String(Number(marketLine)):String(marketLine).trim());
   const parts=[String(matchKey).trim(),family,line,String(marketScope).trim(),String(snapshotBucket).trim()];
   if(parts.some(part=>part.includes("|")))throw new TypeError("Decision key components must not contain the | delimiter");
   return hash(parts.join("|"));
@@ -26,15 +26,16 @@ function createPregames260LedgerPg(pool,{clock=()=>new Date()}={}){
  async function appendEvent(c,{decisionKey,eventType,idempotencyKey,payload}){
   await c.query("SELECT pg_advisory_xact_lock(hashtext('pregames-260-shadow-ledger-events'))");
   const eventId=hash([decisionKey,eventType,idempotencyKey].join("|"));
+  const normalizedPayload=JSON.parse(JSON.stringify(payload));
   const duplicate=await c.query("SELECT event_id,event_hash FROM "+EVENTS+" WHERE event_id=$1",[eventId]);
   if(duplicate.rows.length)return{inserted:false,eventId,eventHash:duplicate.rows[0].event_hash};
   const last=await c.query("SELECT event_hash FROM "+EVENTS+" ORDER BY event_seq DESC LIMIT 1");
   const prevHash=last.rows[0]?.event_hash||"GENESIS";
   const recordedAt=clock().toISOString();
-  const canonical=stableStringify({eventId,decisionKey,eventType,idempotencyKey,payload,recordedAt,prevHash});
+  const canonical=stableStringify({eventId,decisionKey,eventType,idempotencyKey,payload:normalizedPayload,recordedAt,prevHash});
   const eventHash=hash(canonical);
   await c.query("INSERT INTO "+EVENTS+"(event_id,decision_key,event_type,idempotency_key,payload_json,prev_hash,event_hash,recorded_at_utc) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8)",
-   [eventId,decisionKey,eventType,idempotencyKey,JSON.stringify(payload),prevHash,eventHash,recordedAt]);
+   [eventId,decisionKey,eventType,idempotencyKey,JSON.stringify(normalizedPayload),prevHash,eventHash,recordedAt]);
   return{inserted:true,eventId,eventHash};
  }
  async function upsertDecisionSnapshot(record){
@@ -99,7 +100,7 @@ function createPregames260LedgerPg(pool,{clock=()=>new Date()}={}){
   const rows=(await pool.query("SELECT * FROM "+LEDGER+(clauses.length?" WHERE "+clauses.join(" AND "):"")+" ORDER BY captured_at_utc DESC LIMIT $"+params.length,params)).rows;
   const clv=rows.filter(r=>r.clv_pct!==null&&r.clv_pct!==undefined).map(r=>Number(r.clv_pct));
   const brier=rows.filter(r=>r.brier_score!==null&&r.brier_score!==undefined).map(r=>Number(r.brier_score));
-  return{totalRecords:rows.length,acceptedCount:rows.filter(r=>r.decision_status==="ACCEPTED").length,rejectedCount:rows.filter(r=>r.decision_status==="REJECTED").length,skippedCount:rows.filter(r=>r.decision_status==="SKIPPED").length,clvSampleCount:clv.length,avgClvPct:clv.length?Number((clv.reduce((a,b)=>a+b,0)/clv.length).toFixed(5)):null,brierSampleCount:brier.length,brierScore:brier.length?Number((brier.reduce((a,b)=>a+b,0)/brier.length).toFixed(6)):null,rows};
+  return{totalRecords:rows.length,acceptedCount:rows.filter(r=>r.decision_status==="ACCEPTED").length,rejectedCount:rows.filter(r=>r.decision_status==="REJECTED").length,skippedCount:rows.filter(r=>r.decision_status==="SKIPPED").length,budgetZeroSkips:rows.filter(r=>r.decision_status==="SKIPPED"&&r.skipped_reason==="QUOTA_BUDGET_ZERO").length,clvSampleCount:clv.length,avgClvPct:clv.length?Number((clv.reduce((a,b)=>a+b,0)/clv.length).toFixed(5)):null,brierSampleCount:brier.length,brierScore:brier.length?Number((brier.reduce((a,b)=>a+b,0)/brier.length).toFixed(6)):null,rows};
  }
  async function pendingAuditEvents(limit=250){return(await pool.query("SELECT e.event_seq,e.event_id,e.decision_key,e.event_type,e.idempotency_key,e.payload_json,e.prev_hash,e.event_hash,e.recorded_at_utc FROM "+EVENTS+" e LEFT JOIN "+SCHEMA+".pregames_260_shadow_event_exports x USING(event_seq) WHERE x.event_seq IS NULL ORDER BY e.event_seq LIMIT $1",[Math.max(1,Math.min(1000,Number(limit)||250))])).rows;}
  async function withPendingAuditEvent(eventSeq,fn){
