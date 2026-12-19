@@ -31,3 +31,9 @@ jobs:
           node-version: "24.23.0"
       - run: npm install --no-package-lock
       - run: npm test
+
+      - name: Verify PRE-GAMES isolated boot and no-DDL behavior
+        run: node --test tests/pregames-260-boot-isolation.test.js
+        env:
+          DATABASE_URL: postgres://goalpulse:goalpulse_test@localhost:5432/goalpulse_test
+          TEST_DATABASE_URL: postgres://goalpulse:goalpulse_test@localhost:5432/goalpulse_test
