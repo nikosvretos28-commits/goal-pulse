@@ -36,6 +36,7 @@ const { createLedger } = require("./pregames-260-ledger");
 const { createPregames260LedgerPg } = require("./pregames-260-ledger-pg");
 const { createAuditWriter } = require("./pregames-260-audit-jsonl");
 const { createShadowLedgerService } = require("./pregames-260-ledger-service");
+const { getPregames260Mode } = require("./pregames-260-runtime-gate");
 const { getMarketPolicy, VERSION: PREGAMES_260_VERSION } = require("./pregames-260-registry");
 const { calculatePowerRankingScore, calculateAutonomousPowerRankingScore, confirmAutonomousPowerRankingObservation, isPowerRankingMinuteEligible, shouldEmitAutonomousPowerRankingAlert } = require("./power-ranking-trigger");
 const { evaluatePressureHunter } = require("./pressure-hunter");
@@ -1794,12 +1795,21 @@ const analyticsPool = poolConnectionString && Pool ? new Pool({
 }) : null;
 let pregames260DurableServicePromise = null;
 async function getPregames260DurableService() {
+  const mode = getPregames260Mode();
+  if (mode === "OFF") throw Object.assign(new Error("PRE-GAMES 2.60+ Shadow Ledger is OFF"), { status: 503, code: "SHADOW_LEDGER_OFF" });
   if (!analyticsPool) throw Object.assign(new Error("PostgreSQL is not configured for PRE-GAMES 2.60+ ledger"), { status: 503 });
   if (!pregames260DurableServicePromise) {
     pregames260DurableServicePromise = (async () => {
-      const migrationPath = path.join(ROOT, "db", "migrations", "pregames_260_shadow_ledger.sql");
-      const migrationSql = fs.readFileSync(migrationPath, "utf8");
-      await analyticsPool.query(migrationSql);
+      // Read-only readiness check only. Schema creation is exclusively handled by the explicit CLI migration.
+      const schema = await analyticsPool.query(
+        "SELECT to_regclass('shadow_ledger.pregames_260_shadow_ledger') AS ledger, " +
+        "to_regclass('shadow_ledger.pregames_260_shadow_events') AS events, " +
+        "to_regclass('shadow_ledger.pregames_260_shadow_event_exports') AS exports"
+      );
+      const row = schema.rows[0] || {};
+      if (!row.ledger || !row.events || !row.exports) {
+        throw Object.assign(new Error("Shadow Ledger schema is missing; run the explicit staging migration before enabling the feature"), { status: 503, code: "SHADOW_LEDGER_SCHEMA_MISSING" });
+      }
       const ledger = createPregames260LedgerPg(analyticsPool);
       const auditWriter = await createAuditWriter({
         ledger,
@@ -9771,6 +9781,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname.startsWith("/api/pregames-260/ledger/")) {
+      const pregames260Mode = getPregames260Mode();
+      if (pregames260Mode === "OFF") return send(res, 503, { error: "PRE-GAMES 2.60+ Shadow Ledger is OFF", mode: "OFF" });
       const expectedToken = String(process.env.PREGAMES_260_ADMIN_TOKEN || "");
       const suppliedToken = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
       const crypto = require("node:crypto");
@@ -9829,13 +9841,15 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === "/api/pregames-260/health" && req.method === "GET") {
+      const mode = getPregames260Mode();
       return send(res, 200, {
-        enabled: true, mode: "SHADOW", publicAlertsEnabled: false,
+        enabled: mode !== "OFF", mode, publicAlertsEnabled: false,
         version: PREGAMES_260_VERSION, marketFamilies: ["DRAW_1X2", "DC_AND_BTTS", "TOTAL_GOALS", "OUTSIDER_ML", "CORNERS_OVER"],
-        ledgerAvailable: true, authConfigured: Boolean(process.env.PREGAMES_260_ADMIN_TOKEN)
+        ledgerConfigured: Boolean(analyticsPool), authConfigured: Boolean(process.env.PREGAMES_260_ADMIN_TOKEN)
       });
     }
     if (url.pathname === "/api/pregames-260/shadow-ledger" && ["GET", "POST"].includes(req.method)) {
+      if (getPregames260Mode() === "OFF") return send(res, 503, { error: "PRE-GAMES 2.60+ Shadow Ledger is OFF", mode: "OFF" });
       const expectedToken = String(process.env.PREGAMES_260_ADMIN_TOKEN || "");
       const suppliedToken = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
       const crypto = require("node:crypto");
