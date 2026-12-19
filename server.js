@@ -9224,10 +9224,20 @@ const server = http.createServer(async (req, res) => {
               if (response.ok) {
                 const payload = await response.json();
                 const dateRows = extractGoalApiLiveFixtures(payload);
-                const liveRows = dateRows.filter(fixture =>
-                  /^(live|in play|1h|2h|ht|half time|extra time|penalties)$/i
-                    .test(String(fixture?.matchStatus || fixture?.match_status || fixture?.status || "").trim())
-                );
+                const liveRows = dateRows.filter(fixture => {
+                  const rawPeriod = fixture?.matchPeriod || fixture?.match_period || "";
+                  const rawStatus = fixture?.matchStatus || fixture?.match_status || fixture?.status || "";
+                  const normalize = value => String(value).trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\\s+/g, " ");
+                  const period = normalize(rawPeriod);
+                  const status = normalize(rawStatus);
+                  const livePeriods = new Set([
+                    "first half", "second half", "half time", "extra time", "penalties"
+                  ]);
+                  const liveStatuses = new Set([
+                    "live", "in play", "1h", "2h", "ht", "half time", "extra time", "penalties"
+                  ]);
+                  return livePeriods.has(period) || liveStatuses.has(status);
+                });
                 const merged = new Map(goalApiLiveCatalog.rows.map(fixture => [String(fixture.id), fixture]));
                 for (const fixture of liveRows) {
                   if (fixture?.id != null) merged.set(String(fixture.id), fixture);
