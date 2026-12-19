@@ -175,6 +175,24 @@ test("matches GOAL API fixtures only when available competition and kickoff meta
   assert.equal(matchGoalApiFixture({ home: "A", away: "B" }, [{ ...base, competition: undefined, kickoff: undefined }]).fixture.id, "cup-1");
 });
 
+
+test("matches documented GOAL API kickoffUtc metadata", () => {
+  const fixture = {
+    id: "utc-1",
+    homeTeam: { name: "A" },
+    awayTeam: { name: "B" },
+    league: { name: "League" },
+    kickoffUtc: "2026-12-19T08:00:00.000Z",
+    matchStatus: "2H"
+  };
+  const result = matchGoalApiFixture(
+    { home: "A", away: "B", competition: "League", kickoff: "2026-12-19T09:00:00.000Z" },
+    [fixture]
+  );
+  assert.equal(result.fixture, fixture);
+  assert.equal(result.ambiguous, false);
+});
+
 test("keeps ambiguous GOAL API candidates ambiguous after optional metadata filtering", () => {
   const first = { id: "1", homeTeam: "A", awayTeam: "B", competition: "League", kickoff: "2026-12-14T18:00:00Z" };
   const second = { id: "2", homeTeam: "A", awayTeam: "B", competition: "League", kickoff: "2026-12-14T19:00:00Z" };
