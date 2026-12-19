@@ -15,8 +15,8 @@ const FAMILY_REQUIREMENTS = Object.freeze({
 const DEFAULT_POLICY = Object.freeze({
   version: VERSION, mode: "SHADOW", publicAlertsEnabled: false,
   enabled: true, oddsFloor: ODDS_FLOOR, minEV: null, minConfidence: null,
-  minSampleSize: 0, minWindowCoverage: 0, requireCalibratedModel: true,
-  allowFallback: false, maxClockSkewMs: 5000,
+  uncertaintyPenaltyFunction: null, minSampleSize: null, minWindowCoverage: 0,
+  requireCalibratedModel: true, allowFallback: false, maxClockSkewMs: 5000,
   fieldTtlMs: Object.freeze({ odds: 120000, homeWinProbability: 300000,
     drawProbability: 300000, awayWinProbability: 300000, jointProbability: 300000,
     goalDistribution: 300000, selectionWinProbability: 300000, teamStrength: 86400000,

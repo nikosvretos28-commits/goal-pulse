@@ -1,5 +1,6 @@
 "use strict";
 const {MARKET_FAMILIES,finite}=require("./pregames-260-contracts");
+const {undefinedGateReasons}=require("./pregames-260-gates");
 function validP(p){return finite(p)&&p>=0&&p<=1}
 function distributionOverProbability(distribution,line){
  if(!Array.isArray(distribution)||!distribution.length||!finite(line)||line<0)return null;
@@ -27,8 +28,9 @@ function evaluateBinary({marketFamily,odds,modelProbability,marketProbability=nu
  return {accepted:reasons.length===0,reasons,modelProbability,marketProbability:validP(marketProbability)?marketProbability:null,edge,ev,confidence:finite(confidence)?confidence:null};
 }
 function evaluateFamily(input={}){
+ const undefinedGates=undefinedGateReasons(input);
+ if(undefinedGates.length)return {accepted:false,skipped:true,reasons:undefinedGates};
  const f=input.marketFamily,fields=input.fields||{},odds=fields.odds?.value??input.odds;
- if(!finite(input.minEV)||!finite(input.minConfidence))return {accepted:false,reasons:["thresholds_not_configured"]};
  const confidence=input.confidence??fields.confidence?.value;
  if(!MARKET_FAMILIES.includes(f))return {accepted:false,reasons:["unsupported_market_family"]};
  let p=null;

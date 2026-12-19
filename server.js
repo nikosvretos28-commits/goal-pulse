@@ -32,6 +32,7 @@ const { createPregameStore } = require("./pregame-store");
 const { createPregameRuntime, summarizeEvaluations } = require("./pregame-runtime");
 const { gateDecision } = require("./pregames-260-gatekeeper");
 const { evaluateFamily } = require("./pregames-260-evaluators");
+const { scanPregames260Candidate } = require("./pregames-260-scanner");
 const { createLedger } = require("./pregames-260-ledger");
 const { createPregames260LedgerPg } = require("./pregames-260-ledger-pg");
 const { createAuditWriter } = require("./pregames-260-audit-jsonl");
@@ -9896,15 +9897,24 @@ const server = http.createServer(async (req, res) => {
       let policy;
       try { policy = getMarketPolicy(body.input.marketFamily); }
       catch (error) { return send(res, 400, { error: error.message }); }
-      const gate = gateDecision(body.input, policy);
-      const evaluation = evaluateFamily({ ...body.input, minEV: policy.minEV, minConfidence: policy.minConfidence });
       try {
-        const row = await pregames260Ledger.record({
-          input: body.input, gate, evaluation,
-          thresholdVersion: policy.version,
-          leagueProfileVersion: body.input.leagueProfile?.version || null
+        const result = await scanPregames260Candidate({
+          input: body.input,
+          policy,
+          record: record => pregames260Ledger.record(record)
         });
-        return send(res, 201, { mode: "SHADOW", publicAlertCreated: false, row });
+        if (result.skipped) {
+          return send(res, 200, {
+            mode: "SHADOW", status: "SKIPPED", skipped: true,
+            reason: result.reason, reasons: result.reasons,
+            publicAlertCreated: false, pgWrites: 0
+          });
+        }
+        return send(res, 201, {
+          mode: "SHADOW", status: result.status,
+          publicAlertCreated: false, pgWrites: result.pgWrites,
+          gate: result.gate, evaluation: result.evaluation, row: result.row
+        });
       } catch (error) {
         return send(res, error.code === "duplicate_decision" ? 409 : 400, { error: error.message, code: error.code || null });
       }
