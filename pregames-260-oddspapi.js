@@ -124,11 +124,13 @@ function createPregameOddsPapiClient({
     const id = String(fixtureId || "").trim();
     if (!/^id[A-Za-z0-9_-]+$/.test(id)) throw new TypeError("A valid OddsPapi fixtureId is required");
     const totalStartedAt = clock();
+    let totalResult = "error";
     try {
       const [payload, definitions] = await Promise.all([
         get("odds", { fixtureId: id, oddsFormat: "decimal", language: "en" }, oddsCacheMs, { call: "odds", matchId: id }),
         get("markets", { language: "en" }, 6 * 60 * 60 * 1000, { call: "markets", matchId: id })
       ]);
+      totalResult = "ok";
       if (!payload || payload.fixtureId !== id || Number(payload.statusId) !== 0 ||
           !payload.bookmakerOdds || typeof payload.bookmakerOdds !== "object")
         return { available: false, reason: "pregame_odds_unavailable", fixtureId: id, source: "OddsPapi" };
@@ -165,7 +167,7 @@ function createPregameOddsPapiClient({
         logger.info?.("oddspapi.fetch", {
           match_id: id, call: "total",
           duration_ms: Math.max(0, clock() - totalStartedAt),
-          result: "completed",
+          result: totalResult,
           http_status: null, abort_triggered_at_ms: null, abort_source: null,
           timestamp_utc: new Date().toISOString()
         });
