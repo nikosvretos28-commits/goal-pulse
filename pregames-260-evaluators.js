@@ -27,7 +27,7 @@ function evaluateBinary({marketFamily,odds,modelProbability,marketProbability=nu
  return {accepted:reasons.length===0,reasons,modelProbability,marketProbability:validP(marketProbability)?marketProbability:null,edge,ev,confidence:finite(confidence)?confidence:null};
 }
 function evaluateFamily(input={}){
- const f=input.marketFamily,fields=input.fields||{},odds=fields.odds?.value??input.odds;
+ const f=input.marketFamily,fields=input.fields||{},odds=fields.odds?.value??input.odds;\n if(!finite(input.minEV)||!finite(input.minConfidence))return {accepted:false,reasons:["thresholds_not_configured"]};\n const confidence=input.confidence??fields.confidence?.value;
  if(!MARKET_FAMILIES.includes(f))return {accepted:false,reasons:["unsupported_market_family"]};
  let p=null;
  if(f==="DRAW_1X2"){if(!validP(fields.drawProbability?.value))return {accepted:false,reasons:["invalid_probability"]};p=fields.drawProbability.value;if(input.selection!=="draw")return {accepted:false,reasons:["invalid_settlement_scope"]};}
@@ -36,7 +36,7 @@ function evaluateFamily(input={}){
  if(f==="CORNERS_OVER"){p=distributionOverProbability(fields.cornerDistribution?.value,input.line??fields.line?.value);if(p===null||input.settlementScope!=="full_match")return {accepted:false,reasons:["invalid_market_line"]};}
  if(f==="OUTSIDER_ML"){if(!["home","away"].includes(input.selection))return {accepted:false,reasons:["invalid_settlement_scope"]};p=fields.selectionWinProbability?.value;if(!validP(p))return {accepted:false,reasons:["invalid_probability"]};}
  const nv=input.oddsSet?noVigProbability(input.oddsSet,input.noVigSelection||input.selection):{available:false};
- const result=evaluateBinary({marketFamily:f,odds,modelProbability:p,marketProbability:nv.available?nv.probability:null,minEV:input.minEV,minConfidence:input.minConfidence,confidence:input.confidence});
+ const result=evaluateBinary({marketFamily:f,odds,modelProbability:p,marketProbability:nv.available?nv.probability:null,minEV:input.minEV,minConfidence:input.minConfidence,confidence});
  return {...result,noVigAvailable:nv.available,noVigReason:nv.reason||null,overround:nv.overround??null};
 }
 function settleAsianOver({actual,line}={}){
