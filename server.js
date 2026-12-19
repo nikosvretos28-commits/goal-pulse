@@ -9204,6 +9204,58 @@ const server = http.createServer(async (req, res) => {
           }
         }
 
+        // Some accounts/coverage windows return a partial /fixtures/live catalogue.
+        // If none of GoalMatrix's current matches are represented, make one bounded
+        // same-day catalogue fallback. Only explicitly live rows are admitted, and
+        // the normal strict team/competition/kickoff matcher remains authoritative.
+        const hasCurrentMatch = matches.some(match =>
+          Boolean(matchGoalApiFixture(match, goalApiLiveCatalog.rows).fixture)
+        );
+        if (!hasCurrentMatch && now >= goalApiBackoffUntil) {
+          const datePath = new Date(now).toISOString().slice(0, 10);
+          const quota = await goalApiRequestBudget.consume({ day: utcDay });
+          if (quota.allowed) {
+            try {
+              const response = await fetch("https://api.goal-api.com/v1/fixtures/date/" +
+                datePath + "?limit=100", {
+                headers: { "Accept": "application/json", "Authorization": "Bearer " + goalApiKey },
+                signal: AbortSignal.timeout(10000)
+              });
+              if (response.ok) {
+                const payload = await response.json();
+                const dateRows = extractGoalApiLiveFixtures(payload);
+                const liveRows = dateRows.filter(fixture =>
+                  /^(live|in play|1h|2h|ht|half time|extra time|penalties)$/i
+                    .test(String(fixture?.matchStatus || fixture?.match_status || fixture?.status || "").trim())
+                );
+                const merged = new Map(goalApiLiveCatalog.rows.map(fixture => [String(fixture.id), fixture]));
+                for (const fixture of liveRows) {
+                  if (fixture?.id != null) merged.set(String(fixture.id), fixture);
+                }
+                goalApiLiveCatalog = { at: now, rows: [...merged.values()] };
+                console.log("[GOAL API] same-day live fallback:", JSON.stringify({
+                  date: datePath, httpStatus: response.status,
+                  dateFixtures: dateRows.length, explicitlyLiveFixtures: liveRows.length,
+                  totalLiveCatalogue: goalApiLiveCatalog.rows.length,
+                  dailyRequests: quota.used, dailyLimit: GOAL_API_DAILY_REQUEST_LIMIT
+                }));
+              } else {
+                console.warn("[GOAL API] same-day fallback unavailable:", JSON.stringify({
+                  status: response.status, dailyRequests: quota.used
+                }));
+              }
+            } catch (error) {
+              console.warn("[GOAL API] same-day fallback failed:", JSON.stringify({
+                error: error.message || "request failed", dailyRequests: quota.used
+              }));
+            }
+          } else {
+            console.warn("[GOAL API] same-day fallback blocked by durable quota:", JSON.stringify({
+              reason: quota.reason, used: quota.used, dailyLimit: GOAL_API_DAILY_REQUEST_LIMIT
+            }));
+          }
+        }
+
         const matched = matches.map(match => {
           const result = matchGoalApiFixture(match, goalApiLiveCatalog.rows);
           return { match, fixture: result.fixture, ambiguous: result.ambiguous };
