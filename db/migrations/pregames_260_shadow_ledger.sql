@@ -62,8 +62,13 @@ CREATE TABLE IF NOT EXISTS shadow_ledger.pregames_260_shadow_events (
   prev_hash TEXT NOT NULL,
   event_hash TEXT NOT NULL,
   recorded_at_utc TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  jsonl_written_at_utc TIMESTAMPTZ,
   UNIQUE(decision_key,event_type,idempotency_key)
 );
-CREATE INDEX IF NOT EXISTS idx_pg260_events_pending ON shadow_ledger.pregames_260_shadow_events (event_seq) WHERE jsonl_written_at_utc IS NULL;
+
+-- Export cursor is separate so event rows remain immutable.
+CREATE TABLE IF NOT EXISTS shadow_ledger.pregames_260_shadow_event_exports (
+  event_seq BIGINT PRIMARY KEY REFERENCES shadow_ledger.pregames_260_shadow_events(event_seq),
+  exported_at_utc TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_pg260_events_pending ON shadow_ledger.pregames_260_shadow_events (event_seq);
 CREATE INDEX IF NOT EXISTS idx_pg260_events_decision ON shadow_ledger.pregames_260_shadow_events (decision_key,event_seq);
