@@ -9,11 +9,11 @@ function distributionOverProbability(distribution,line){
  return over/sum;
 }
 function noVigProbability(oddsSet,selection){
- if(!Array.isArray(oddsSet)||oddsSet.length<2||!oddsSet.some(x=>x.selection===selection))return {available:false,reason:"no_vig_unavailable"};
+ if(!Array.isArray(oddsSet)||oddsSet.length<2||!oddsSet.some(x=>x.selection===selection)||new Set(oddsSet.map(x=>x.selection)).size!==oddsSet.length)return {available:false,reason:"no_vig_unavailable"};
  const implied=oddsSet.map(x=>1/x.odds);
  if(oddsSet.some(x=>!finite(x.odds)||x.odds<=1))return {available:false,reason:"invalid_odds"};
  const overround=implied.reduce((a,b)=>a+b,0);
- if(!finite(overround)||overround<=0||overround>1.25)return {available:false,reason:"invalid_overround",overround};
+ if(!finite(overround)||overround<=1||overround>1.25)return {available:false,reason:"invalid_overround",overround};
  const index=oddsSet.findIndex(x=>x.selection===selection);
  return {available:true,probability:implied[index]/overround,overround};
 }
@@ -33,7 +33,7 @@ function evaluateFamily(input={}){
  if(f==="DRAW_1X2"){if(!validP(fields.drawProbability?.value))return {accepted:false,reasons:["invalid_probability"]};p=fields.drawProbability.value;if(input.selection!=="draw")return {accepted:false,reasons:["invalid_settlement_scope"]};}
  if(f==="DC_AND_BTTS"){if(input.probabilityMethod!=="joint_scoreline_or_joint_model"||!validP(fields.jointProbability?.value))return {accepted:false,reasons:["missing_market_probability"]};p=fields.jointProbability.value;}
  if(f==="TOTAL_GOALS"){p=distributionOverProbability(fields.goalDistribution?.value,input.line??fields.line?.value);if(p===null)return {accepted:false,reasons:["invalid_market_line"]};}
- if(f==="CORNERS_OVER"){p=distributionOverProbability(fields.cornerDistribution?.value,input.line??fields.line?.value);if(p===null||input.settlementScope!=="full_match")return {accepted:false,reasons:["invalid_market_line"]};}
+ if(f==="CORNERS_OVER"){p=distributionOverProbability(fields.cornerDistribution?.value,input.line??fields.line?.value);if(p===null||!finite(input.line??fields.line?.value)||input.settlementScope!=="full_match")return {accepted:false,reasons:["invalid_market_line"]};}
  if(f==="OUTSIDER_ML"){if(!["home","away"].includes(input.selection))return {accepted:false,reasons:["invalid_settlement_scope"]};p=fields.selectionWinProbability?.value;if(!validP(p))return {accepted:false,reasons:["invalid_probability"]};}
  const nv=input.oddsSet?noVigProbability(input.oddsSet,input.noVigSelection||input.selection):{available:false};
  const result=evaluateBinary({marketFamily:f,odds,modelProbability:p,marketProbability:nv.available?nv.probability:null,minEV:input.minEV,minConfidence:input.minConfidence,confidence});
