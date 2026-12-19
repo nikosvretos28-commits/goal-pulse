@@ -59,6 +59,9 @@ test("OddsPapi timeout diagnostics identify timeout source without logging reque
   });
 
   await assert.rejects(client.getFixtureOdds("id88412"), { name: "AbortError" });
+  // Promise.all rejects on the first abort; let the sibling request finish its
+  // own timeout and emit its independent diagnostic before inspecting events.
+  await new Promise(resolve => setTimeout(resolve, 15));
   const callEvents = events.filter(event => event.fields.call === "odds" || event.fields.call === "markets");
   assert.equal(callEvents.length, 2);
   assert.ok(callEvents.every(event => event.fields.result === "timeout"));
