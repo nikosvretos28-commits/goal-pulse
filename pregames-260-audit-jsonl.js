@@ -42,7 +42,7 @@ async function createAuditWriter({ledger,rootDir}={}){
      const event={eventSeq:Number(row.event_seq),eventId:row.event_id,decisionKey:row.decision_key,eventType:row.event_type,idempotencyKey:row.idempotency_key,payload:row.payload_json,recordedAtUtc:new Date(row.recorded_at_utc).toISOString(),prevHash:row.prev_hash,eventHash:row.event_hash};
      const day=event.recordedAtUtc.slice(0,10),file=path.join(rootDir,day+".jsonl");
      if(!tempFiles.has(day)){const temp=file+".rebuild-"+process.pid;tempFiles.set(day,temp);await fs.writeFile(temp,"",{encoding:"utf8",mode:0o600});}
-     await fs.appendFile(tempFiles.get(day),JSON.stringify(event)+"\\n","utf8");
+     await fs.appendFile(tempFiles.get(day),JSON.stringify(event)+"\n","utf8");
      touched.add(day);ordered.push(event);total++;afterEventSeq=Number(row.event_seq);
     }
     if(rows.length<1000)break;
@@ -58,7 +58,7 @@ async function createAuditWriter({ledger,rootDir}={}){
   const cutoff=new Date(now).getTime()-retentionDays*86400000;
   await fs.mkdir(rootDir,{recursive:true});
   const names=await fs.readdir(rootDir);let removed=0;
-  for(const name of names){if(!/^\\d{4}-\\d{2}-\\d{2}\\.jsonl$/.test(name))continue;const day=Date.parse(name.slice(0,10)+"T00:00:00.000Z");if(Number.isFinite(day)&&day<cutoff){await fs.rm(path.join(rootDir,name),{force:true});removed++;}}
+  for(const name of names){if(!/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name))continue;const day=Date.parse(name.slice(0,10)+"T00:00:00.000Z");if(Number.isFinite(day)&&day<cutoff){await fs.rm(path.join(rootDir,name),{force:true});removed++;}}
   return{removed,retentionDays,sourceOfTruth:"PostgreSQL"};
  }
  return{flush,rebuild,pruneAuditFiles};
