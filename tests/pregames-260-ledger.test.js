@@ -56,7 +56,6 @@ test("JSONL outbox writer exports dated append-only events once and verifies has
  const ledger={
   pendingAuditEvents:async()=>written?[]:[event],
   withPendingAuditEvent:async(seq,fn)=>{if(written)return false;await fn(event);written=true;return true;},
-  listEvents:async({afterEventSeq=0}={})=>afterEventSeq===0?[event]:[],
   listEvents:async({afterEventSeq=0}={})=>afterEventSeq===0?[event]:[]
  };
  const writer=await createAuditWriter({ledger,rootDir:root});
