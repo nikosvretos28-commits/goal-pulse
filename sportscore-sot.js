@@ -124,6 +124,29 @@ function shouldRefreshSportScoreDetail({ lastRequestAt = 0, now = Date.now(), pa
     : getSportScoreSotRefreshIntervalMs(parsed);
   return !lastRequestAt || Number(now) - Number(lastRequestAt) >= interval;
 }
+
+function getSportScore429Diagnostic(response, payload = null) {
+  const readHeader = names => {
+    for (const name of names) {
+      const value = response?.headers?.get?.(name);
+      if (value != null && String(value).trim()) return String(value).trim().slice(0, 120);
+    }
+    return null;
+  };
+  const error = payload?.error;
+  const code = payload?.code ?? (error && typeof error === "object" ? error.code : null);
+  const message = payload?.message ?? (error && typeof error === "object" ? error.message : error);
+  return {
+    retryAfterHeader: readHeader(["retry-after"]),
+    rateLimitLimit: readHeader(["x-ratelimit-limit", "ratelimit-limit", "x-rate-limit-limit"]),
+    rateLimitRemaining: readHeader(["x-ratelimit-remaining", "ratelimit-remaining", "x-rate-limit-remaining"]),
+    rateLimitReset: readHeader(["x-ratelimit-reset", "ratelimit-reset", "x-rate-limit-reset"]),
+    providerRequestId: readHeader(["x-request-id", "request-id", "cf-ray"]),
+    providerErrorCode: code == null ? null : String(code).slice(0, 80),
+    providerErrorMessage: message == null ? null : String(message).slice(0, 180)
+  };
+}
+
 function getSportScore429CooldownMs(streak = 1, retryAfterMs = null) {
   if (Number.isFinite(Number(retryAfterMs)) && Number(retryAfterMs) > 0) return Number(retryAfterMs);
   const safeStreak = Math.max(1, Math.floor(Number(streak) || 1));
@@ -138,5 +161,6 @@ module.exports = {
   sortSportScoreRefreshCandidates,
   shouldRefreshSportScoreDetail,
   getSportScore429CooldownMs,
+  getSportScore429Diagnostic,
   normalizeSportScoreTeam
 };
