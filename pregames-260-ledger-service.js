@@ -10,6 +10,6 @@ function createShadowLedgerService({ledger,auditWriter,clock=()=>new Date()}={})
   if(before!==JSON.stringify(rollingWindows))throw new Error("rollingWindows mutated by quota guard");
   await auditWriter.flush();return result;
  }
- return{recordSnapshot,recordClosingOdds,settle,recordBudgetSkip,queryMetrics:ledger.queryMetrics,listEvents:ledger.listEvents,flushAudit:auditWriter.flush};
+ return{recordSnapshot,recordClosingOdds,settle,recordBudgetSkip,queryMetrics:ledger.queryMetrics,listEvents:ledger.listEvents,flushAudit:auditWriter.flush,rebuildAudit:auditWriter.rebuild,pruneAuditFiles:auditWriter.pruneAuditFiles};
 }
 module.exports={createShadowLedgerService};
