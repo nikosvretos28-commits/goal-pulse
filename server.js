@@ -9849,7 +9849,7 @@ const server = http.createServer(async (req, res) => {
       });
     }
     if (url.pathname === "/api/pregames-260/shadow-ledger" && ["GET", "POST"].includes(req.method)) {
-      if (getPregames260Mode() === "OFF") return send(res, 503, { error: "PRE-GAMES 2.60+ Shadow Ledger is OFF", mode: "OFF" });
+      // Legacy JSONL ledger remains independent of the PostgreSQL feature flag.
       const expectedToken = String(process.env.PREGAMES_260_ADMIN_TOKEN || "");
       const suppliedToken = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
       const crypto = require("node:crypto");
