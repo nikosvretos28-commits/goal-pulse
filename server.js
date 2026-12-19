@@ -40,6 +40,8 @@ const { getPregames260Mode } = require("./pregames-260-runtime-gate");
 const { createPregames260DurableServiceFactory } = require("./pregames-260-durable-service-factory");
 const { getMarketPolicy, VERSION: PREGAMES_260_VERSION } = require("./pregames-260-registry");
 const { createPregameOddsPapiClient } = require("./pregames-260-oddspapi");
+let pregames260OddsClient = null;
+const pregames260ProviderRequests = new Map();
 const { calculatePowerRankingScore, calculateAutonomousPowerRankingScore, confirmAutonomousPowerRankingObservation, isPowerRankingMinuteEligible, shouldEmitAutonomousPowerRankingAlert } = require("./power-ranking-trigger");
 const { evaluatePressureHunter } = require("./pressure-hunter");
 const { evaluateGptGoalIntelligence } = require("./gpt-goal-intelligence");
@@ -9771,16 +9773,19 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith("/api/pregames-260/provider/")) {
       if (req.method !== "GET") return send(res, 405, { error: "Method not allowed" });
       if (getPregames260Mode() === "OFF") return send(res, 503, { error: "PRE-GAMES 2.60+ is OFF", mode: "OFF" });
-      const expectedToken = String(process.env.PREGAMES_260_ADMIN_TOKEN || "");
-      const suppliedToken = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-      const crypto = require("node:crypto");
-      const authorized = expectedToken.length > 0 && suppliedToken.length === expectedToken.length &&
-        crypto.timingSafeEqual(Buffer.from(suppliedToken), Buffer.from(expectedToken));
-      if (!authorized) return send(res, expectedToken ? 401 : 503, { error: expectedToken ? "Unauthorized" : "PREGAMES_260_ADMIN_TOKEN is not configured" });
-      const apiKey = String(process.env.ODDSPAPI_API_KEY || "");
+      // One-click, read-only public feed: keep the provider key server-side and cap
+      // requests per client so the unauthenticated UI cannot exhaust the OddsPapi quota.
+      const clientIp = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "unknown").split(",")[0].trim().slice(0, 100);
+      const windowStart = Date.now() - 60_000;
+      const recentRequests = (pregames260ProviderRequests.get(clientIp) || []).filter(at => at > windowStart);
+      if (recentRequests.length >= 10) return send(res, 429, { error: "PRE-GAMES request limit reached; try again shortly" });
+      recentRequests.push(Date.now());
+      pregames260ProviderRequests.set(clientIp, recentRequests);
+      const apiKey = getOddsPapiApiKey();
       if (!apiKey) return send(res, 503, { error: "ODDSPAPI_API_KEY is not configured", providerConfigured: false });
       try {
-        const client = createPregameOddsPapiClient({ apiKey });
+        if (!pregames260OddsClient) pregames260OddsClient = createPregameOddsPapiClient({ apiKey });
+        const client = pregames260OddsClient;
         if (url.pathname === "/api/pregames-260/provider/fixtures") {
           const now = Date.now();
           const from = new Date(now).toISOString();
@@ -9864,7 +9869,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, {
         enabled: mode === "SHADOW", mode, publicAlertsEnabled: false,
         version: PREGAMES_260_VERSION, marketFamilies: ["DRAW_1X2", "DC_AND_BTTS", "TOTAL_GOALS", "OUTSIDER_ML", "CORNERS_OVER"],
-        ledgerConfigured: Boolean(analyticsPool), authConfigured: Boolean(process.env.PREGAMES_260_ADMIN_TOKEN)
+        ledgerConfigured: Boolean(analyticsPool), providerConfigured: Boolean(getOddsPapiApiKey())
       });
     }
     if (url.pathname === "/api/pregames-260/shadow-ledger" && ["GET", "POST"].includes(req.method)) {
