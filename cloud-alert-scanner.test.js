@@ -3,6 +3,15 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createCloudAlertScanner, numericMinute, matchPeriod, getRecentSot10 } = require("./cloud-alert-scanner");
 
+test("Cloud Alert live-metrics collection has enough time for the shared provider collector", () => {
+  const scanner = require("node:fs").readFileSync(require("node:path").join(__dirname, "cloud-alert-scanner.js"), "utf8");
+  const start = scanner.indexOf('"/api/live-metrics?date="');
+  const end = scanner.indexOf('if (!response.ok) throw new Error("live metrics returned HTTP "', start);
+  assert.ok(start >= 0 && end > start, "expected the Cloud Alert live-metrics request");
+  assert.match(scanner.slice(start, end), /AbortSignal\.timeout\(90_000\)/,
+    "Cloud Alert must not abort the shared live-metrics collector after 25 seconds");
+});
+
 test("parses stoppage time without losing added minutes", () => {
   assert.equal(numericMinute("45+3′"), 48);
   assert.equal(numericMinute("90+4"), 94);
