@@ -39,6 +39,7 @@ const { createShadowLedgerService } = require("./pregames-260-ledger-service");
 const { getPregames260Mode } = require("./pregames-260-runtime-gate");
 const { createPregames260DurableServiceFactory } = require("./pregames-260-durable-service-factory");
 const { getMarketPolicy, VERSION: PREGAMES_260_VERSION } = require("./pregames-260-registry");
+const { createPregameOddsPapiClient } = require("./pregames-260-oddspapi");
 const { calculatePowerRankingScore, calculateAutonomousPowerRankingScore, confirmAutonomousPowerRankingObservation, isPowerRankingMinuteEligible, shouldEmitAutonomousPowerRankingAlert } = require("./power-ranking-trigger");
 const { evaluatePressureHunter } = require("./pressure-hunter");
 const { evaluateGptGoalIntelligence } = require("./gpt-goal-intelligence");
@@ -9765,6 +9766,37 @@ const server = http.createServer(async (req, res) => {
     if (matchRoute) {
       const [, id, endpoint] = matchRoute;
       return send(res, 200, await pitchGet("/v1/matches/" + id + "/" + endpoint));
+    }
+
+    if (url.pathname.startsWith("/api/pregames-260/provider/")) {
+      if (req.method !== "GET") return send(res, 405, { error: "Method not allowed" });
+      if (getPregames260Mode() === "OFF") return send(res, 503, { error: "PRE-GAMES 2.60+ is OFF", mode: "OFF" });
+      const expectedToken = String(process.env.PREGAMES_260_ADMIN_TOKEN || "");
+      const suppliedToken = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+      const crypto = require("node:crypto");
+      const authorized = expectedToken.length > 0 && suppliedToken.length === expectedToken.length &&
+        crypto.timingSafeEqual(Buffer.from(suppliedToken), Buffer.from(expectedToken));
+      if (!authorized) return send(res, expectedToken ? 401 : 503, { error: expectedToken ? "Unauthorized" : "PREGAMES_260_ADMIN_TOKEN is not configured" });
+      const apiKey = String(process.env.ODDSPAPI_API_KEY || "");
+      if (!apiKey) return send(res, 503, { error: "ODDSPAPI_API_KEY is not configured", providerConfigured: false });
+      try {
+        const client = createPregameOddsPapiClient({ apiKey });
+        if (url.pathname === "/api/pregames-260/provider/fixtures") {
+          const now = Date.now();
+          const from = new Date(now).toISOString();
+          const to = new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString();
+          const fixtures = await client.listUpcomingFixtures({ from, to, limit: 50 });
+          return send(res, 200, { source: "OddsPapi", mode: "READ_ONLY", publicAlertsCreated: false, fixtures });
+        }
+        const oddsRoute = url.pathname.match(/^\/api\/pregames-260\/provider\/fixtures\/(id[A-Za-z0-9_-]+)\/odds$/);
+        if (oddsRoute) {
+          const odds = await client.getFixtureOdds(oddsRoute[1]);
+          return send(res, 200, { source: "OddsPapi", mode: "READ_ONLY", publicAlertsCreated: false, ...odds });
+        }
+        return send(res, 404, { error: "Unknown PRE-GAMES 2.60+ provider route" });
+      } catch (error) {
+        return send(res, Number(error.status) || 502, { error: error.message, code: error.code || null, source: "OddsPapi" });
+      }
     }
 
     if (url.pathname.startsWith("/api/pregames-260/ledger/")) {
