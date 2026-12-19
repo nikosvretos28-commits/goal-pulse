@@ -63,3 +63,56 @@ test("fails closed for live or mismatched fixture odds", async () => {
   assert.equal(result.available, false);
   assert.equal(result.reason, "pregame_odds_unavailable");
 });
+
+
+test("429 RATE_LIMITED honors OddsPapi retryMs before retrying", async () => {
+  let now = NOW, calls = 0;
+  const delays = [];
+  const client = createPregameOddsPapiClient({
+    apiKey: "secret", clock: () => now,
+    sleepImpl: async ms => { delays.push(ms); now += ms; },
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls === 1) return response({ error: { code: "RATE_LIMITED", retryMs: 2500 } }, 429);
+      return response([{ fixtureId: "id-retried", sportId: 10, statusId: 0, hasOdds: true, startTime: "2026-12-19T12:00:00Z", participant1Name: "A", participant2Name: "B" }]);
+    },
+    logger: { info() {} }
+  });
+  const rows = await client.listUpcomingFixtures({ from: "2026-12-19T10:00:00Z", to: "2026-12-20T10:00:00Z" });
+  assert.equal(rows[0].fixtureId, "id-retried");
+  assert.equal(calls, 2);
+  assert.ok(delays.includes(2500));
+});
+
+test("REQUEST_LIMIT_EXCEEDED is not retried and exposes the provider cooldown", async () => {
+  let calls = 0;
+  const client = createPregameOddsPapiClient({
+    apiKey: "secret", clock: () => NOW,
+    fetchImpl: async () => { calls += 1; return response({ error: { code: "REQUEST_LIMIT_EXCEEDED", retryMs: 3600000 } }, 429); },
+    logger: { info() {} }
+  });
+  await assert.rejects(
+    client.listUpcomingFixtures({ from: "2026-12-19T10:00:00Z", to: "2026-12-20T10:00:00Z" }),
+    error => error.status === 429 && error.code === "REQUEST_LIMIT_EXCEEDED" && error.retryAfterMs === 3600000
+  );
+  assert.equal(calls, 1);
+});
+
+test("network fetch failure uses bounded backoff and retries once", async () => {
+  let now = NOW, calls = 0;
+  const delays = [];
+  const client = createPregameOddsPapiClient({
+    apiKey: "secret", clock: () => now,
+    sleepImpl: async ms => { delays.push(ms); now += ms; },
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls === 1) throw new TypeError("fetch failed");
+      return response([]);
+    },
+    logger: { info() {} }
+  });
+  const rows = await client.listUpcomingFixtures({ from: "2026-12-19T10:00:00Z", to: "2026-12-20T10:00:00Z" });
+  assert.deepEqual(rows, []);
+  assert.equal(calls, 2);
+  assert.ok(delays.includes(1000));
+});
