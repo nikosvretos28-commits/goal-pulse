@@ -47,7 +47,7 @@ function createPregames260LedgerPg(pool,{clock=()=>new Date()}={}){
    const sql="INSERT INTO "+LEDGER+"("+cols.join(",")+") VALUES("+vals.map((_,i)=>"$"+(i+1)).join(",")+") ON CONFLICT(decision_key) DO NOTHING RETURNING *";
    const inserted=await c.query(sql,vals);
    const eventType=skipped?"BUDGET_SKIP":"DECISION_SNAPSHOT";
-   const idem=String(record.snapshotBucket||record.capturedAtUtc||key);
+   const idem=key;
    await appendEvent(c,{decisionKey:key,eventType,idempotencyKey:idem,payload:{...clientRecord,oddsAtCapture:Number(record.oddsAtCapture)}});
    const current=inserted.rows[0]|| (await c.query("SELECT * FROM "+LEDGER+" WHERE decision_key=$1",[key])).rows[0];
    return{inserted:inserted.rowCount===1,row:current};
@@ -59,7 +59,7 @@ function createPregames260LedgerPg(pool,{clock=()=>new Date()}={}){
    const found=await c.query("SELECT odds_at_capture,closing_odds FROM "+LEDGER+" WHERE decision_key=$1 FOR UPDATE",[decisionKey]);
    if(!found.rows.length)return{updated:false,reason:"DECISION_NOT_FOUND",row:null};
    const row=found.rows[0],already=row.closing_odds!==null;
-   const event=await appendEvent(c,{decisionKey,eventType:"CLOSING_ODDS",idempotencyKey:idempotencyKey||String(closingCapturedAtUtc||odds),payload:{closingOdds:odds,closingNoVigProb,closingCapturedAtUtc,applied:!already}});
+   const event=await appendEvent(c,{decisionKey,eventType:"CLOSING_ODDS",idempotencyKey,payload:{closingOdds:odds,closingNoVigProb,closingCapturedAtUtc,applied:!already}});
    if(!already){
     const clv=computeClvMetrics(row.odds_at_capture,odds);
     await c.query("UPDATE "+LEDGER+" SET closing_odds=$2,closing_no_vig_prob=$3,closing_captured_at_utc=$4,clv_odds_delta=$5,clv_pct=$6,updated_at_utc=NOW() WHERE decision_key=$1",
@@ -69,14 +69,14 @@ function createPregames260LedgerPg(pool,{clock=()=>new Date()}={}){
    return{updated:!already&&event.inserted,row:final,eventId:event.eventId};
   });
  }
- async function recordSettlement({decisionKey,outcome,pnlUnits=null,settlementSource=null,settledAtUtc,idempotencyKey=""}){
+ async function recordSettlement({decisionKey,outcome,pnlUnits=null,settlementSource=null,settledAtUtc,idempotencyKey="settlement-v1"}){
   if(!["WIN","LOSS","PUSH","HALF_WIN","HALF_LOSS","VOID"].includes(outcome))throw new TypeError("Invalid settlement outcome");
   return tx(async c=>{
    const found=await c.query("SELECT model_prob,outcome FROM "+LEDGER+" WHERE decision_key=$1 FOR UPDATE",[decisionKey]);
    if(!found.rows.length)return{updated:false,reason:"DECISION_NOT_FOUND",row:null};
    const current=found.rows[0];
    if(current.outcome&&current.outcome!==outcome)throw new Error("Conflicting settlement: decision already settled");
-   const idem=idempotencyKey||[outcome,pnlUnits??"",settlementSource??"",settledAtUtc??""].join("|");
+   const idem=idempotencyKey;
    const event=await appendEvent(c,{decisionKey,eventType:"SETTLEMENT",idempotencyKey:idem,payload:{outcome,pnlUnits,settlementSource,settledAtUtc:settledAtUtc||clock().toISOString()}});
    const updated=!current.outcome;
    if(updated){
@@ -98,11 +98,11 @@ function createPregames260LedgerPg(pool,{clock=()=>new Date()}={}){
   const brier=rows.filter(r=>r.brier_score!==null&&r.brier_score!==undefined).map(r=>Number(r.brier_score));
   return{totalRecords:rows.length,acceptedCount:rows.filter(r=>r.decision_status==="ACCEPTED").length,rejectedCount:rows.filter(r=>r.decision_status==="REJECTED").length,skippedCount:rows.filter(r=>r.decision_status==="SKIPPED").length,clvSampleCount:clv.length,avgClvPct:clv.length?Number((clv.reduce((a,b)=>a+b,0)/clv.length).toFixed(5)):null,brierSampleCount:brier.length,brierScore:brier.length?Number((brier.reduce((a,b)=>a+b,0)/brier.length).toFixed(6)):null,rows};
  }
- async function pendingAuditEvents(limit=250){return(await pool.query("SELECT event_seq,event_id,decision_key,event_type,idempotency_key,payload_json,prev_hash,event_hash,recorded_at_utc FROM "+EVENTS+" WHERE jsonl_written_at_utc IS NULL ORDER BY event_seq LIMIT $1",[Math.max(1,Math.min(1000,Number(limit)||250))])).rows;}
+ async function pendingAuditEvents(limit=250){return(await pool.query("SELECT e.event_seq,e.event_id,e.decision_key,e.event_type,e.idempotency_key,e.payload_json,e.prev_hash,e.event_hash,e.recorded_at_utc FROM "+EVENTS+" e LEFT JOIN "+SCHEMA+".pregames_260_shadow_event_exports x USING(event_seq) WHERE x.event_seq IS NULL ORDER BY e.event_seq LIMIT $1",[Math.max(1,Math.min(1000,Number(limit)||250))])).rows;}
  async function withPendingAuditEvent(eventSeq,fn){
-  return tx(async c=>{const r=await c.query("SELECT event_seq,event_id,decision_key,event_type,idempotency_key,payload_json,prev_hash,event_hash,recorded_at_utc FROM "+EVENTS+" WHERE event_seq=$1 AND jsonl_written_at_utc IS NULL FOR UPDATE",[eventSeq]);if(!r.rows.length)return false;await fn(r.rows[0]);await c.query("UPDATE "+EVENTS+" SET jsonl_written_at_utc=NOW() WHERE event_seq=$1",[eventSeq]);return true;});
+  return tx(async c=>{const r=await c.query("SELECT e.event_seq,e.event_id,e.decision_key,e.event_type,e.idempotency_key,e.payload_json,e.prev_hash,e.event_hash,e.recorded_at_utc FROM "+EVENTS+" e LEFT JOIN "+SCHEMA+".pregames_260_shadow_event_exports x USING(event_seq) WHERE e.event_seq=$1 AND x.event_seq IS NULL FOR UPDATE OF e",[eventSeq]);if(!r.rows.length)return false;await fn(r.rows[0]);await c.query("INSERT INTO "+SCHEMA+".pregames_260_shadow_event_exports(event_seq) VALUES($1) ON CONFLICT(event_seq) DO NOTHING",[eventSeq]);return true;});
  }
- async function listEvents({decisionKey,limit=1000}={}){const p=[],w=[];if(decisionKey){p.push(decisionKey);w.push("decision_key=$1");}p.push(Math.max(1,Math.min(5000,Number(limit)||1000)));return(await pool.query("SELECT * FROM "+EVENTS+(w.length?" WHERE "+w.join(" AND "):"")+" ORDER BY event_seq LIMIT $"+p.length,p)).rows;}
+ async function listEvents({decisionKey,afterEventSeq=0,limit=1000}={}){const p=[],w=[];if(decisionKey){p.push(decisionKey);w.push("decision_key=$"+p.length);}p.push(Number(afterEventSeq)||0);w.push("event_seq>$"+p.length);p.push(Math.max(1,Math.min(5000,Number(limit)||1000)));return(await pool.query("SELECT * FROM "+EVENTS+" WHERE "+w.join(" AND ")+" ORDER BY event_seq LIMIT $"+p.length,p)).rows;}
  return{buildDecisionKey,upsertDecisionSnapshot,recordClosingOdds,recordSettlement,queryMetrics,pendingAuditEvents,withPendingAuditEvent,listEvents};
 }
 module.exports={buildDecisionKey,outcomeToBrierTarget,computeClvMetrics,createPregames260LedgerPg};
