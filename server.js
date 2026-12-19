@@ -9818,7 +9818,9 @@ const server = http.createServer(async (req, res) => {
             if (!body.record || typeof body.record !== "object") return send(res, 400, { error: "record is required" });
             return send(res, 201, { mode: "SHADOW", publicAlertCreated: false, result: await service.recordBudgetSkip({ record: body.record, rollingWindows: body.rollingWindows }) });
           }
-          if (url.pathname.endsWith("/audit/rebuild")) return send(res, 200, await service.rebuildAudit());\n          if (url.pathname.endsWith("/audit/prune")) return send(res, 200, await service.pruneAuditFiles({ retentionDays: Number(body.retentionDays) || 365 }));\n          return send(res, 200, await service.flushAudit());
+          if (url.pathname.endsWith("/audit/rebuild")) return send(res, 200, await service.rebuildAudit());
+          if (url.pathname.endsWith("/audit/prune")) return send(res, 200, await service.pruneAuditFiles({ retentionDays: Number(body.retentionDays) || 365 }));
+          return send(res, 200, await service.flushAudit());
         } catch (error) {
           return send(res, Number(error.status) || 400, { error: error.message, code: error.code || null });
         }
