@@ -1930,7 +1930,8 @@ ensureAnalyticsDb().then(async ready => {
   } finally {
     if (client) client.release();
   }
-}}
+});
+}
 
 async function persistRollingTrends(matches, date, scope = "default") {
   if (!analyticsPool || !await ensureAnalyticsDb()) return false;
