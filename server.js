@@ -41,6 +41,7 @@ const { getPregames260Mode } = require("./pregames-260-runtime-gate");
 const { createPregames260DurableServiceFactory } = require("./pregames-260-durable-service-factory");
 const { getMarketPolicy, VERSION: PREGAMES_260_VERSION } = require("./pregames-260-registry");
 const { createPregameOddsPapiClient } = require("./pregames-260-oddspapi");
+const { getPregames260ProviderStatus } = require("./pregames-260-provider-bridge");
 let pregames260OddsClient = null;
 const pregames260ProviderRequests = new Map();
 const { calculatePowerRankingScore, calculateAutonomousPowerRankingScore, confirmAutonomousPowerRankingObservation, isPowerRankingMinuteEligible, shouldEmitAutonomousPowerRankingAlert } = require("./power-ranking-trigger");
@@ -9863,6 +9864,16 @@ const server = http.createServer(async (req, res) => {
         }
       }
       return send(res, 404, { error: "Unknown PRE-GAMES 2.60+ ledger route" });
+    }
+
+    if (url.pathname === "/api/pregames-260/provider-status" && req.method === "GET") {
+      const mode = getPregames260Mode();
+      if (mode === "OFF") return send(res, 503, { error: "PRE-GAMES 2.60+ is OFF", mode });
+      return send(res, 200, {
+        mode, source: "GoalMatrix Render environment",
+        ...getPregames260ProviderStatus(),
+        oddsClientInitialized: Boolean(pregames260OddsClient)
+      });
     }
 
     if (url.pathname === "/api/pregames-260/health" && req.method === "GET") {
