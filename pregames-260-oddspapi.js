@@ -4,7 +4,7 @@ const BASE_URL = "https://api.oddspapi.io/v4";
 const SOCCER_SPORT_ID = 10;
 const MAX_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const DEFAULT_FIXTURE_LIMIT = 25;
-const DEFAULT_TIMEOUT_MS = 9000;
+const DEFAULT_TIMEOUT_MS = 20000;
 
 function parseIso(value, name) {
   const ms = Date.parse(value);
