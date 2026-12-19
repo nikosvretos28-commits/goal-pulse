@@ -16,7 +16,7 @@ function validateFieldStamp(stamp) {
   Number.isFinite(Date.parse(stamp.updatedAt)) && typeof stamp.source === "string" && stamp.source.trim().length > 0;
 }
 function validateProvenance(value) {
- return isRecord(value) && ["modelId","sourceType","calibrationStatus","marketCategory","sportProfile"].every(k =>
+ return isRecord(value) && ["modelId","modelVersion","sourceType","calibrationStatus","marketCategory","sportProfile"].every(k =>
   typeof value[k] === "string" && value[k].trim().length > 0) &&
   Number.isInteger(value.sampleSize) && value.sampleSize >= 0 &&
   finite(value.windowCoverage) && value.windowCoverage >= 0 && value.windowCoverage <= 1 && typeof value.isFallback === "boolean";
