@@ -7,7 +7,8 @@
     "start": "node server.js",
     "test": "node --test",
     "start:mcp": "node goalmatrix-mcp-server.js",
-    "test:mcp": "node --test goalmatrix-mcp-server.test.js"
+    "test:mcp": "node --test goalmatrix-mcp-server.test.js",
+    "migrate:shadow-ledger": "node scripts/migrate-pregames-260-shadow-ledger.js"
   },
   "engines": {
     "node": ">=24.18.0 <25"
