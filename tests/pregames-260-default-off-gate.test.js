@@ -38,13 +38,15 @@ test("canonical PostgreSQL flag is isolated from the legacy JSONL ledger", () =>
   const legacyRouteHead = serverSource.slice(routeStart, routeStart + 500);
   assert.doesNotMatch(legacyRouteHead, /getPregames260Mode/);
 });
-test("server request path contains no migration DDL or migration invocation", () => {
-  const source = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
-  assert.doesNotMatch(source, /readFileSync\([^\n]*pregames_260_shadow_ledger\.sql/);
-  assert.doesNotMatch(source, /query\(migrationSql\)/);
-  assert.doesNotMatch(source, /\.migrate\(/);
-  assert.match(source, /getPregames260Mode\(\)/);
-  assert.match(source, /to_regclass\('shadow_ledger\.pregames_260_shadow_ledger'\)/);
+test("server request path delegates to a read-only readiness factory; migration stays out of request handling", () => {
+  const serverSource = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  const factorySource = fs.readFileSync(path.join(__dirname, "..", "pregames-260-durable-service-factory.js"), "utf8");
+  assert.doesNotMatch(serverSource, /readFileSync\([^\n]*pregames_260_shadow_ledger\.sql/);
+  assert.doesNotMatch(serverSource, /query\(migrationSql\)/);
+  assert.doesNotMatch(serverSource, /\.migrate\(/);
+  assert.match(serverSource, /createPregames260DurableServiceFactory/);
+  assert.match(factorySource, /SELECT to_regclass/);
+  assert.doesNotMatch(factorySource, /CREATE\s+(SCHEMA|TABLE)|ALTER\s+TABLE|DROP\s+TABLE/i);
 });
 
 test("migration CLI requires explicit confirmation and staging target", () => {
