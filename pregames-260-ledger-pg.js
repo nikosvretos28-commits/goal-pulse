@@ -5,6 +5,7 @@ const LEDGER=SCHEMA+".pregames_260_shadow_ledger";
 const EVENTS=SCHEMA+".pregames_260_shadow_events";
 const FAMILIES=new Set(["DRAW_1X2","DC_AND_BTTS","TOTAL_GOALS","OUTSIDER_ML","CORNERS_OVER"]);
 const hash=value=>crypto.createHash("sha256").update(String(value)).digest("hex");
+function stableStringify(value){if(value===null||typeof value!=="object")return JSON.stringify(value);if(Array.isArray(value))return "["+value.map(stableStringify).join(",")+"]";return "{"+Object.keys(value).sort().map(k=>JSON.stringify(k)+":"+stableStringify(value[k])).join(",")+"}";}
 function buildDecisionKey({matchKey,marketFamily,marketLine=null,marketScope,snapshotBucket}={}) {
   const family=String(marketFamily??"").trim();
   if(!String(matchKey??"").trim()||!FAMILIES.has(family)||!String(marketScope??"").trim()||!String(snapshotBucket??"").trim()) throw new TypeError("matchKey, valid marketFamily, marketScope and stable snapshotBucket are required");
@@ -28,7 +29,7 @@ function createPregames260LedgerPg(pool,{clock=()=>new Date()}={}){
   const last=await c.query("SELECT event_hash FROM "+EVENTS+" ORDER BY event_seq DESC LIMIT 1");
   const prevHash=last.rows[0]?.event_hash||"GENESIS";
   const recordedAt=clock().toISOString();
-  const canonical=JSON.stringify({eventId,decisionKey,eventType,idempotencyKey,payload,recordedAt,prevHash});
+  const canonical=stableStringify({eventId,decisionKey,eventType,idempotencyKey,payload,recordedAt,prevHash});
   const eventHash=hash(canonical);
   await c.query("INSERT INTO "+EVENTS+"(event_id,decision_key,event_type,idempotency_key,payload_json,prev_hash,event_hash,recorded_at_utc) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8)",
    [eventId,decisionKey,eventType,idempotencyKey,JSON.stringify(payload),prevHash,eventHash,recordedAt]);
@@ -97,7 +98,7 @@ function createPregames260LedgerPg(pool,{clock=()=>new Date()}={}){
   const brier=rows.filter(r=>r.brier_score!==null&&r.brier_score!==undefined).map(r=>Number(r.brier_score));
   return{totalRecords:rows.length,acceptedCount:rows.filter(r=>r.decision_status==="ACCEPTED").length,rejectedCount:rows.filter(r=>r.decision_status==="REJECTED").length,skippedCount:rows.filter(r=>r.decision_status==="SKIPPED").length,clvSampleCount:clv.length,avgClvPct:clv.length?Number((clv.reduce((a,b)=>a+b,0)/clv.length).toFixed(5)):null,brierSampleCount:brier.length,brierScore:brier.length?Number((brier.reduce((a,b)=>a+b,0)/brier.length).toFixed(6)):null,rows};
  }
- async function pendingAuditEvents(limit=250){return(await pool.query("SELECT event_seq,event_id,decision_key,event_type,payload_json,prev_hash,event_hash,recorded_at_utc FROM "+EVENTS+" WHERE jsonl_written_at_utc IS NULL ORDER BY event_seq LIMIT $1",[Math.max(1,Math.min(1000,Number(limit)||250))])).rows;}
+ async function pendingAuditEvents(limit=250){return(await pool.query("SELECT event_seq,event_id,decision_key,event_type,idempotency_key,payload_json,prev_hash,event_hash,recorded_at_utc FROM "+EVENTS+" WHERE jsonl_written_at_utc IS NULL ORDER BY event_seq LIMIT $1",[Math.max(1,Math.min(1000,Number(limit)||250))])).rows;}
  async function withPendingAuditEvent(eventSeq,fn){
   return tx(async c=>{const r=await c.query("SELECT event_seq,event_id,decision_key,event_type,payload_json,prev_hash,event_hash,recorded_at_utc FROM "+EVENTS+" WHERE event_seq=$1 AND jsonl_written_at_utc IS NULL FOR UPDATE",[eventSeq]);if(!r.rows.length)return false;await fn(r.rows[0]);await c.query("UPDATE "+EVENTS+" SET jsonl_written_at_utc=NOW() WHERE event_seq=$1",[eventSeq]);return true;});
  }
