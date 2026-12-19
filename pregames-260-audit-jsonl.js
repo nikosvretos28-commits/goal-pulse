@@ -32,7 +32,7 @@ async function createAuditWriter({ledger,rootDir}={}){
  }
  async function rebuild(){
   await fs.mkdir(rootDir,{recursive:true});
-  const touched=new Set(),tempFiles=new Map();
+  const touched=new Set(),tempFiles=new Map(),ordered=[];
   let afterEventSeq=0,total=0;
   try{
    while(true){
@@ -43,12 +43,10 @@ async function createAuditWriter({ledger,rootDir}={}){
      const day=event.recordedAtUtc.slice(0,10),file=path.join(rootDir,day+".jsonl");
      if(!tempFiles.has(day)){const temp=file+".rebuild-"+process.pid;tempFiles.set(day,temp);await fs.writeFile(temp,"",{encoding:"utf8",mode:0o600});}
      await fs.appendFile(tempFiles.get(day),JSON.stringify(event)+"\\n","utf8");
-     touched.add(day);total++;afterEventSeq=Number(row.event_seq);
+     touched.add(day);ordered.push(event);total++;afterEventSeq=Number(row.event_seq);
     }
     if(rows.length<1000)break;
    }
-   const ordered=[];
-   for(const day of touched){const raw=await fs.readFile(tempFiles.get(day),"utf8");ordered.push(...raw.trimEnd().split("\\n").filter(Boolean).map(line=>JSON.parse(line)));}
    const integrity=verifyHashChain(ordered);
    if(!integrity.valid)throw new Error("Shadow Ledger audit hash chain verification failed at "+integrity.eventId);
    for(const day of touched)await fs.rename(tempFiles.get(day),path.join(rootDir,day+".jsonl"));
