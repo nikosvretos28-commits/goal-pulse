@@ -115,6 +115,7 @@ const GOAL_API_EMPTY_CATALOG_RETRY_MS = 15 * 60 * 1000;
 const GOAL_API_STATS_CACHE_MS = 3 * 60 * 1000;
 const GOAL_API_STATS_REQUEST_GAP_MS = 3 * 60 * 1000;
 let goalApiLiveCatalog = { at: 0, rows: [] };
+let goalApiLastDateFallbackAt = 0;
 const goalApiLiveStatsCache = new Map();
 let goalApiLastStatsRequestAt = 0;
 let goalApiLastStatsFixtureId = "";
@@ -9211,7 +9212,9 @@ const server = http.createServer(async (req, res) => {
         const hasCurrentMatch = matches.some(match =>
           Boolean(matchGoalApiFixture(match, goalApiLiveCatalog.rows).fixture)
         );
-        if (!hasCurrentMatch && now >= goalApiBackoffUntil) {
+        if (!hasCurrentMatch && now - goalApiLastDateFallbackAt >= GOAL_API_EMPTY_CATALOG_RETRY_MS &&
+            now >= goalApiBackoffUntil) {
+          goalApiLastDateFallbackAt = now;
           const datePath = new Date(now).toISOString().slice(0, 10);
           const quota = await goalApiRequestBudget.consume({ day: utcDay });
           if (quota.allowed) {
