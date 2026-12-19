@@ -16,14 +16,51 @@ function createPregameOddsPapiClient({
   apiKey, fetchImpl = globalThis.fetch, clock = () => Date.now(),
   timeoutMs = DEFAULT_TIMEOUT_MS, fixtureCacheMs = 60_000,
   oddsCacheMs = 15_000, maxFixtures = DEFAULT_FIXTURE_LIMIT,
-  logger = console
+  maxConcurrentRequests = 2, logger = console
 } = {}) {
   const key = String(apiKey || "").trim();
   if (!key) throw new TypeError("OddsPapi API key is required");
   if (typeof fetchImpl !== "function") throw new TypeError("fetch implementation is required");
   if (!Number.isInteger(maxFixtures) || maxFixtures < 1 || maxFixtures > 50) throw new RangeError("maxFixtures must be between 1 and 50");
+  if (!Number.isInteger(maxConcurrentRequests) || maxConcurrentRequests < 1 || maxConcurrentRequests > 5) throw new RangeError("maxConcurrentRequests must be between 1 and 5");
 
   const cache = new Map();
+  const inflight = new Map();
+  const providerCooldowns = new Map();
+  let activeRequests = 0;
+  const requestQueue = [];
+
+  async function acquireRequestSlot() {
+    if (activeRequests < maxConcurrentRequests) { activeRequests++; return; }
+    await new Promise(resolve => requestQueue.push(resolve));
+  }
+  function releaseRequestSlot() {
+    const next = requestQueue.shift();
+    if (next) next();
+    else activeRequests--;
+  }
+  async function withRequestSlot(work) {
+    await acquireRequestSlot();
+    try { return await work(); }
+    finally { releaseRequestSlot(); }
+  }
+  function retryAfterMs(response) {
+    const raw = response.headers?.get?.("retry-after");
+    if (raw != null && String(raw).trim()) {
+      const seconds = Number(raw);
+      if (Number.isFinite(seconds) && seconds >= 0) return Math.min(300_000, Math.max(1000, seconds * 1000));
+      const date = Date.parse(raw);
+      if (Number.isFinite(date)) return Math.min(300_000, Math.max(1000, date - clock()));
+    }
+    return 5000;
+  }
+  function rateLimitError(path) {
+    const waitMs = Math.max(0, (providerCooldowns.get(path) || 0) - clock());
+    const error = new Error(`OddsPapi rate limit cooldown; retry in ${Math.max(1, Math.ceil(waitMs / 1000))}s`);
+    error.status = 429;
+    error.retryAfterMs = waitMs;
+    return error;
+  }
   function logCall(fields) {
     // Emit one-line JSON so Render preserves every diagnostic field in a single log event.
     // Only allow-listed metadata is serialized; never include URLs, headers, keys, or bodies.
@@ -47,54 +84,72 @@ function createPregameOddsPapiClient({
     const cacheKey = `${path}?${query.toString().replace(/apiKey=[^&]+/, "apiKey=[redacted]")}`;
     const cached = cache.get(cacheKey);
     if (cached && clock() - cached.at < ttlMs) return cached.value;
+    if (inflight.has(cacheKey)) return inflight.get(cacheKey);
 
-    const controller = new AbortController();
-    const startedAt = clock();
-    let abortTriggeredAtMs = null;
-    let abortSource = null;
-    const timeout = setTimeout(() => {
-      abortTriggeredAtMs = Math.max(0, clock() - startedAt);
-      abortSource = "timeout";
-      controller.abort();
-    }, timeoutMs);
+    const request = withRequestSlot(async () => {
+      const cooldownUntil = providerCooldowns.get(path) || 0;
+      if (cooldownUntil > clock()) throw rateLimitError(path);
 
-    try {
-      const response = await fetchImpl(`${BASE_URL}/${path}?${query}`, {
-        headers: { Accept: "application/json" }, signal: controller.signal
-      });
-      const durationMs = Math.max(0, clock() - startedAt);
-      if (!response.ok) {
-        logCall({
-          ...diagnostic, durationMs,
-          result: response.status >= 500 ? "http_5xx" : "http_4xx",
-          httpStatus: response.status
+      const controller = new AbortController();
+      const startedAt = clock();
+      let abortTriggeredAtMs = null;
+      let abortSource = null;
+      const timeout = setTimeout(() => {
+        abortTriggeredAtMs = Math.max(0, clock() - startedAt);
+        abortSource = "timeout";
+        controller.abort();
+      }, timeoutMs);
+
+      try {
+        const response = await fetchImpl(`${BASE_URL}/${path}?${query}`, {
+          headers: { Accept: "application/json" }, signal: controller.signal
         });
-        const error = new Error(`OddsPapi HTTP ${response.status}`);
-        error.status = response.status;
+        const durationMs = Math.max(0, clock() - startedAt);
+        if (!response.ok) {
+          if (response.status === 429) {
+            const waitMs = retryAfterMs(response);
+            providerCooldowns.set(path, Math.max(providerCooldowns.get(path) || 0, clock() + waitMs));
+            logCall({ ...diagnostic, durationMs, result: "http_4xx", httpStatus: 429 });
+            const error = rateLimitError(path);
+            error.message = `OddsPapi HTTP 429; retry after ${Math.max(1, Math.ceil(waitMs / 1000))}s`;
+            throw error;
+          }
+          logCall({
+            ...diagnostic, durationMs,
+            result: response.status >= 500 ? "http_5xx" : "http_4xx",
+            httpStatus: response.status
+          });
+          const error = new Error(`OddsPapi HTTP ${response.status}`);
+          error.status = response.status;
+          throw error;
+        }
+        const value = await response.json();
+        logCall({ ...diagnostic, durationMs: Math.max(0, clock() - startedAt), result: "ok", httpStatus: response.status });
+        cache.set(cacheKey, { at: clock(), value });
+        if (cache.size > 100) cache.delete(cache.keys().next().value);
+        return value;
+      } catch (error) {
+        // HTTP errors were already logged above.
+        if (Number.isInteger(error?.status)) throw error;
+        const isAbort = error?.name === "AbortError" || controller.signal.aborted;
+        const timedOut = abortSource === "timeout";
+        logCall({
+          ...diagnostic,
+          durationMs: Math.max(0, clock() - startedAt),
+          result: timedOut ? "timeout" : isAbort ? "abort" : "network_error",
+          httpStatus: null,
+          abortTriggeredAtMs,
+          abortSource: timedOut ? "timeout" : isAbort ? "external" : null
+        });
         throw error;
+      } finally {
+        clearTimeout(timeout);
       }
-      const value = await response.json();
-      logCall({ ...diagnostic, durationMs: Math.max(0, clock() - startedAt), result: "ok", httpStatus: response.status });
-      cache.set(cacheKey, { at: clock(), value });
-      if (cache.size > 100) cache.delete(cache.keys().next().value);
-      return value;
-    } catch (error) {
-      // HTTP errors were already logged above.
-      if (Number.isInteger(error?.status)) throw error;
-      const isAbort = error?.name === "AbortError" || controller.signal.aborted;
-      const timedOut = abortSource === "timeout";
-      logCall({
-        ...diagnostic,
-        durationMs: Math.max(0, clock() - startedAt),
-        result: timedOut ? "timeout" : isAbort ? "abort" : "network_error",
-        httpStatus: null,
-        abortTriggeredAtMs,
-        abortSource: timedOut ? "timeout" : isAbort ? "external" : null
-      });
-      throw error;
-    } finally {
-      clearTimeout(timeout);
-    }
+    });
+
+    inflight.set(cacheKey, request);
+    try { return await request; }
+    finally { if (inflight.get(cacheKey) === request) inflight.delete(cacheKey); }
   }
 
   async function listUpcomingFixtures({ from, to, limit = maxFixtures } = {}) {
