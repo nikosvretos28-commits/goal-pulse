@@ -80,6 +80,13 @@ test("Pregame preview embeds a valid browser script and uses the real read-only 
     "Pregame preview must not describe a 70% selection threshold");
   assert.ok(html.includes("Το ποσοστό επαλήθευσης εμφανίζεται ενημερωτικά και δεν αποτελεί όριο επιλογής."),
     "Pregame preview must describe verification rate as informational only");
+  assert.ok(html.includes("Ποσοστό επαλήθευσης: <b>'+esc(rateLabel)+'</b>"),
+    "public persisted Pregame proposals must display the informational verification percentage");
+  const serverSource = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  assert.ok(serverSource.includes("verification_rate: row.evidence?.primary?.supportRate"),
+    "public Pregame API must expose the persisted primary support rate without applying a cutoff");
+  assert.ok(html.includes("Math.round(rate*100)+'%'"),
+    "public verification percentage must be rendered as a percentage");
   assert.ok(html.includes("no_market_has_verified_historical_support"),
     "Pregame preview must map the no-market reason without mentioning a percentage cutoff");
 });
