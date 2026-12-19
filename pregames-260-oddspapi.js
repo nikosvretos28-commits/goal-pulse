@@ -24,7 +24,7 @@ function createPregameOddsPapiClient({
   timeoutMs = DEFAULT_TIMEOUT_MS, fixtureCacheMs = 60_000,
   oddsCacheMs = 60_000, maxFixtures = DEFAULT_FIXTURE_LIMIT,
   maxRequestsPerMinute = DEFAULT_MAX_REQUESTS_PER_MINUTE,
-  minRequestGapMs = DEFAULT_MIN_REQUEST_GAP_MS,
+  minRequestGapMs = 0,
   sleepImpl = sleep, logger = console
 } = {}) {
   const key = String(apiKey || "").trim();
@@ -39,7 +39,6 @@ function createPregameOddsPapiClient({
   const requestStarts = [];
   let lastRequestAt = 0;
   let blockedUntil = 0;
-  let consecutiveFailures = 0;
   let requestTail = Promise.resolve();
 
   function logCall(fields) {
@@ -158,7 +157,6 @@ function createPregameOddsPapiClient({
           }
 
           const value = await result.json();
-          consecutiveFailures = 0;
           blockedUntil = 0;
           logCall({ ...diagnostic, durationMs: Math.max(0, clock() - startedAt), result: "ok", httpStatus: result.status });
           cache.set(cacheKey, { at: clock(), value });
