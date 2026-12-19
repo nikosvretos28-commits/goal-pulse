@@ -103,8 +103,14 @@ async function main() {
     const ledgerBody = await ledgerResponse.json();
     assert.equal(ledgerBody.mode, "OFF");
 
-    const legacyResponse = await fetch("http://127.0.0.1:" + port + "/api/pregames-260/shadow-ledger");
-    assert.equal(legacyResponse.status, 401, "legacy JSONL route remains independently auth-gated, not PG-flag gated");
+    process.env.PREGAMES_260_ADMIN_TOKEN = "isolated-test-token";
+    const legacyResponse = await fetch("http://127.0.0.1:" + port + "/api/pregames-260/shadow-ledger", {
+      headers: { Authorization: "Bearer isolated-test-token" }
+    });
+    assert.equal(legacyResponse.status, 200, "legacy JSONL route remains available while the PG feature flag is OFF");
+    const legacyBody = await legacyResponse.json();
+    assert.equal(legacyBody.mode, "SHADOW");
+    assert.ok(Array.isArray(legacyBody.rows));
 
     assert.equal(databaseCalls, 0, "OFF health and ledger routes must not touch PostgreSQL");
     assert.deepEqual(blockedEgress, [], "isolated route checks must not attempt external egress");
