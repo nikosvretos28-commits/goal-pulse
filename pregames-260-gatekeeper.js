@@ -14,16 +14,15 @@ function gateDecision(input,policy,nowMs=Date.now()) {
   const stamp=input.fields[name];
   if(!validateFieldStamp(stamp))return reject("missing_required_field",{field:name});
   const updated=Date.parse(stamp.updatedAt),age=nowMs-updated,ttl=policy.fieldTtlMs?.[name];
-  if(age<0&&Number.isFinite(policy.maxClockSkewMs)&&Math.abs(age)>policy.maxClockSkewMs)return reject("clock_skew",{field:name,age});
   if(updated>nowMs)return reject("future_field_timestamp",{field:name,age});
+  if(age<0&&Number.isFinite(policy.maxClockSkewMs)&&Math.abs(age)>policy.maxClockSkewMs)return reject("clock_skew",{field:name,age});
   if(!Number.isFinite(ttl)||ttl<0||age>ttl)return reject("stale_required_field",{field:name,age,ttl});
  }
  const odds=input.fields.odds.value;
  if(typeof odds!=="number"||!Number.isFinite(odds)||odds<=1)return reject("invalid_odds");
  if(odds<(policy.oddsFloor??2.6))return reject("odds_below_floor",{odds,floor:policy.oddsFloor??2.6});
+ if(input.provenance?.isFallback===true)return reject("fallback_model_forbidden");
  if(!validateProvenance(input.provenance))return reject("missing_provenance");
- if(input.provenance.isFallback!==false)return reject("fallback_model_forbidden");
- if(!input.provenance.modelVersion||!String(input.provenance.modelVersion).trim())return reject("invalid_model_version");
  if(policy.requireCalibratedModel&&input.provenance.calibrationStatus!=="calibrated")return reject("model_not_calibrated");
  if(input.provenance.sampleSize<(policy.minSampleSize??0)||input.provenance.windowCoverage<(policy.minWindowCoverage??0))return reject("insufficient_sample");
  if(!validateLeagueProfile(input.leagueProfile))return reject("league_coverage_insufficient",{field:"leagueProfile"});
