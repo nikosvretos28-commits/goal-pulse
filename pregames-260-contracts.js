@@ -19,7 +19,7 @@ function validateProvenance(value) {
  return isRecord(value) && ["modelId","modelVersion","sourceType","calibrationStatus","marketCategory","sportProfile"].every(k =>
   typeof value[k] === "string" && value[k].trim().length > 0) &&
   Number.isInteger(value.sampleSize) && value.sampleSize >= 0 &&
-  finite(value.windowCoverage) && value.windowCoverage >= 0 && value.windowCoverage <= 1 && value.isFallback === false;
+  finite(value.windowCoverage) && value.windowCoverage >= 0 && value.windowCoverage <= 1 && typeof value.isFallback === "boolean";
 }
 function validateDecisionShape(value) {
  return isRecord(value) && MARKET_FAMILIES.includes(value.marketFamily) &&
