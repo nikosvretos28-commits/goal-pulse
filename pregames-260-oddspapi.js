@@ -171,7 +171,6 @@ function createPregameOddsPapiClient({
             blockedUntil = Math.max(blockedUntil, clock() + backoffMs);
             continue;
           }
-          consecutiveFailures += 1;
           logCall({
             ...diagnostic,
             durationMs: Math.max(0, clock() - startedAt),
