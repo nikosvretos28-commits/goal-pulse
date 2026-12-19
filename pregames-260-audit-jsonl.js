@@ -14,19 +14,22 @@ async function createAuditWriter({ledger,rootDir}={}){
  let running=Promise.resolve();
  async function flush(limit=250){
   const run=async()=>{
-   const pending=await ledger.pendingAuditEvents(limit);let written=0;
-   for(const event of pending){
-    const date=new Date(event.recorded_at_utc).toISOString().slice(0,10);
-    const file=path.join(rootDir,date+".jsonl");
-    await ledger.withPendingAuditEvent(event.event_seq,async locked=>{
-     let exists=false;
-     try{const raw=await fs.readFile(file,"utf8");exists=raw.split("\n").some(line=>{try{return JSON.parse(line).eventId===locked.event_id;}catch{return false;}});}
-     catch(error){if(error.code!=="ENOENT")throw error;}
-     if(!exists)await appendAuditEvent(file,{eventSeq:locked.event_seq,eventId:locked.event_id,decisionKey:locked.decision_key,eventType:locked.event_type,idempotencyKey:locked.idempotency_key,payload:locked.payload_json,recordedAtUtc:locked.recorded_at_utc,prevHash:locked.prev_hash,eventHash:locked.event_hash});
-     written++;
-    });
+   let found=0,written=0;
+   while(true){
+    const pending=await ledger.pendingAuditEvents(limit);found+=pending.length;
+    for(const event of pending){
+     const date=new Date(event.recorded_at_utc).toISOString().slice(0,10),file=path.join(rootDir,date+".jsonl");
+     await ledger.withPendingAuditEvent(event.event_seq,async locked=>{
+      let exists=false;
+      try{const raw=await fs.readFile(file,"utf8");exists=raw.split("\\n").some(line=>{try{return JSON.parse(line).eventId===locked.event_id;}catch{return false;}});}
+      catch(error){if(error.code!=="ENOENT")throw error;}
+      if(!exists)await appendAuditEvent(file,{eventSeq:locked.event_seq,eventId:locked.event_id,decisionKey:locked.decision_key,eventType:locked.event_type,idempotencyKey:locked.idempotency_key,payload:locked.payload_json,recordedAtUtc:locked.recorded_at_utc,prevHash:locked.prev_hash,eventHash:locked.event_hash});
+      written++;
+     });
+    }
+    if(pending.length<limit)break;
    }
-   return{found:pending.length,written};
+   return{found,written};
   };
   const current=running.then(run,run);running=current.catch(()=>{});return current;
  }
