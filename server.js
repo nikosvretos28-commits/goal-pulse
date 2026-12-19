@@ -9790,7 +9790,7 @@ const server = http.createServer(async (req, res) => {
           const now = Date.now();
           const from = new Date(now).toISOString();
           const to = new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString();
-          const fixtures = await client.listUpcomingFixtures({ from, to, limit: 50 });
+          const fixtures = await client.listUpcomingFixtures({ from, to, limit: 25 });
           return send(res, 200, { source: "OddsPapi", mode: "READ_ONLY", publicAlertsCreated: false, fixtures });
         }
         const oddsRoute = url.pathname.match(/^\/api\/pregames-260\/provider\/fixtures\/(id[A-Za-z0-9_-]+)\/odds$/);
