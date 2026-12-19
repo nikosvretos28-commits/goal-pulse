@@ -41,7 +41,8 @@ const { getPregames260Mode } = require("./pregames-260-runtime-gate");
 const { createPregames260DurableServiceFactory } = require("./pregames-260-durable-service-factory");
 const { getMarketPolicy, VERSION: PREGAMES_260_VERSION } = require("./pregames-260-registry");
 const { createPregameOddsPapiClient } = require("./pregames-260-oddspapi");
-const { getOddsForMatch } = require("./odds-matcher");
+const { createOddsMatcher } = require("./odds-matcher");
+const centralOddsMatcher = createOddsMatcher();
 let pregames260OddsClient = null;
 const pregames260ProviderRequests = new Map();
 const { calculatePowerRankingScore, calculateAutonomousPowerRankingScore, confirmAutonomousPowerRankingObservation, isPowerRankingMinuteEligible, shouldEmitAutonomousPowerRankingAlert } = require("./power-ranking-trigger");
@@ -9795,7 +9796,7 @@ const server = http.createServer(async (req, res) => {
           to: new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString(),
           limit: 50
         });
-        const enriched = await Promise.all(matches.map(async match => {
+        const enriched = matches.map(match => {
           const id = String(match?.id || "");
           const central = {
             home: String(match?.home || ""),
@@ -9803,11 +9804,21 @@ const server = http.createServer(async (req, res) => {
             league: String(match?.league || ""),
             kickoff: Number(match?.kickoff)
           };
-          if (!id || !Number.isFinite(central.kickoff) || central.kickoff <= now) return { id, odds: null };
-          const odds = await getOddsForMatch(central, fixtures, fixtureId => pregames260OddsClient.getFixtureOdds(fixtureId));
+          if (!id || !Number.isFinite(central.kickoff) || central.kickoff <= now) {
+            return { id, odds: { available: false, status: "unavailable", reason: "invalid_or_started_fixture" } };
+          }
+          const state = centralOddsMatcher.getStatus(
+            central, fixtures, fixtureId => pregames260OddsClient.getFixtureOdds(fixtureId)
+          );
+          const odds = state.status === "available"
+            ? { ...state.odds, status: "available" }
+            : { available: false, status: state.status, reason: state.reason, retryAt: state.retryAt || null };
           return { id, odds };
-        }));
-        return send(res, 200, { source: "OddsPapi", mode: "READ_ONLY", matches: enriched });
+        });
+        return send(res, 200, {
+          source: "OddsPapi", mode: "READ_ONLY", queueSize: centralOddsMatcher.queueSize,
+          pendingCount: centralOddsMatcher.pendingCount, matches: enriched
+        });
       } catch (error) {
         return send(res, Number(error.status) || 502, { error: error.message, code: error.code || null, source: "OddsPapi" });
       }
