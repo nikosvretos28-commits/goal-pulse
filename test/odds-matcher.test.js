@@ -2,6 +2,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { matchFixture, getOddsForMatch, normalize } = require("../odds-matcher");
 
 const FIXTURE = {
@@ -23,11 +25,8 @@ const REAL_ODDS = {
   quotes: [{ bookmaker: "Bookmaker A", marketId: "1x2", outcomeName: "Home", price: 2.1, changedAt: "2026-12-19T11:54:00.000Z" }]
 };
 
-test("normalizes accents and punctuation without changing identity tokens", () => {
+test("matches the unique exact fixture after safe normalization", () => {
   assert.equal(normalize("Kúala-Lumpur FC"), "kualalumpurfc");
-});
-
-test("matches the unique exact fixture", () => {
   assert.equal(matchFixture(CENTRAL, [FIXTURE]), FIXTURE);
 });
 
@@ -48,9 +47,17 @@ test("returns null when no fixture matches or kickoff is missing", () => {
   assert.equal(matchFixture({ ...CENTRAL, kickoff: null }, [FIXTURE]), null);
 });
 
-test("returns null for unavailable or malformed odds and does not invent a quote", async () => {
-  const result = await getOddsForMatch({ ...CENTRAL, home: "Kuala Lumpur Malformed Test" }, [FIXTURE], async () => null);
+test("returns null for unavailable OddsPapi data and does not invent a quote", async () => {
+  const fixture = { ...FIXTURE, fixtureId: "id-null-odds-unique-test" };
+  const result = await getOddsForMatch(CENTRAL, [fixture], async () => ({ available: false, source: "OddsPapi", quotes: [] }));
   assert.equal(result, null);
+});
+
+test("central match UI has explicit unavailable and real-odds states", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  assert.match(html, /Αποδόσεις μη διαθέσιμες/);
+  assert.match(html, /ΠΡΑΓΜΑΤΙΚΕΣ ΑΠΟΔΟΣΕΙΣ/);
+  assert.match(html, /function renderCentralOdds\(matchId,matchState\)/);
 });
 
 test("caches a real OddsPapi response and does not fetch it twice", async () => {
