@@ -13,8 +13,9 @@ const stable=value=>value===null||typeof value!=="object"?JSON.stringify(value):
 const digest=value=>crypto.createHash("sha256").update(value).digest("hex");
 
 test("decision key is deterministic and changes with stable snapshot identity",()=>{
- const base={matchKey:"match-1",marketFamily:"DRAW_1X2",marketLine:null,marketScope:"regulation_90m",snapshotBucket:"2026-12-19T10:00Z"};
- assert.equal(buildDecisionKey(base),buildDecisionKey({...base}));
+ const base={matchKey:"match-1",marketFamily:"DRAW_1X2",marketLine:"2.50",marketScope:"regulation_90m",snapshotBucket:"2026-12-19T10:00Z"};
+ assert.equal(buildDecisionKey(base),buildDecisionKey({...base,marketLine:2.5}));
+ assert.throws(()=>buildDecisionKey({...base,matchKey:"bad|match"}),/delimiter/);
  assert.notEqual(buildDecisionKey(base),buildDecisionKey({...base,snapshotBucket:"2026-12-19T10:01Z"}));
  assert.notEqual(buildDecisionKey(base),buildDecisionKey({...base,marketFamily:"TOTAL_GOALS"}));
 });
@@ -54,7 +55,8 @@ test("JSONL outbox writer exports dated append-only events once and verifies has
  let written=false;
  const ledger={
   pendingAuditEvents:async()=>written?[]:[event],
-  withPendingAuditEvent:async(seq,fn)=>{if(written)return false;await fn(event);written=true;return true;}
+  withPendingAuditEvent:async(seq,fn)=>{if(written)return false;await fn(event);written=true;return true;},
+  listEvents:async({afterEventSeq=0}={})=>afterEventSeq===0?[event]:[]
  };
  const writer=await createAuditWriter({ledger,rootDir:root});
  assert.deepEqual(await writer.flush(),{found:1,written:1});
@@ -65,6 +67,12 @@ test("JSONL outbox writer exports dated append-only events once and verifies has
  const parsed=JSON.parse(lines[0]);
  assert.equal(parsed.eventId,"evt-1");
  assert.equal(verifyHashChain([parsed]).valid,true);
+ const rebuilt=await writer.rebuild();
+ assert.equal(rebuilt.events,1);
+ assert.equal(rebuilt.integrity.valid,true);
+ await fs.writeFile(path.join(root,"2020-01-01.jsonl"),"old\n");
+ const pruned=await writer.pruneAuditFiles({retentionDays:365,now:new Date("2026-12-19T00:00:00.000Z")});
+ assert.equal(pruned.removed,1);
  await fs.rm(root,{recursive:true,force:true});
 });
 
