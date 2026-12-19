@@ -9,8 +9,8 @@ function stableStringify(value){if(value===null||typeof value!=="object")return 
 function buildDecisionKey({matchKey,marketFamily,marketLine=null,marketScope,snapshotBucket}={}) {
   const family=String(marketFamily??"").trim();
   if(!String(matchKey??"").trim()||!FAMILIES.has(family)||!String(marketScope??"").trim()||!String(snapshotBucket??"").trim()) throw new TypeError("matchKey, valid marketFamily, marketScope and stable snapshotBucket are required");
-  const line=marketLine===null||marketLine===undefined?"NONE":String(marketLine);
-  return hash([String(matchKey).trim(),family,line,String(marketScope).trim(),String(snapshotBucket).trim()].join("|"));
+  const line=marketLine===null||marketLine===undefined?"NONE":(Number.isFinite(Number(marketLine))?String(Number(marketLine)):String(marketLine).trim());
+  const parts=[String(matchKey).trim(),family,line,String(marketScope).trim(),String(snapshotBucket).trim()];\n  if(parts.some(part=>part.includes("|")))throw new TypeError("Decision key components must not contain the | delimiter");\n  return hash(parts.join("|"));
 }
 function outcomeToBrierTarget(outcome){if(outcome==="WIN")return 1;if(outcome==="LOSS")return 0;return null;}
 function computeClvMetrics(capture,closing){
@@ -36,7 +36,7 @@ function createPregames260LedgerPg(pool,{clock=()=>new Date()}={}){
   return{inserted:true,eventId,eventHash};
  }
  async function upsertDecisionSnapshot(record){
-  const key=record.decisionKey||buildDecisionKey(record);
+  const key=buildDecisionKey(record);\n  if(record.decisionKey&&record.decisionKey!==key)throw new TypeError("Supplied decisionKey does not match deterministic decision identity");
   const skipped=record.skippedReason==="QUOTA_BUDGET_ZERO";
   const status=skipped?"SKIPPED":record.decisionStatus;
   if(!["ACCEPTED","REJECTED","SKIPPED"].includes(status))throw new TypeError("Invalid decisionStatus");
