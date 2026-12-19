@@ -123,7 +123,9 @@ test("PostgreSQL source of truth survives reconnection with idempotent events, C
   assert.equal(skipped.row.odds_at_capture,null);
   assert.deepEqual(rollingWindows,{TOTAL_GOALS:[1,2],DRAW_1X2:[3]});
   await writer.flush();
-  const beforeReconnect=await ledger.queryMetrics({leagueId:"integration-league",thresholdVersion:"threshold-v1",leagueProfileVersion:"profile-v1"});
+  const beforeReconnect=await ledger.queryMetrics({leagueId:"integration-league",thresholdVersion:"threshold-v1"});
+  const versionFiltered=await ledger.queryMetrics({marketFamily:"DRAW_1X2",leagueId:"integration-league",thresholdVersion:"threshold-v1",leagueProfileVersion:"profile-v1"});
+  assert.equal(versionFiltered.totalRecords,1);
   assert.equal(beforeReconnect.totalRecords,2);
   assert.equal(beforeReconnect.clvSampleCount,1);
   assert.equal(beforeReconnect.brierSampleCount,1);
