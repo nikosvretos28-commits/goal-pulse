@@ -4082,7 +4082,7 @@ function setLiveMetricsCache(rows){
   if(hasUsableStats(row)){
    const freshSot=row._hiActivitySotAvailable===true&&window.GoalMatrixMetricFreshness.isFreshForAllTeams(row,'shotsOnTarget',receivedAt,120000);
    const oldNormalized=old?normalizeForHighActivity(old):null;
-   const oldHasSot=oldNormalized?._hiActivitySotAvailable===true;
+   const oldHasSot=oldNormalized?._hiActivitySotAvailable===true&&window.GoalMatrixMetricFreshness.isFreshForAllTeams(oldNormalized,'shotsOnTarget',receivedAt,120000);
    if(old){
     // Merge provider responses without allowing a partial response to erase valid SOT.
     // The default and isolated Hi Activity endpoints run concurrently and may omit
