@@ -14,8 +14,8 @@ function gateDecision(input,policy,nowMs=Date.now()) {
   const stamp=input.fields[name];
   if(!validateFieldStamp(stamp))return reject("missing_required_field",{field:name});
   const updated=Date.parse(stamp.updatedAt),age=nowMs-updated,ttl=policy.fieldTtlMs?.[name];
-  if(updated>nowMs)return reject("future_field_timestamp",{field:name,age});
   if(age<0&&Number.isFinite(policy.maxClockSkewMs)&&Math.abs(age)>policy.maxClockSkewMs)return reject("clock_skew",{field:name,age});
+  if(updated>nowMs)return reject("future_field_timestamp",{field:name,age});
   if(!Number.isFinite(ttl)||ttl<0||age>ttl)return reject("stale_required_field",{field:name,age,ttl});
  }
  const odds=input.fields.odds.value;
