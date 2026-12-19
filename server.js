@@ -9901,156 +9901,165 @@ const databaseUrlShape = {
   prefix: (rawDatabaseUrl.match(/^[a-z][a-z0-9+.-]*:\/\//i) || [rawDatabaseUrl.slice(0, Math.min(8, rawDatabaseUrl.length))])[0]
 };
 console.log("Push scanner configuration:", JSON.stringify({ enabled: Boolean(PUSH_SCAN_TOKEN && process.env.PUSH_SCAN_INTERVAL_ENABLED !== "false"), pitchApiKeyConfigured: Boolean(process.env.PITCH_API_KEY), pushConfigured: Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY), databaseConfigured: Boolean(analyticsPool), databaseTlsVerification: isLocalDatabase ? "not_applicable_local" : aivenCaCertificate ? "aiven_ca_verified" : "encrypted_unverified_fallback", databaseHost: analyticsDatabaseHost, databaseUrlShape, databaseCredentialEnvKeys: Object.keys(process.env).filter(key => /^(DATABASE|POSTGRES|PGHOST|PGUSER|PGDATABASE|PGPASSWORD)/i.test(key)) }));
-if (PUSH_SCAN_TOKEN && process.env.PUSH_SCAN_INTERVAL_ENABLED !== "false") {
-  console.log("Background push scanner scheduled every 60 seconds.");
-  // Run once shortly after startup so the live pipeline is tested immediately after every deploy.
-  setTimeout(async () => {
-    try {
-      const response = await fetch("http://127.0.0.1:" + PORT + "/api/push/scan", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + PUSH_SCAN_TOKEN },
-        signal: AbortSignal.timeout(90_000)
-      });
-      const result = await response.json().catch(() => ({}));
-      if (result.skipped) console.log("Startup push scan skipped: another scan is already in progress.");
-      else if (!response.ok) console.error("Startup push scan returned HTTP " + response.status + ": " + (result.detail || result.error || "unknown error"));
-      else console.log("Startup push scan completed:", JSON.stringify({
-        liveMatches: Number(result.liveMatches || 0), statsMatches: Number(result.statsMatches || 0),
-        checked: Number(result.checked || 0), candidates: Number(result.candidates || 0),
-        deliveries: Number(result.deliveries || 0), subscribers: Number(result.subscribers || 0), date: result.date || null,
-        diagnostics: result.diagnostics || null
-      }));
-    } catch (error) {
-      console.error("Startup push scan request failed:", error.message || "unknown error");
-    }
-  }, 5000);
-  const backgroundScanTimer = setInterval(async () => {
-    try {
-      const response = await fetch("http://127.0.0.1:" + PORT + "/api/push/scan", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + PUSH_SCAN_TOKEN },
-        signal: AbortSignal.timeout(90_000)
-      });
-      const result = await response.json().catch(() => ({}));
-      if (result.skipped) {
-        console.log("Scheduled push scan skipped: another scan is already in progress.");
-      } else if (!response.ok) {
-        console.error("Scheduled push scan returned HTTP " + response.status + ": " + (result.detail || result.error || "unknown error"));
-      } else {
-        console.log("Scheduled push scan completed:", JSON.stringify({
-          liveMatches: Number(result.liveMatches || 0),
-          statsMatches: Number(result.statsMatches || 0),
-          checked: Number(result.checked || 0),
-          candidates: Number(result.candidates || 0),
-          deliveries: Number(result.deliveries || 0),
-          subscribers: Number(result.subscribers || 0),
-          date: result.date || null,
+// The dedicated CI boot mode imports the real HTTP router without starting any
+// production background timers, scanners, scheduled jobs, or network callbacks.
+const ISOLATED_TEST_BOOT =
+  process.env.NODE_ENV === "test" && process.env.PREGAMES_260_TEST_MODE === "1";
+
+if (ISOLATED_TEST_BOOT) {
+  module.exports = { server, analyticsPool, cloudAlertPool };
+} else {
+  if (PUSH_SCAN_TOKEN && process.env.PUSH_SCAN_INTERVAL_ENABLED !== "false") {
+    console.log("Background push scanner scheduled every 60 seconds.");
+    // Run once shortly after startup so the live pipeline is tested immediately after every deploy.
+    setTimeout(async () => {
+      try {
+        const response = await fetch("http://127.0.0.1:" + PORT + "/api/push/scan", {
+          method: "POST",
+          headers: { Authorization: "Bearer " + PUSH_SCAN_TOKEN },
+          signal: AbortSignal.timeout(90_000)
+        });
+        const result = await response.json().catch(() => ({}));
+        if (result.skipped) console.log("Startup push scan skipped: another scan is already in progress.");
+        else if (!response.ok) console.error("Startup push scan returned HTTP " + response.status + ": " + (result.detail || result.error || "unknown error"));
+        else console.log("Startup push scan completed:", JSON.stringify({
+          liveMatches: Number(result.liveMatches || 0), statsMatches: Number(result.statsMatches || 0),
+          checked: Number(result.checked || 0), candidates: Number(result.candidates || 0),
+          deliveries: Number(result.deliveries || 0), subscribers: Number(result.subscribers || 0), date: result.date || null,
           diagnostics: result.diagnostics || null
         }));
+      } catch (error) {
+        console.error("Startup push scan request failed:", error.message || "unknown error");
       }
-    } catch (error) {
-      console.error("Scheduled push scan request failed:", error.message);
-    }
-  }, 60000);
-  backgroundScanTimer.unref();
-}
-// Re-evaluate settled AI alert performance hourly; the report recommends tests but never mutates live rules.
-const protocolAnalystTimer = setInterval(() => { runProtocolAnalyst().catch(() => {}); }, 60 * 60 * 1000);
-let eliteFiveBotLastScheduledDate = "";
-const eliteFiveBotDailyTimer = setInterval(async () => {
-  const today = athensDateKey();
-  const local = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
-  }).format(new Date());
-  if (local < "00:05" || eliteFiveBotLastScheduledDate === today) return;
-  eliteFiveBotLastScheduledDate = today;
-  await runEliteFiveBotDailyReport(previousAthensDateKey());
-}, 60 * 1000);
-eliteFiveBotDailyTimer.unref();
-setTimeout(() => {
-  const local = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
-  }).format(new Date());
-  if (local >= "00:05") runEliteFiveBotDailyReport(previousAthensDateKey()).catch(() => {});
-}, 20000).unref?.();
-protocolAnalystTimer.unref();
-setTimeout(() => { runProtocolAnalyst().catch(() => {}); }, 15000).unref?.();
-
-server.listen(PORT, "0.0.0.0", () => {
-  console.log("Goal Pulse listening on " + PORT);
-  // Pregame is a proposal-producing runtime, not a browser-only preview.
-  // Run once after startup and then refresh proposals/settlements every 30 minutes.
-  let pregameScheduledRunInProgress = false;
-  const runScheduledPregame = async () => {
-    if (!pregameRuntime || !pregameStore || pregameScheduledRunInProgress) return;
-    pregameScheduledRunInProgress = true;
-    try {
-      const result = await pregameRuntime.run({ date: athensDateKey().replace(/-/g, "") });
-      console.log("[Pregame] scheduled runtime completed:", JSON.stringify({
-        date: result.summary?.date || null,
-        fixtures: result.summary?.fixtures || 0,
-        selected: result.summary?.selected || 0,
-        saved: result.summary?.saved || 0,
-        duplicates: result.summary?.duplicates || 0,
-        rejected: result.summary?.rejected || 0,
-        diagnostics: summarizeEvaluations(result.evaluations),
-        settlement: result.settlement || null
-      }));
-    } catch (error) {
-      console.error("[Pregame] scheduled runtime failed:", error.message || error);
-    } finally {
-      pregameScheduledRunInProgress = false;
-    }
-  };
-  setTimeout(() => { runScheduledPregame().catch(() => {}); }, 12000).unref?.();
-  const pregameScheduledTimer = setInterval(() => {
-    runScheduledPregame().catch(() => {});
-  }, 30 * 60 * 1000);
-  pregameScheduledTimer.unref();
-  if (CLOUD_ALERT_SCANNER_ENABLED) cloudAlertScanner.start();
-  matrixAlertScanner.start();
-  liveIntelligenceRuntime.start();
-  // Daily full-coupon Pre-Match preparation at/after 06:00 Greece time.
-  // Per-league persisted freshness prevents duplicate season downloads.
-  const preMatchDailyTimer = setInterval(() => {
-    runScheduledPreMatchCollection().catch(() => {});
+    }, 5000);
+    const backgroundScanTimer = setInterval(async () => {
+      try {
+        const response = await fetch("http://127.0.0.1:" + PORT + "/api/push/scan", {
+          method: "POST",
+          headers: { Authorization: "Bearer " + PUSH_SCAN_TOKEN },
+          signal: AbortSignal.timeout(90_000)
+        });
+        const result = await response.json().catch(() => ({}));
+        if (result.skipped) {
+          console.log("Scheduled push scan skipped: another scan is already in progress.");
+        } else if (!response.ok) {
+          console.error("Scheduled push scan returned HTTP " + response.status + ": " + (result.detail || result.error || "unknown error"));
+        } else {
+          console.log("Scheduled push scan completed:", JSON.stringify({
+            liveMatches: Number(result.liveMatches || 0),
+            statsMatches: Number(result.statsMatches || 0),
+            checked: Number(result.checked || 0),
+            candidates: Number(result.candidates || 0),
+            deliveries: Number(result.deliveries || 0),
+            subscribers: Number(result.subscribers || 0),
+            date: result.date || null,
+            diagnostics: result.diagnostics || null
+          }));
+        }
+      } catch (error) {
+        console.error("Scheduled push scan request failed:", error.message);
+      }
+    }, 60000);
+    backgroundScanTimer.unref();
+  }
+  // Re-evaluate settled AI alert performance hourly; the report recommends tests but never mutates live rules.
+  const protocolAnalystTimer = setInterval(() => { runProtocolAnalyst().catch(() => {}); }, 60 * 60 * 1000);
+  let eliteFiveBotLastScheduledDate = "";
+  const eliteFiveBotDailyTimer = setInterval(async () => {
+    const today = athensDateKey();
+    const local = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+    }).format(new Date());
+    if (local < "00:05" || eliteFiveBotLastScheduledDate === today) return;
+    eliteFiveBotLastScheduledDate = today;
+    await runEliteFiveBotDailyReport(previousAthensDateKey());
   }, 60 * 1000);
-  preMatchDailyTimer.unref();
-  setTimeout(() => { runScheduledPreMatchCollection().catch(() => {}); }, 8000).unref?.();
-  // Run a read-only audit against the same live database path and log the actual result.
-  // This avoids changing the Postgres IP allowlist just to perform verification.
-  setTimeout(async () => {
-    try {
-      const response = await fetch(`http://127.0.0.1:${PORT}/api/alerts/history/verify`, {
-        headers: { Origin: "https://goal-pulse.onrender.com" }
-      });
-      const audit = await response.json();
-      if (!response.ok || !audit.ok) throw new Error(audit.error || ("HTTP " + response.status));
-      const issueCodes = {};
-      for (const issue of (audit.integrity?.issues || [])) {
-        issueCodes[issue.issue] = (issueCodes[issue.issue] || 0) + 1;
+  eliteFiveBotDailyTimer.unref();
+  setTimeout(() => {
+    const local = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+    }).format(new Date());
+    if (local >= "00:05") runEliteFiveBotDailyReport(previousAthensDateKey()).catch(() => {});
+  }, 20000).unref?.();
+  protocolAnalystTimer.unref();
+  setTimeout(() => { runProtocolAnalyst().catch(() => {}); }, 15000).unref?.();
+  
+  server.listen(PORT, "0.0.0.0", () => {
+    console.log("Goal Pulse listening on " + PORT);
+    // Pregame is a proposal-producing runtime, not a browser-only preview.
+    // Run once after startup and then refresh proposals/settlements every 30 minutes.
+    let pregameScheduledRunInProgress = false;
+    const runScheduledPregame = async () => {
+      if (!pregameRuntime || !pregameStore || pregameScheduledRunInProgress) return;
+      pregameScheduledRunInProgress = true;
+      try {
+        const result = await pregameRuntime.run({ date: athensDateKey().replace(/-/g, "") });
+        console.log("[Pregame] scheduled runtime completed:", JSON.stringify({
+          date: result.summary?.date || null,
+          fixtures: result.summary?.fixtures || 0,
+          selected: result.summary?.selected || 0,
+          saved: result.summary?.saved || 0,
+          duplicates: result.summary?.duplicates || 0,
+          rejected: result.summary?.rejected || 0,
+          diagnostics: summarizeEvaluations(result.evaluations),
+          settlement: result.settlement || null
+        }));
+      } catch (error) {
+        console.error("[Pregame] scheduled runtime failed:", error.message || error);
+      } finally {
+        pregameScheduledRunInProgress = false;
       }
-      console.log("Goal Pulse history integrity audit:", JSON.stringify({
-        generatedAt: audit.generatedAt,
-        windowDays: audit.windowDays,
-        scanned: audit.scanned,
-        settled: audit.settled,
-        pending: audit.pending,
-        pendingAge: audit.pendingAge,
-        pendingSample: audit.pendingSample,
-        settledWinLossSample: audit.settledWinLossSample,
-        wins: audit.wins,
-        losses: audit.losses,
-        successRate: audit.successRate,
-        byOutcome: audit.byOutcome,
-        byPeriod: audit.byPeriod,
-        issueCount: audit.integrity?.issueCount,
-        issueCodes,
-        sampleIssues: (audit.integrity?.issues || []).slice(0, 15),
-        note: audit.note
-      }));
-    } catch (error) {
-      console.error("Goal Pulse history integrity audit failed:", String(error.message || error));
-    }
-  }, 25000).unref?.();
-});
+    };
+    setTimeout(() => { runScheduledPregame().catch(() => {}); }, 12000).unref?.();
+    const pregameScheduledTimer = setInterval(() => {
+      runScheduledPregame().catch(() => {});
+    }, 30 * 60 * 1000);
+    pregameScheduledTimer.unref();
+    if (CLOUD_ALERT_SCANNER_ENABLED) cloudAlertScanner.start();
+    matrixAlertScanner.start();
+    liveIntelligenceRuntime.start();
+    // Daily full-coupon Pre-Match preparation at/after 06:00 Greece time.
+    // Per-league persisted freshness prevents duplicate season downloads.
+    const preMatchDailyTimer = setInterval(() => {
+      runScheduledPreMatchCollection().catch(() => {});
+    }, 60 * 1000);
+    preMatchDailyTimer.unref();
+    setTimeout(() => { runScheduledPreMatchCollection().catch(() => {}); }, 8000).unref?.();
+    // Run a read-only audit against the same live database path and log the actual result.
+    // This avoids changing the Postgres IP allowlist just to perform verification.
+    setTimeout(async () => {
+      try {
+        const response = await fetch(`http://127.0.0.1:${PORT}/api/alerts/history/verify`, {
+          headers: { Origin: "https://goal-pulse.onrender.com" }
+        });
+        const audit = await response.json();
+        if (!response.ok || !audit.ok) throw new Error(audit.error || ("HTTP " + response.status));
+        const issueCodes = {};
+        for (const issue of (audit.integrity?.issues || [])) {
+          issueCodes[issue.issue] = (issueCodes[issue.issue] || 0) + 1;
+        }
+        console.log("Goal Pulse history integrity audit:", JSON.stringify({
+          generatedAt: audit.generatedAt,
+          windowDays: audit.windowDays,
+          scanned: audit.scanned,
+          settled: audit.settled,
+          pending: audit.pending,
+          pendingAge: audit.pendingAge,
+          pendingSample: audit.pendingSample,
+          settledWinLossSample: audit.settledWinLossSample,
+          wins: audit.wins,
+          losses: audit.losses,
+          successRate: audit.successRate,
+          byOutcome: audit.byOutcome,
+          byPeriod: audit.byPeriod,
+          issueCount: audit.integrity?.issueCount,
+          issueCodes,
+          sampleIssues: (audit.integrity?.issues || []).slice(0, 15),
+          note: audit.note
+        }));
+      } catch (error) {
+        console.error("Goal Pulse history integrity audit failed:", String(error.message || error));
+      }
+    }, 25000).unref?.();
+  });
+}
