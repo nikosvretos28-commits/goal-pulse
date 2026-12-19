@@ -85,6 +85,8 @@ test("migration isolates ledger tables in a dedicated schema and leaves legacy m
  const sql=await fs.readFile(path.join(__dirname,"..","db","migrations","pregames_260_shadow_ledger.sql"),"utf8");
  assert.match(sql,/CREATE SCHEMA IF NOT EXISTS shadow_ledger/);
  assert.match(sql,/shadow_ledger\.pregames_260_shadow_ledger/);
+ assert.match(sql,/pregames_260_shadow_event_exports/);
+ assert.doesNotMatch(sql,/jsonl_written_at_utc/);
  assert.match(sql,/shadow_ledger\.pregames_260_shadow_events/);
  assert.doesNotMatch(sql,/pregame_store|pregame_runtime|over_1_5|over_2_5|first_half_over_0_5|btts_yes/i);
 });
