@@ -4,7 +4,10 @@ const BASE_URL = "https://api.oddspapi.io/v4";
 const SOCCER_SPORT_ID = 10;
 const MAX_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const DEFAULT_FIXTURE_LIMIT = 25;
-const DEFAULT_TIMEOUT_MS = 20000;
+const DEFAULT_TIMEOUT_MS = 20_000;
+const DEFAULT_MAX_REQUESTS_PER_MINUTE = 10;
+const DEFAULT_MIN_REQUEST_GAP_MS = 6_000;
+const MAX_RETRIES = 2;
 
 function parseIso(value, name) {
   const ms = Date.parse(value);
@@ -12,29 +15,44 @@ function parseIso(value, name) {
   return ms;
 }
 
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, Math.max(0, ms)));
+}
+
 function createPregameOddsPapiClient({
   apiKey, fetchImpl = globalThis.fetch, clock = () => Date.now(),
   timeoutMs = DEFAULT_TIMEOUT_MS, fixtureCacheMs = 60_000,
-  oddsCacheMs = 15_000, maxFixtures = DEFAULT_FIXTURE_LIMIT,
-  logger = console
+  oddsCacheMs = 60_000, maxFixtures = DEFAULT_FIXTURE_LIMIT,
+  maxRequestsPerMinute = DEFAULT_MAX_REQUESTS_PER_MINUTE,
+  minRequestGapMs = DEFAULT_MIN_REQUEST_GAP_MS,
+  sleepImpl = sleep, logger = console
 } = {}) {
   const key = String(apiKey || "").trim();
   if (!key) throw new TypeError("OddsPapi API key is required");
   if (typeof fetchImpl !== "function") throw new TypeError("fetch implementation is required");
   if (!Number.isInteger(maxFixtures) || maxFixtures < 1 || maxFixtures > 50) throw new RangeError("maxFixtures must be between 1 and 50");
+  if (!Number.isInteger(maxRequestsPerMinute) || maxRequestsPerMinute < 1 || maxRequestsPerMinute > 10) throw new RangeError("maxRequestsPerMinute must be between 1 and 10");
+  if (!Number.isFinite(minRequestGapMs) || minRequestGapMs < 0) throw new RangeError("minRequestGapMs must be non-negative");
 
   const cache = new Map();
+  const inFlight = new Map();
+  const requestStarts = [];
+  let lastRequestAt = 0;
+  let blockedUntil = 0;
+  let consecutiveFailures = 0;
+  let requestTail = Promise.resolve();
+
   function logCall(fields) {
-    // Emit one-line JSON so Render preserves every diagnostic field in a single log event.
-    // Only allow-listed metadata is serialized; never include URLs, headers, keys, or bodies.
     try {
       logger.info?.(JSON.stringify({
         event: "oddspapi.fetch",
         match_id: fields.matchId || null,
-        call: fields.call,
+        call: fields.call || null,
         duration_ms: fields.durationMs,
         result: fields.result,
         http_status: fields.httpStatus ?? null,
+        error_code: fields.errorCode ?? null,
+        retry_after_ms: fields.retryAfterMs ?? null,
         abort_triggered_at_ms: fields.abortTriggeredAtMs ?? null,
         abort_source: fields.abortSource ?? null,
         timestamp_utc: new Date().toISOString()
@@ -42,59 +60,135 @@ function createPregameOddsPapiClient({
     } catch {}
   }
 
+  async function acquireRequestSlot() {
+    while (true) {
+      const now = clock();
+      while (requestStarts.length && now - requestStarts[0] >= 60_000) requestStarts.shift();
+      const windowWait = requestStarts.length >= maxRequestsPerMinute
+        ? requestStarts[0] + 60_000 - now : 0;
+      const spacingWait = lastRequestAt ? lastRequestAt + minRequestGapMs - now : 0;
+      const backoffWait = blockedUntil - now;
+      const waitMs = Math.max(windowWait, spacingWait, backoffWait, 0);
+      if (waitMs > 0) {
+        await sleepImpl(waitMs);
+        continue;
+      }
+      const startedAt = clock();
+      requestStarts.push(startedAt);
+      lastRequestAt = startedAt;
+      return;
+    }
+  }
+
+  function scheduleRequest(task) {
+    const run = requestTail.then(async () => {
+      await acquireRequestSlot();
+      return task();
+    });
+    requestTail = run.catch(() => {});
+    return run;
+  }
+
   async function get(path, params, ttlMs, diagnostic = {}) {
     const query = new URLSearchParams({ ...params, apiKey: key });
     const cacheKey = `${path}?${query.toString().replace(/apiKey=[^&]+/, "apiKey=[redacted]")}`;
     const cached = cache.get(cacheKey);
     if (cached && clock() - cached.at < ttlMs) return cached.value;
+    if (inFlight.has(cacheKey)) return inFlight.get(cacheKey);
 
-    const controller = new AbortController();
-    const startedAt = clock();
-    let abortTriggeredAtMs = null;
-    let abortSource = null;
-    const timeout = setTimeout(() => {
-      abortTriggeredAtMs = Math.max(0, clock() - startedAt);
-      abortSource = "timeout";
-      controller.abort();
-    }, timeoutMs);
+    const promise = (async () => {
+      const startedAt = clock();
+      let abortTriggeredAtMs = null;
+      let abortSource = null;
+      let lastError = null;
+      for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+        try {
+          const result = await scheduleRequest(async () => {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => {
+              abortTriggeredAtMs = Math.max(0, clock() - startedAt);
+              abortSource = "timeout";
+              controller.abort();
+            }, timeoutMs);
+            try {
+              return await fetchImpl(`${BASE_URL}/${path}?${query.toString()}`, {
+                headers: { Accept: "application/json" }, signal: controller.signal
+              });
+            } finally {
+              clearTimeout(timeout);
+            }
+          });
 
-    try {
-      const response = await fetchImpl(`${BASE_URL}/${path}?${query}`, {
-        headers: { Accept: "application/json" }, signal: controller.signal
-      });
-      const durationMs = Math.max(0, clock() - startedAt);
-      if (!response.ok) {
-        logCall({
-          ...diagnostic, durationMs,
-          result: response.status >= 500 ? "http_5xx" : "http_4xx",
-          httpStatus: response.status
-        });
-        const error = new Error(`OddsPapi HTTP ${response.status}`);
-        error.status = response.status;
-        throw error;
+          if (!result.ok) {
+            let body = null;
+            try { body = await result.json(); } catch {}
+            const providerError = body?.error || body || {};
+            const code = String(providerError.code || "");
+            const retryMsValue = Number(providerError.retryMs);
+            const retryAfterMs = Number.isFinite(retryMsValue) && retryMsValue > 0
+              ? Math.min(60 * 60 * 1000, retryMsValue) : null;
+            logCall({
+              ...diagnostic, durationMs: Math.max(0, clock() - startedAt),
+              result: result.status === 429 ? "rate_limited" : result.status >= 500 ? "http_5xx" : "http_4xx",
+              httpStatus: result.status, errorCode: code || null, retryAfterMs
+            });
+
+            const error = new Error(`OddsPapi HTTP ${result.status}${code ? " " + code : ""}`);
+            error.status = result.status;
+            error.code = code || null;
+            error.retryAfterMs = retryAfterMs;
+
+            if (result.status === 429 && code === "REQUEST_LIMIT_EXCEEDED") {
+              blockedUntil = Math.max(blockedUntil, clock() + 60 * 60 * 1000);
+              throw error;
+            }
+            if (result.status === 429 && (code === "RATE_LIMITED" || !code) && attempt < MAX_RETRIES) {
+              const backoffMs = retryAfterMs || Math.min(30_000, 1_000 * (2 ** attempt));
+              blockedUntil = Math.max(blockedUntil, clock() + backoffMs);
+              lastError = error;
+              continue;
+            }
+            if (result.status >= 500 && attempt < MAX_RETRIES) {
+              const backoffMs = Math.min(30_000, 1_000 * (2 ** attempt));
+              blockedUntil = Math.max(blockedUntil, clock() + backoffMs);
+              lastError = error;
+              continue;
+            }
+            throw error;
+          }
+
+          const value = await result.json();
+          consecutiveFailures = 0;
+          blockedUntil = 0;
+          logCall({ ...diagnostic, durationMs: Math.max(0, clock() - startedAt), result: "ok", httpStatus: result.status });
+          cache.set(cacheKey, { at: clock(), value });
+          if (cache.size > 200) cache.delete(cache.keys().next().value);
+          return value;
+        } catch (error) {
+          if (Number.isInteger(error?.status)) throw error;
+          lastError = error;
+          const isAbort = error?.name === "AbortError" || abortSource === "timeout";
+          if (attempt < MAX_RETRIES) {
+            const backoffMs = Math.min(30_000, 1_000 * (2 ** attempt));
+            blockedUntil = Math.max(blockedUntil, clock() + backoffMs);
+            continue;
+          }
+          consecutiveFailures += 1;
+          logCall({
+            ...diagnostic,
+            durationMs: Math.max(0, clock() - startedAt),
+            result: abortSource === "timeout" ? "timeout" : isAbort ? "abort" : "network_error",
+            httpStatus: null, abortTriggeredAtMs, abortSource: abortSource || (isAbort ? "external" : null)
+          });
+          if (!Number.isInteger(lastError?.status)) lastError.code = lastError.code || "NETWORK_ERROR";
+          throw lastError;
+        }
       }
-      const value = await response.json();
-      logCall({ ...diagnostic, durationMs: Math.max(0, clock() - startedAt), result: "ok", httpStatus: response.status });
-      cache.set(cacheKey, { at: clock(), value });
-      if (cache.size > 100) cache.delete(cache.keys().next().value);
-      return value;
-    } catch (error) {
-      // HTTP errors were already logged above.
-      if (Number.isInteger(error?.status)) throw error;
-      const isAbort = error?.name === "AbortError" || controller.signal.aborted;
-      const timedOut = abortSource === "timeout";
-      logCall({
-        ...diagnostic,
-        durationMs: Math.max(0, clock() - startedAt),
-        result: timedOut ? "timeout" : isAbort ? "abort" : "network_error",
-        httpStatus: null,
-        abortTriggeredAtMs,
-        abortSource: timedOut ? "timeout" : isAbort ? "external" : null
-      });
-      throw error;
-    } finally {
-      clearTimeout(timeout);
-    }
+      throw lastError || new Error("OddsPapi request failed");
+    })().finally(() => inFlight.delete(cacheKey));
+
+    inFlight.set(cacheKey, promise);
+    return promise;
   }
 
   async function listUpcomingFixtures({ from, to, limit = maxFixtures } = {}) {
@@ -106,7 +200,7 @@ function createPregameOddsPapiClient({
     const rows = await get("fixtures", {
       sportId: String(SOCCER_SPORT_ID), from: new Date(fromMs).toISOString(),
       to: new Date(toMs).toISOString(), statusId: "0", hasOdds: "true"
-    }, fixtureCacheMs);
+    }, fixtureCacheMs, { call: "fixtures" });
     if (!Array.isArray(rows)) throw new TypeError("OddsPapi fixtures response was not an array");
     return rows.filter(row => row && Number(row.sportId) === SOCCER_SPORT_ID &&
       Number(row.statusId) === 0 && row.hasOdds === true && typeof row.fixtureId === "string" &&
@@ -127,10 +221,10 @@ function createPregameOddsPapiClient({
     const totalStartedAt = clock();
     let totalResult = "error";
     try {
-      const [payload, definitions] = await Promise.all([
-        get("odds", { fixtureId: id, oddsFormat: "decimal", language: "en" }, oddsCacheMs, { call: "odds", matchId: id }),
-        get("markets", { language: "en" }, 6 * 60 * 60 * 1000, { call: "markets", matchId: id })
-      ]);
+      // Reference markets are fetched once and cached before fixture odds. This avoids
+      // 25 simultaneous /markets calls when the scoreboard requests 25 fixtures.
+      const definitions = await get("markets", { language: "en" }, 6 * 60 * 60 * 1000, { call: "markets", matchId: id });
+      const payload = await get("odds", { fixtureId: id, oddsFormat: "decimal", language: "en" }, oddsCacheMs, { call: "odds", matchId: id });
       totalResult = "ok";
       if (!payload || payload.fixtureId !== id || Number(payload.statusId) !== 0 ||
           !payload.bookmakerOdds || typeof payload.bookmakerOdds !== "object")
