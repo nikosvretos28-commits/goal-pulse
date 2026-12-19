@@ -107,7 +107,17 @@ test("OddsPapi 429 RATE_LIMITED honors retryMs before retrying", async () => {
         fixtureId: "id88412", statusId: 0, updatedAt: "2026-12-19T12:15:00.000Z",
         bookmakerOdds: {
           ExampleBook: {
-            markets: { "1": { outcomes: { "1": { players: { "0": { active: true, price: 2.8, changedAt: "2026-12-19T12:10:00.000Z" } } } } } }
+            markets: {
+              "1": {
+                outcomes: {
+                  "1": {
+                    players: {
+                      "0": { active: true, price: 2.8, changedAt: "2026-12-19T12:10:00.000Z" }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       });
