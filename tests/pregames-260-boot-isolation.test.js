@@ -97,7 +97,7 @@ global.fetch = async (input, init) => {
   pg.Pool.prototype.connect = originalConnect;
 })().catch(error => {
   process.stderr.write((error.stack || String(error)) + "\\n");
-  process.exitCode = 1;
+  process.exit(1);
 });
 `;
 
@@ -110,7 +110,7 @@ async function shadowLedgerCatalogSnapshot(pool) {
   return result.rows;
 }
 
-test("isolated server boot has no startup timers, DB activity, egress, or Shadow Ledger DDL", async () => {
+test("isolated server boot has no startup timers, DB activity, egress, or Shadow Ledger DDL", { skip: process.env.PREGAMES_260_BOOT_ISOLATION_CI !== "1" }, async () => {
   const connectionString = process.env.TEST_DATABASE_URL;
   assert.ok(connectionString, "TEST_DATABASE_URL must point to the ephemeral CI PostgreSQL service");
   const pool = new Pool({ connectionString, max: 1 });
