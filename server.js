@@ -33,6 +33,9 @@ const { createPregameRuntime, summarizeEvaluations } = require("./pregame-runtim
 const { gateDecision } = require("./pregames-260-gatekeeper");
 const { evaluateFamily } = require("./pregames-260-evaluators");
 const { createLedger } = require("./pregames-260-ledger");
+const { createPregames260LedgerPg } = require("./pregames-260-ledger-pg");
+const { createAuditWriter } = require("./pregames-260-audit-jsonl");
+const { createShadowLedgerService } = require("./pregames-260-ledger-service");
 const { getMarketPolicy, VERSION: PREGAMES_260_VERSION } = require("./pregames-260-registry");
 const { calculatePowerRankingScore, calculateAutonomousPowerRankingScore, confirmAutonomousPowerRankingObservation, isPowerRankingMinuteEligible, shouldEmitAutonomousPowerRankingAlert } = require("./power-ranking-trigger");
 const { evaluatePressureHunter } = require("./pressure-hunter");
@@ -1789,6 +1792,24 @@ const analyticsPool = poolConnectionString && Pool ? new Pool({
   idleTimeoutMillis: 10000,
   connectionTimeoutMillis: 15000
 }) : null;
+let pregames260DurableServicePromise = null;
+async function getPregames260DurableService() {
+  if (!analyticsPool) throw Object.assign(new Error("PostgreSQL is not configured for PRE-GAMES 2.60+ ledger"), { status: 503 });
+  if (!pregames260DurableServicePromise) {
+    pregames260DurableServicePromise = (async () => {
+      const migrationPath = path.join(ROOT, "db", "migrations", "pregames_260_shadow_ledger.sql");
+      const migrationSql = fs.readFileSync(migrationPath, "utf8");
+      await analyticsPool.query(migrationSql);
+      const ledger = createPregames260LedgerPg(analyticsPool);
+      const auditWriter = await createAuditWriter({
+        ledger,
+        rootDir: path.join(ROOT, "data", "pregames-260-shadow-audit")
+      });
+      return createShadowLedgerService({ ledger, auditWriter });
+    })().catch(error => { pregames260DurableServicePromise = null; throw error; });
+  }
+  return pregames260DurableServicePromise;
+}
 // Durable PostgreSQL quota: fail closed if storage is unavailable; shared across restarts/instances.
 const soccerDataRequestBudget = createDailyRequestBudget({
   pool: analyticsPool, provider: "soccer-data", limit: SOCCER_DATA_DAILY_REQUEST_LIMIT
@@ -9747,6 +9768,64 @@ const server = http.createServer(async (req, res) => {
     if (matchRoute) {
       const [, id, endpoint] = matchRoute;
       return send(res, 200, await pitchGet("/v1/matches/" + id + "/" + endpoint));
+    }
+
+    if (url.pathname.startsWith("/api/pregames-260/ledger/")) {
+      const expectedToken = String(process.env.PREGAMES_260_ADMIN_TOKEN || "");
+      const suppliedToken = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+      const crypto = require("node:crypto");
+      const authorized = expectedToken.length > 0 && suppliedToken.length === expectedToken.length &&
+        crypto.timingSafeEqual(Buffer.from(suppliedToken), Buffer.from(expectedToken));
+      if (!authorized) return send(res, expectedToken ? 401 : 503, { error: expectedToken ? "Unauthorized" : "PREGAMES_260_ADMIN_TOKEN is not configured" });
+      const service = await getPregames260DurableService();
+      if (req.method === "GET" && url.pathname === "/api/pregames-260/ledger/metrics") {
+        return send(res, 200, await service.queryMetrics({
+          marketFamily: url.searchParams.get("market_family") || undefined,
+          leagueId: url.searchParams.get("league_id") || undefined,
+          thresholdVersion: url.searchParams.get("threshold_version") || undefined,
+          leagueProfileVersion: url.searchParams.get("league_profile_version") || undefined,
+          limit: Number(url.searchParams.get("limit")) || 1000
+        }));
+      }
+      if (req.method === "GET" && url.pathname === "/api/pregames-260/ledger/events") {
+        return send(res, 200, { events: await service.listEvents({
+          decisionKey: url.searchParams.get("decision_key") || undefined,
+          limit: Number(url.searchParams.get("limit")) || 1000
+        }) });
+      }
+      if (req.method === "POST" && ["/api/pregames-260/ledger/snapshot", "/api/pregames-260/ledger/closing-odds", "/api/pregames-260/ledger/settlement", "/api/pregames-260/ledger/budget-skip", "/api/pregames-260/ledger/audit/flush", "/api/pregames-260/ledger/audit/rebuild", "/api/pregames-260/ledger/audit/prune"].includes(url.pathname)) {
+        let raw = "";
+        for await (const chunk of req) {
+          raw += chunk.toString("utf8");
+          if (raw.length > 65536) return send(res, 413, { error: "Request body too large" });
+        }
+        let body;
+        try { body = JSON.parse(raw || "{}"); } catch { return send(res, 400, { error: "Invalid JSON" }); }
+        try {
+          if (url.pathname.endsWith("/snapshot")) {
+            if (!body.record || typeof body.record !== "object") return send(res, 400, { error: "record is required" });
+            return send(res, 201, { mode: "SHADOW", publicAlertCreated: false, result: await service.recordSnapshot(body.record) });
+          }
+          if (url.pathname.endsWith("/closing-odds")) {
+            if (!body.decisionKey || body.closingOdds === undefined) return send(res, 400, { error: "decisionKey and closingOdds are required" });
+            return send(res, 200, await service.recordClosingOdds(body));
+          }
+          if (url.pathname.endsWith("/settlement")) {
+            if (!body.decisionKey || !body.outcome) return send(res, 400, { error: "decisionKey and outcome are required" });
+            return send(res, 200, await service.settle(body));
+          }
+          if (url.pathname.endsWith("/budget-skip")) {
+            if (!body.record || typeof body.record !== "object") return send(res, 400, { error: "record is required" });
+            return send(res, 201, { mode: "SHADOW", publicAlertCreated: false, result: await service.recordBudgetSkip({ record: body.record, rollingWindows: body.rollingWindows }) });
+          }
+          if (url.pathname.endsWith("/audit/rebuild")) return send(res, 200, await service.rebuildAudit());
+          if (url.pathname.endsWith("/audit/prune")) return send(res, 200, await service.pruneAuditFiles({ retentionDays: Number(body.retentionDays) || 365 }));
+          return send(res, 200, await service.flushAudit());
+        } catch (error) {
+          return send(res, Number(error.status) || 400, { error: error.message, code: error.code || null });
+        }
+      }
+      return send(res, 404, { error: "Unknown PRE-GAMES 2.60+ ledger route" });
     }
 
     if (url.pathname === "/api/pregames-260/health" && req.method === "GET") {
